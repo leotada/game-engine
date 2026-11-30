@@ -478,7 +478,8 @@ void main(string[] args) @trusted {
         text.drawText(frame, sformat(line[], "LOD0 %u  LOD1 %u  LOD2 %u  LOD3+ %u   ranges %u",
             st.lodHistogram[0], st.lodHistogram[1], st.lodHistogram[2], st.lodHistogram[3],
             st.staticRangesDrawn), 16, 44, 2);
-        if (opts.screenshot.length && frameNo + 1 == totalFrames) app.saveScreenshot(opts.screenshot);
+        // The capture is read back a few frames later: request it before the last frames.
+        if (opts.screenshot.length && frameNo + 4 == totalFrames) app.saveScreenshot(opts.screenshot);
         app.endFrame(frame);
 
         if (headless && frameNo >= WARMUP) {
