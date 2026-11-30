@@ -1315,6 +1315,7 @@ private bool checkDecals(ref App app) {
     }
     bool ok = checkDecalSurfaces(app);
     ok &= checkDecalMaterials(app);
+    ok &= checkDecalOcclusion(app);
     ok &= checkDecalTerrain(app);
     return ok;
 }
@@ -1702,6 +1703,107 @@ fn surface(in: SurfaceIn, base: SurfaceOut) -> SurfaceOut { return base; }
     bool ok = run(cases[], 0);
     ok &= run(channelCases[], 0);
     ok &= run(rainCases[], 1);
+    return ok;
+}
+
+/// Ambient occlusion darkens a decal like the surface it is part of, on the
+/// opaque pass and on SSR materials.
+private bool checkDecalOcclusion(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto cube = TexMesh.cube(app.gpu);
+    scope(exit) cube.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    scope(exit) app.renderer.ambientOcclusion() = AoSettings.init;
+    Material make(float[3] color, uint flags, uint receiver = uint.max) {
+        MaterialParams mp;
+        mp.baseColor = color;
+        mp.specularRoughness = 0.8f;
+        mp.flags = flags;
+        mp.decalChannels = receiver;
+        auto m = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+        m.renderState = RenderState(BlendMode.opaque);
+        return m;
+    }
+    Material[2][2] mats = [
+        [make([0.5f, 0.5f, 0.5f], 0), make([0.5f, 0.5f, 0.5f], MaterialFlags.ssr)],
+        [make([1.0f, 0.0f, 0.0f], 0), make([1.0f, 0.0f, 0.0f], MaterialFlags.ssr)],
+    ];
+    auto wall = make([0.8f, 0.8f, 0.8f], 0, 0);
+    scope(exit) {
+        foreach (ref row; mats) foreach (ref m; row) m.destroy();
+        wall.destroy();
+    }
+
+    auto red = new ubyte[16 * 16 * 4], flat = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) {
+        red[i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+        flat[i * 4 .. i * 4 + 4] = [128, 128, 255, 255];
+    }
+    const(ubyte)[][1] alb = [red], nrm = [flat];
+    auto decals = DecalSystem.create(4);
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 4);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    static immutable float[2] xs = [-2.5f, 2.5f];
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    Shot shoot(string name, uint v, bool ao) {
+        AoSettings settings;
+        settings.enabled = ao;
+        settings.radius = 1.5f;
+        app.renderer.ambientOcclusion() = settings;
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0, 1, 0);
+            lights.dir.intensity = 0.2f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            foreach (i, x; xs) {
+                scene.draw(quad, mats[v][i], Vec3(x, 0, 0), Vec3(4, 1, 6));
+                // A wall along the far side of the tile.
+                scene.draw(cube, wall, Vec3(x, 0.75f, -1), Vec3(4, 1.5f, 0.3f));
+            }
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    auto open = shoot("decals_ao_off", 1, false);
+    auto authored = shoot("decals_ao_authored", 1, true);
+    foreach (x; xs) {
+        DecalStyle style;
+        style.roughness = 0.8f;
+        style.normalStrength = 0;
+        style.wetness = 0;
+        decals.spawn(Vec3(x, 0, -0.2f), Vec3(0, 1, 0), Vec2(3, 3), 0.4f, 0, 0, style);
+    }
+    auto marked = shoot("decals_ao_marked", 0, true);
+    if (!open.valid || !authored.valid || !marked.valid) return expect(false, "frame captured");
+    bool ok = true;
+    static immutable string[2] names = ["opaque", "SSR"];
+    foreach (i, x; xs) {
+        // Floor at the foot of the wall.
+        immutable c = decalPixel(x, 0, -0.65f);
+        immutable occluded = windowDiff(open, authored, c[0], c[1]);
+        immutable d = windowDiff(marked, authored, c[0], c[1]);
+        writefln("    %s under occlusion: AO changes %s, max %s from the authored surface", names[i], occluded, d);
+        ok &= expect(occluded > 4, names[i] ~ ": the wall occludes the floor");
+        ok &= expect(d <= 2, names[i] ~ ": decal darkened like the authored surface");
+    }
     return ok;
 }
 
