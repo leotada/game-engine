@@ -605,18 +605,62 @@ void proceduralDecalLayers(uint size, out ubyte[][4] albedo, out ubyte[][4] norm
                 albedo[l][i + 3] = toByte(a < 0 ? 0 : (a > 1 ? 1 : a));
                 hgt[y * size + x] = h;
             }
-        foreach (y; 0 .. size)
-            foreach (x; 0 .. size) {
-                immutable hl = hgt[y * size + (x > 0 ? x - 1 : x)], hr = hgt[y * size + (x + 1 < size ? x + 1 : x)];
-                immutable hd = hgt[(y > 0 ? y - 1 : y) * size + x], hu = hgt[(y + 1 < size ? y + 1 : y) * size + x];
-                immutable nv = Vec3((hl - hr) * 4, (hd - hu) * 4, 1).normalized();
-                immutable i = (y * size + x) * 4;
-                normal[l][i] = toByte(nv.x * 0.5f + 0.5f);
-                normal[l][i + 1] = toByte(nv.y * 0.5f + 0.5f);
-                normal[l][i + 2] = toByte(nv.z * 0.5f + 0.5f);
-                normal[l][i + 3] = 255;
-            }
+        decalNormalFromHeight(hgt, size, 4.0f, normal[l]);
     }
+}
+
+/**
+ * Decal normal map from a height field (`size²` floats, row 0 = the top of the
+ * texture, which the decal maps to its local +Y). Writes RGBA8 into `rgba`:
+ * RGB the tangent-space normal (X right, Y up), alpha the height remapped to
+ * 0..1 over the layer's range (1 = highest; a flat field gives 1).
+ * `strength` scales the height difference across one texel.
+ */
+void decalNormalFromHeight(scope const(float)[] height, uint size, float strength,
+                           scope ubyte[] rgba) pure nothrow @nogc {
+    assert(height.length >= cast(size_t) size * size && rgba.length >= cast(size_t) size * size * 4);
+    float lo = float.max, hi = -float.max;
+    foreach (h; height[0 .. size * size]) {
+        lo = h < lo ? h : lo;
+        hi = h > hi ? h : hi;
+    }
+    immutable range = hi - lo;
+    foreach (y; 0 .. size)
+        foreach (x; 0 .. size) {
+            immutable hl = height[y * size + (x > 0 ? x - 1 : x)], hr = height[y * size + (x + 1 < size ? x + 1 : x)];
+            immutable hd = height[(y > 0 ? y - 1 : y) * size + x], hu = height[(y + 1 < size ? y + 1 : y) * size + x];
+            // A normal leans away from the higher side. +Y is up, towards row 0.
+            immutable nv = Vec3((hl - hr) * strength, (hu - hd) * strength, 1).normalized();
+            immutable i = (y * size + x) * 4;
+            rgba[i] = toByte(nv.x * 0.5f + 0.5f);
+            rgba[i + 1] = toByte(nv.y * 0.5f + 0.5f);
+            rgba[i + 2] = toByte(nv.z * 0.5f + 0.5f);
+            rgba[i + 3] = range > 1e-12f ? toByte((height[y * size + x] - lo) / range) : 255;
+        }
+}
+
+unittest {
+    // A bowl (lowest at the centre): every side leans towards the centre.
+    enum uint N = 16;
+    float[N * N] h;
+    foreach (y; 0 .. N)
+        foreach (x; 0 .. N) {
+            immutable u = (x + 0.5f) / N * 2 - 1, v = (y + 0.5f) / N * 2 - 1;
+            h[y * N + x] = u * u + v * v;
+        }
+    ubyte[N * N * 4] n;
+    decalNormalFromHeight(h[], N, 4.0f, n[]);
+    size_t px(uint x, uint y) { return (y * N + x) * 4; }
+    // Upper half (local +Y, small rows): leans down (-Y), green < 128.
+    assert(n[px(N / 2, 2) + 1] < 120 && n[px(N / 2, N - 3) + 1] > 136);
+    // Right half leans left (-X), red < 128.
+    assert(n[px(N - 3, N / 2)] < 120 && n[px(2, N / 2)] > 136);
+    // Height in alpha: the centre is the lowest, the corners the highest.
+    assert(n[px(N / 2, N / 2) + 3] < 10 && n[px(0, 0) + 3] > 245);
+    // Flat field: straight up, alpha 1.
+    h[] = 0.3f;
+    decalNormalFromHeight(h[], N, 4.0f, n[]);
+    assert(n[px(3, 3)] == 128 && n[px(3, 3) + 1] == 128 && n[px(3, 3) + 3] == 255);
 }
 
 private float smoothstep(float a, float b, float x) pure nothrow @nogc {

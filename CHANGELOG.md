@@ -33,6 +33,8 @@
 - **`TexInstanceData` is 112 bytes** (was 96): `decalTarget`, `decalChannels` and two reserved words, at
   vertex location 13. No measurable GPU cost in `openworld-bench` (RX 6600). `StaticInstanceBuffer.updateInstance`
   now rewrites only the transform and tint; `custom` keeps its build value instead of resetting.
+- **Fix:** `proceduralDecalLayers` wrote the normal map Y flipped (bumps lit as dents along the texture's V axis).
+  New `decalNormalFromHeight` builds a decal normal map from a height field, with the height in alpha.
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 

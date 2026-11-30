@@ -727,6 +727,9 @@ the surface.
 - `spawn` places a **world decal**: right for marks on the environment (skid, mud, oil). A world decal
   paints whatever is inside its box, including a car or character passing through it.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.
+- `decalNormalFromHeight(height, size, strength, rgba)` turns a `size²` height field into a decal normal map.
+  Row 0 is the top of the texture, which the decal maps to its local +Y; the normal leans away from the
+  higher side (X right, Y up). Alpha holds the height remapped to 0..1 over the layer's range (1 = highest).
 - `openworld-bench --decals=500` and `outdoor --decals=N` exercise the system.
 
 #### Object decals
