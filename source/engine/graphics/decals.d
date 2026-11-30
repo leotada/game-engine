@@ -2,7 +2,10 @@
 ///
 /// `DecalSystem` is a fixed-capacity POD ring buffer: `spawn` overwrites the
 /// oldest decal when full, `update` ages decals and fades them out at the end
-/// of their lifetime. World decals (`spawn`) paint whatever is inside their
+/// of their lifetime. World decals can be split into groups with their own
+/// ring (quotas); `DecalTrail` lays mitered segments along a path; a style
+/// adds parallax (`depthScale`), a UV transform or a cutout hole. Docs:
+/// `docs/graphics.md`, "Material decals". World decals (`spawn`) paint whatever is inside their
 /// box; object decals (`spawnOn`, `spawnOnWorld`) are bound to a
 /// `DecalTarget` and live in the mesh space of the instances drawn with it. `DecalRenderer` uploads the visible ones; they are culled
 /// into the light clusters and applied by the lit shaders **before lighting**

@@ -315,7 +315,8 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
   - `TerrainRenderer.stats()` reports per-frame counts.
 - **Decals:** applied before lighting on every lit surface that writes depth (SSR, glass, skinned, terrain).
   - `DecalStyle`: tint, opacity, angle fade, roughness, metallic, wetness response, lifetime, fade-out,
-    `normalBlend`, `coatRemoval`, `transmissionBlock`, `channels` and `depthScale`.
+    `normalBlend`, `coatRemoval`, `transmissionBlock`, `channels`, `uvScale`, `uvOffset`, `edgeFade`, `depthScale`,
+    `cutout` and `group` ([table](graphics.md#decalstyle)).
   - **Quotas:** `DecalSystem.create([1536, 512])` gives each kind of mark its own ring
     (`DecalStyle.group = 1` for bullet holes): tire trails never overwrite them. Keep the total ≤ 2048.
   - **Patterns across decals:** `spawnAligned(pos, normal, forward, size, depth, layer, st)` with
