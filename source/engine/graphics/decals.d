@@ -106,6 +106,10 @@ struct DecalStyle {
     /// 0 = off (no cost). It fades out at a distance, once a texel is smaller
     /// than ~4 pixels.
     float depthScale = 0.0f;
+    /// World decal group (`DecalSystem.create(groupCapacities)`): each group is
+    /// its own ring, so one kind of mark never overwrites another. Out of range
+    /// = the last group. Object decals ignore it.
+    uint group = 0;
 }
 
 struct Decal {
@@ -116,8 +120,12 @@ struct Decal {
     float lifetime = 0;
     float fadeOut = 0;
     float baseOpacity = 1;
+    /// Spawn order (world decals): orders the groups' rings in `gather`.
+    ulong seq;
     /// Object decal target id; 0 for a world decal.
     uint target;
+    /// World decal group.
+    ubyte group;
     bool alive = false;
 }
 
@@ -126,11 +134,27 @@ static assert(isPod!Decal);
 /// Object decals one target keeps by default: the newest.
 enum uint DEFAULT_DECALS_PER_TARGET = 64;
 
-struct DecalSystem {
-    Pod!Decal[] ring;
-    /// Next slot to write (the oldest decal once the ring is full).
+/// World decal groups one system can have.
+enum uint MAX_DECAL_GROUPS = 8;
+
+/// One world decal group: a ring over `ring[start .. start + capacity]`.
+struct DecalGroup {
+    uint start;
+    uint capacity;
+    /// Next slot to write, relative to `start` (the oldest once full).
     uint head;
+    uint live;
+}
+
+struct DecalSystem {
+    /// World decals, the groups one after the other.
+    Pod!Decal[] ring;
+    DecalGroup[MAX_DECAL_GROUPS] groups;
+    uint groupCount;
+    /// Live world decals over every group.
     uint liveCount;
+    /// Spawn counter of world decals.
+    ulong nextSeq;
     /// Visible instances for this frame (filled by `gather`).
     Pod!DecalInstanceGpu[] visible;
     uint visibleCount;
@@ -153,13 +177,31 @@ struct DecalSystem {
     /// An object decal changed since the last `gatherObjects`.
     bool objectsDirty;
 
-    /// `capacity` world decals; `objectCapacity` object decals shared by up
-    /// to `maxTargets` targets (both 0 = no object decals).
+    /// `capacity` world decals in one group; `objectCapacity` object decals
+    /// shared by up to `maxTargets` targets (both 0 = no object decals).
     static DecalSystem create(uint capacity, uint objectCapacity = 0, uint maxTargets = 0) {
-        assert(capacity > 0);
+        immutable uint[1] one = [capacity];
+        return create(one[], objectCapacity, maxTargets);
+    }
+
+    /// World decals in groups (`DecalStyle.group`), one ring each: a full
+    /// group overwrites its own oldest decal, never another group's. Keep the
+    /// sum at most `MAX_VISIBLE_DECALS` so that no camera drops a decal.
+    static DecalSystem create(scope const uint[] groupCapacities, uint objectCapacity = 0, uint maxTargets = 0) {
+        assert(groupCapacities.length > 0 && groupCapacities.length <= MAX_DECAL_GROUPS);
         DecalSystem s;
-        s.ring = new Decal[capacity];
-        s.visible = new DecalInstanceGpu[capacity];
+        uint total = 0;
+        foreach (g, c; groupCapacities) {
+            assert(c > 0);
+            s.groups[g] = DecalGroup(total, c, 0, 0);
+            total += c;
+        }
+        s.groupCount = cast(uint) groupCapacities.length;
+        s.ring = new Decal[total];
+        foreach (g; 0 .. s.groupCount)
+            foreach (ref d; s.ring[s.groups[g].start .. s.groups[g].start + s.groups[g].capacity])
+                d.group = cast(ubyte) g;
+        s.visible = new DecalInstanceGpu[total];
         if (objectCapacity > 0 && maxTargets > 0) {
             s.objects = new Decal[objectCapacity];
             s.objectRecords = new DecalInstanceGpu[objectCapacity];
@@ -170,7 +212,10 @@ struct DecalSystem {
         return s;
     }
 
+    /// World decals over every group.
     uint capacity() const pure nothrow @nogc { return cast(uint) ring.length; }
+    /// Live world decals of group `g`.
+    uint groupLiveCount(uint g) const pure nothrow @nogc { return g < groupCount ? groups[g].live : 0; }
     uint objectCapacity() const pure nothrow @nogc { return cast(uint) objects.length; }
     uint maxTargets() const pure nothrow @nogc {
         return targetUsed.length ? cast(uint) targetUsed.length - 1 : 0;
@@ -179,14 +224,21 @@ struct DecalSystem {
     /// Spawn a decal on a surface point. `normal` points out of the surface
     /// (projection axis), `size` is the footprint, `depth` the projection
     /// thickness, `rotation` spins it around the normal (radians). Returns
-    /// the slot index. Overwrites the oldest decal when full.
+    /// the slot index. Overwrites the oldest decal of `style.group` when full.
     uint spawn(Vec3 position, Vec3 normal, Vec2 size, float depth, float rotation, uint layer,
                DecalStyle style = DecalStyle.init) pure nothrow @nogc {
-        immutable slot = head;
-        head = (head + 1) % capacity();
+        immutable g = style.group < groupCount ? style.group : groupCount - 1;
+        auto grp = &groups[g];
+        immutable slot = grp.start + grp.head;
+        grp.head = (grp.head + 1) % grp.capacity;
         auto d = &ring[slot];
-        if (!d.alive) liveCount++;
+        if (!d.alive) {
+            liveCount++;
+            grp.live++;
+        }
         *d = Decal.init;
+        d.group = cast(ubyte) g;
+        d.seq = nextSeq++;
         buildMatrices(position, normal, size, depth, rotation, d.gpu.model, d.gpu.invModel);
         fill(*d, layer, style, size);
         d.center = position;
@@ -216,14 +268,28 @@ struct DecalSystem {
         if (slot < ring.length && ring[slot].alive) {
             ring[slot].alive = false;
             liveCount--;
+            groups[ring[slot].group].live--;
         }
+    }
+
+    /// Remove every world decal of group `g`.
+    void clearGroup(uint g) pure nothrow @nogc {
+        if (g >= groupCount) return;
+        auto grp = &groups[g];
+        foreach (ref d; ring[grp.start .. grp.start + grp.capacity]) d.alive = false;
+        liveCount -= grp.live;
+        grp.live = 0;
+        grp.head = 0;
     }
 
     /// Remove every decal, world and object (targets stay allocated).
     void clear() pure nothrow @nogc {
         foreach (ref d; ring) d.alive = false;
         liveCount = 0;
-        head = 0;
+        foreach (ref grp; groups[0 .. groupCount]) {
+            grp.live = 0;
+            grp.head = 0;
+        }
         foreach (ref d; objects) d.alive = false;
         objectLiveCount = 0;
         objectHead = 0;
@@ -234,7 +300,10 @@ struct DecalSystem {
     /// Age decals; expired ones are removed, fading ones lose opacity.
     void update(float dt) pure nothrow @nogc {
         foreach (ref d; ring)
-            if (d.alive && age(d, dt)) liveCount--;
+            if (d.alive && age(d, dt)) {
+                liveCount--;
+                groups[d.group].live--;
+            }
         foreach (ref d; objects) {
             if (!d.alive) continue;
             immutable fading = d.lifetime > 0 && d.age + dt > d.lifetime;
@@ -410,12 +479,44 @@ struct DecalSystem {
     /// record covers an earlier one). Returns the count.
     uint gather(ref const Frustum view) pure nothrow @nogc {
         uint n = 0;
-        // From `head`: the oldest slot first, so a higher index is a newer decal.
-        foreach (i; 0 .. ring.length) {
-            auto d = &ring[(head + i) % ring.length];
-            if (!d.alive || !view.intersectsSphere(d.center, d.radius)) continue;
+        void put(ref const Decal d) {
+            if (!view.intersectsSphere(d.center, d.radius)) return;
             visible[n] = d.gpu;
             visible[n++].model[15] = d.radius; // cluster culling pretest
+        }
+        if (groupCount == 1) {
+            // From `head`: the oldest slot first, so a higher index is a newer decal.
+            immutable head = groups[0].head;
+            foreach (i; 0 .. ring.length) {
+                auto d = &ring[(head + i) % ring.length];
+                if (d.alive) put(*d);
+            }
+        } else {
+            // Merge the group rings, each oldest first from its head, by spawn order.
+            uint[MAX_DECAL_GROUPS] seen; // per group: slots consumed from its head
+            const(Decal)* next(uint g) {
+                auto grp = &groups[g];
+                while (seen[g] < grp.capacity) {
+                    auto d = &ring[grp.start + (grp.head + seen[g]) % grp.capacity];
+                    if (d.alive) return d;
+                    seen[g]++;
+                }
+                return null;
+            }
+            for (;;) {
+                const(Decal)* oldest;
+                uint from;
+                foreach (g; 0 .. groupCount) {
+                    auto d = next(g);
+                    if (d !is null && (oldest is null || d.seq < oldest.seq)) {
+                        oldest = d;
+                        from = g;
+                    }
+                }
+                if (oldest is null) break;
+                put(*oldest);
+                seen[from]++;
+            }
         }
         visibleCount = n;
         return n;
@@ -718,7 +819,7 @@ unittest {
     st.lifetime = 1.0f;
     st.fadeOut = 1.0f;
     foreach (i; 0 .. 4) s.spawn(Vec3(i, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 0, st);
-    assert(s.liveCount == 4 && s.head == 0);
+    assert(s.liveCount == 4 && s.groups[0].head == 0);
     // Wraparound overwrites the oldest (slot 0).
     immutable slot = s.spawn(Vec3(9, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 1);
     assert(slot == 0 && s.liveCount == 4 && s.ring[0].center.x == 9);
@@ -766,6 +867,50 @@ unittest {
     s.kill(0); // layer 3
     assert(s.gather(f) == 2);
     assert(s.visible[0].params[0] == 2 && s.visible[1].params[0] == 4);
+}
+
+unittest {
+    // Groups: a full group overwrites its own oldest decal, never another's.
+    immutable uint[2] caps = [3, 2];
+    auto s = DecalSystem.create(caps[], 0, 0);
+    assert(s.capacity == 5 && s.groupCount == 2);
+    DecalStyle shot, tire;
+    shot.group = 1;
+    s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 100, shot); // shot A
+    s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 101, shot); // shot B
+    foreach (layer; 0 .. 10)
+        s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, layer, tire);
+    assert(s.groupLiveCount(0) == 3 && s.groupLiveCount(1) == 2 && s.liveCount == 5);
+    // Records go out by spawn order across groups: the shots first, then tires 7, 8, 9.
+    import engine.math.mat : Mat4;
+    auto f = Frustum.fromViewProj(Mat4.ortho(-10, 10, -10, 10, -20, 20));
+    assert(s.gather(f) == 5);
+    static immutable float[5] order = [100, 101, 7, 8, 9];
+    foreach (i, l; order) assert(s.visible[i].params[0] == l);
+    // A third shot replaces shot A only; a new tire mark lands after it.
+    s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 102, shot);
+    s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 10, tire);
+    assert(s.gather(f) == 5);
+    static immutable float[5] order2 = [101, 8, 9, 102, 10];
+    foreach (i, l; order2) assert(s.visible[i].params[0] == l);
+    // Out-of-range group: the last one. kill and clearGroup keep the counts.
+    DecalStyle far;
+    far.group = 7;
+    immutable slot = s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 103, far);
+    assert(slot >= 3 && s.groupLiveCount(1) == 2);
+    s.kill(slot);
+    assert(s.groupLiveCount(1) == 1 && s.liveCount == 4);
+    s.clearGroup(0);
+    assert(s.groupLiveCount(0) == 0 && s.liveCount == 1 && s.gather(f) == 1);
+    // Expiry counts per group too.
+    DecalStyle brief = tire;
+    brief.lifetime = 0.1f;
+    brief.fadeOut = 0.1f;
+    s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 11, brief);
+    s.update(1);
+    assert(s.groupLiveCount(0) == 0 && s.liveCount == 1);
+    s.clear();
+    assert(s.liveCount == 0 && s.groupLiveCount(1) == 0);
 }
 
 unittest {

@@ -719,6 +719,13 @@ the surface.
 - `DecalSystem.create(capacity)` is a POD ring buffer:
   - `spawn(pos, normal, size, depth, rotation, layer, DecalStyle)` overwrites the oldest decal when full;
   - `update(dt)` handles `lifetime` and `fadeOut`; `kill(slot)` removes one.
+- **Groups (quotas):** `DecalSystem.create([1536, 512])` splits the world decals into rings of their own, chosen
+  by `DecalStyle.group` (out of range = the last group, at most `MAX_DECAL_GROUPS` = 8). A full group overwrites
+  its own oldest decal and never another group's, so driving through mud does not erase bullet holes.
+  `groupLiveCount(g)`, `clearGroup(g)`. Records still go out in spawn order across groups (a newer decal covers
+  an older one); `gather` merges the rings in O(decals × groups).
+- One camera shows at most `MAX_VISIBLE_DECALS` (2048) world decals, the newest. Keep the total capacity at or
+  under it and no group ever loses a decal to that limit.
 - `DecalRenderer.create(gpu, scene, albedoLayers, normalLayers, size, capacity, srgbAlbedo, ormLayers)`,
   then `attach(scene)`. `ormLayers` (optional) hold occlusion, roughness and metalness per texel.
 - Per frame, before `scene.end`: `decals.update(dt); dr.update(decals, camera)`.

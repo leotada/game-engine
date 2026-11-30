@@ -316,6 +316,8 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
 - **Decals:** applied before lighting on every lit surface that writes depth (SSR, glass, skinned, terrain).
   - `DecalStyle`: tint, opacity, angle fade, roughness, metallic, wetness response, lifetime, fade-out,
     `normalBlend`, `coatRemoval`, `transmissionBlock`, `channels` and `depthScale`.
+  - **Quotas:** `DecalSystem.create([1536, 512])` gives each kind of mark its own ring
+    (`DecalStyle.group = 1` for bullet holes): tire trails never overwrite them. Keep the total ≤ 2048.
   - **Parallax** (craters, dents, ruts): put a height field in the normal map alpha (`decalNormalFromHeight`)
     and set `DecalStyle.depthScale`, e.g. `st.depthScale = 0.05f;` for a 5 cm deep mark on a world decal.
     See [graphics.md § Parallax](graphics.md#parallax).

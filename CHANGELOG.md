@@ -44,6 +44,9 @@
   only when a normal layer has a height field (`DECAL_PARALLAX` override, `RenderState.decalParallax`).
   `proceduralDecalLayers` now carries heights; `outdoor` carves its impact cracks. `render-check` gains a
   parallax case and a parallax stack benchmark. WGSL: `accumulateDecal` takes the world position.
+- **World decal groups:** `DecalSystem.create(groupCapacities[])` and `DecalStyle.group` give each kind of mark its
+  own ring (quota); a full group overwrites only its own oldest decal. `groupLiveCount`, `clearGroup`. Breaking:
+  `DecalSystem.head` is gone (`groups[g].head`).
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 

@@ -114,6 +114,7 @@ Updated together: `DecalInstanceGpu`, `DECAL_RECORD_SIZE` (`engine/gpu/clustered
 - `clearGroup(g)`, `liveCount(g)`; `kill(slot)` and `clear()` unchanged.
 - Docs: with the sum of group capacities ≤ `MAX_VISIBLE_DECALS` (2048) no camera ever drops a decal.
 - Unit tests: a full group never evicts another; merge order after wraparound; `kill` / `clearGroup` counts.
+- **Done.** `DecalSystem.head` removed (per-group `groups[g].head`); one group keeps the old single-ring loop.
 
 ### C5 — `feat(decals)`: UV transform, per-axis edge fade, `spawnAligned`
 
