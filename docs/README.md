@@ -43,7 +43,7 @@ Index of documents in `docs/`. Guides describe existing features and architectur
 | [plan-water-realism.md](plan-water-realism.md) | Implemented (`WTR-0–6`) | Realistic water optical pipeline (`snapshotOpaque`, refraction, SSR, submerged caustics, horizon skirt, `256×256` JONSWAP + advected foam compute sim) + Before/After benchmarks |
 | [plan-scripting-hot-reload.md](plan-scripting-hot-reload.md) | In Progress (Shaders done) | Asset and data hot-reload (#8) |
 | [plan-parallel-ecs.md](plan-parallel-ecs.md) | Pending | Parallel system scheduler (#9) |
-| [plan-networking.md](plan-networking.md) | Pending | Multiplayer primitives (#10) |
+| [plan-networking.md](plan-networking.md) | Pending | Multiplayer primitives and pluggable platform connectors (#10) |
 | [plan-split-screen.md](plan-split-screen.md) | Pending | Split-screen local co-op: multi-viewport rendering + gamepads (#11) |
 | [plan-sdl3-image-ttf-and-export.md](plan-sdl3-image-ttf-and-export.md) | Delivered | SDL3_image & SDL3_ttf replacement + static multiplatform release export (Linux, Windows, macOS, Web) (#12) |
 | [plan-navigation-recast.md](plan-navigation-recast.md) | Delivered (C shim `OW-6`; pure-D deferred) | 3D NavMesh, TileCache dynamic obstacles & Crowd navigation (`engine.nav`) |
