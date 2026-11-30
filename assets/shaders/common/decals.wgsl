@@ -90,11 +90,11 @@ fn decalSurfaceFrame(Ng: vec3<f32>, wPx: vec3<f32>, wPy: vec3<f32>, sx: vec2<f32
 
 /// Add record `i` under what is already covered. `P`, `Ng`, `dPx`, `dPy` are
 /// in the record's space (world, or mesh-local for an object decal); `wNg`,
-/// `wPx`, `wPy` are the world normal and position derivatives. `objectSpace`
-/// takes the normal frame from the derivatives. True once the pixel is covered.
+/// `wPx`, `wPy` are the world normal and position derivatives. True once the
+/// pixel is covered.
 fn accumulateDecal(acc: ptr<function, DecalAccum>, i: u32, P: vec3<f32>, Ng: vec3<f32>,
                    dPx: vec3<f32>, dPy: vec3<f32>, wNg: vec3<f32>, wPx: vec3<f32>, wPy: vec3<f32>,
-                   receiver: u32, objectSpace: bool) -> bool {
+                   receiver: u32) -> bool {
     if ((decalData[i].channels & receiver) == 0u) {
         return false;
     }
@@ -124,18 +124,9 @@ fn accumulateDecal(acc: ptr<function, DecalAccum>, i: u32, P: vec3<f32>, Ng: vec
     let w = alpha * (1.0 - (*acc).cover);
     let tn = textureSampleGrad(decalNormalMaps, decalMapSampler, uv, layer, gx, gy).xyz * 2.0 - 1.0;
     let orm = textureSampleGrad(decalOrmMaps, decalMapSampler, uv, layer, gx, gy).rgb;
-    var T: vec3<f32>;
-    var B: vec3<f32>;
-    if (objectSpace) {
-        let tb = decalSurfaceFrame(wNg, wPx, wPy, sx, sy);
-        T = tb[0];
-        B = tb[1];
-    } else {
-        let axisX = normalize(decalData[i].model[0].xyz);
-        T = normalize(axisX - wNg * dot(axisX, wNg));
-        B = cross(wNg, T);
-    }
-    (*acc).normalAdd += (T * tn.x + B * tn.y) * (params.w * w);
+    // The texture's X and Y directions as they lie on the surface.
+    let tb = decalSurfaceFrame(wNg, wPx, wPy, sx, sy);
+    (*acc).normalAdd += (tb[0] * tn.x + tb[1] * tn.y) * (params.w * w);
     let params2 = decalData[i].params2;
     let params3 = decalData[i].params3;
     (*acc).albedo += alb.rgb * tint.rgb * w;
@@ -166,7 +157,7 @@ fn applyDecalsEx(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2
         let range = objectDecalRanges[obj.targetId];
         let objNg = normalize(obj.Ng);
         for (var k = 0u; k < range.y; k++) {
-            if (accumulateDecal(&acc, range.x + k, obj.P, objNg, obj.dPx, obj.dPy, Ng, dPx, dPy, receiver, true)) {
+            if (accumulateDecal(&acc, range.x + k, obj.P, objNg, obj.dPx, obj.dPy, Ng, dPx, dPy, receiver)) {
                 covered = true;
                 break;
             }
@@ -176,7 +167,7 @@ fn applyDecalsEx(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2
         let rec = clusterGrid[clusterIndexAt(P, screenXY)];
         let first = rec.offset + rec.pointCount + rec.spotCount;
         for (var k = 0u; k < rec.decalCount; k++) {
-            if (accumulateDecal(&acc, clusterLightIndices[first + k], P, Ng, dPx, dPy, Ng, dPx, dPy, receiver, false)) {
+            if (accumulateDecal(&acc, clusterLightIndices[first + k], P, Ng, dPx, dPy, Ng, dPx, dPy, receiver)) {
                 break;
             }
         }

@@ -759,7 +759,7 @@ moving pieces, animation and ragdolls with no per-frame update, and never paint 
   (newest first), then the world decals of the cluster.
 - Cost: nothing for an instance without a target. With one, a pixel tests every decal of the target (up to
   `perTargetLimit`); no cluster work. The records and ranges are uploaded only when a decal changes (a spawn,
-  a removal, a fade). Their normal frame comes from the screen derivatives of the position.
+  a removal, a fade).
 - Known limits: morph target deltas are not applied to the decal space; `displace` surface shaders place the
   decal on the undisplaced surface.
 **Who receives decals:** every lit surface that writes depth: dynamic, static, GPU-culled and skinned
@@ -774,7 +774,7 @@ and custom hook pipelines.
 | `tint`, `opacity` | Base color and coverage (with the albedo layer's alpha) |
 | `roughness`, `metallic` | Replace the surface's; with an ORM array they multiply its G and B |
 | ORM red | Darkens the surface's ambient occlusion |
-| `normalStrength` | Strength of the decal normal map |
+| `normalStrength` | Strength of the decal normal map, oriented along the texture's X and Y as they lie on the surface (from screen derivatives, for world and object decals alike) |
 | `normalBlend` | 0 adds the decal normal over the surface detail, 1 replaces that detail |
 | `coatRemoval` (default 1) | Removes the clear coat: scratches and mud lose the glossy layer of paint |
 | `transmissionBlock` (default 1) | Makes glass opaque (holes, paint); 0 leaves it see-through, tinted by the decal |

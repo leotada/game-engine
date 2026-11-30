@@ -22,6 +22,10 @@
   decal capacity and the target count; `DecalSystem.clear` now also removes object decals. Frame binding 21
   holds the per-target ranges. WGSL: `applyDecalsEx` (object and world decals); `applyDecals` keeps its
   signature and handles world decals only.
+- **Decal normal frame from screen derivatives** for world decals too, instead of the decal X axis projected on
+  the surface: the normal map follows the texture as it lies on the surface. Same image on surfaces facing the
+  projection; up to 10 levels apart on steep ones hit by a vertical projection. `render-check` gains a normal
+  frame case (rotated world and object decals against authored tangents).
 - **Per-instance receiver mask:** `DecalReceiver.channels`, ANDed with `MaterialParams.decalChannels`. It is the
   last argument of `drawMatrix` (after `lod`), `drawSkinned`, `drawSkinnedCharacter` and `drawSubMesh`, and is
   set by `ModelInstance.decalChannels` and `StaticInstanceDesc.decals`. Draw characters and cars without the
