@@ -3,7 +3,15 @@
 Follow-up to the material decals of OW-3 ([plan-ow3-outdoor-rendering.md](plan-ow3-outdoor-rendering.md)) and the
 object decals. User docs: [graphics.md § Material decals](graphics.md#material-decals-enginegraphicsdecals).
 
-> **Status: Planned (2026-11-30).** Branch `feat/decals-v2`.
+> **Status: Done (2026-11-30).** Branch `feat/decals-v2`. Commits: normal Y fix `2b0dac6`, 240-byte record
+> `455c9e3`, parallax `47ba41d`, groups `3c86839`, UV transform `1fd14f8`, trails `3edff89`, cutout `2918dd1`.
+>
+> Deviations (details under each step):
+> - The bounding radius moved to `model[3].w`: the cluster cull is 43% faster than with the old 192-byte record.
+> - Parallax is a shader variant (`DECAL_PARALLAX`), compiled in only when a normal layer has a height field.
+> - `params6` holds both trail ends; the cutout threshold is `params5.y`.
+> - Cumulative decal shading cost of the new features (all off): `burnout` (2048 decals) 0.221 → 0.235 ms,
+>   128-decal full-screen stack 0.605 → 0.691 ms (parallax variant), on an RX 6600 at 640×480.
 
 ## Context
 
