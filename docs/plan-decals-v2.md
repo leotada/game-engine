@@ -51,9 +51,9 @@ struct DecalData {
     params3: vec3<f32>,  // coat removal, transmission blocking, normal blend
     channels: u32,
     uvXform: vec4<f32>,  // NEW: uv scale (xy), uv offset (zw)           default (1, 1, 0, 0)
-    params5: vec4<f32>,  // NEW: parallax v, unused, edge fade x, y         default (0, 0, 0.08, 0.08)
-    params6: vec4<f32>,  // NEW: trail half length, miter slope start, end, cutout threshold
-                         //      default (0.5, 0, 0, 0)
+    params5: vec4<f32>,  // NEW: parallax v, cutout threshold, edge fade x, y  default (0, 0, 0.08, 0.08)
+    params6: vec4<f32>,  // NEW: trail clip: y start, slope start, y end, slope end
+                         //      default (-0.5, 0, 0.5, 0)
 };
 ```
 
@@ -138,6 +138,10 @@ Updated together: `DecalInstanceGpu`, `DECAL_RECORD_SIZE` (`engine/gpu/clustered
 - The end joint of the previous segment is unknown until the next point: `add` rewrites that slot's miter in place
   when the slot still holds the same decal (sequence check). Edge fade 0 along the trail axis.
 - `render-check`: a curved trail has no seam and no doubled tread at joints.
+- **Done (deviations):** `params6` stores both ends, `(yStart, kStart, yEnd, kEnd)`, default `(-0.5, 0, 0.5, 0)`,
+  so the cutout threshold moved to `params5.y`. Every box extends `width / 2` at both ends (miters up to 90°).
+  Straight trail vs one decal: max diff 0; curved half-alpha trail: luma 161.0..161.8 (square joints: 120..220).
+  Cost: 128-stack 0.640 → 0.676 ms (half the read of `params6`, half the test), burnout 0.230 ms.
 
 ### C7 — `feat(decals)`: cutout holes
 

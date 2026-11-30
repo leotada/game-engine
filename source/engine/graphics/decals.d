@@ -18,7 +18,7 @@
 ///   // per frame, before scene.end:  decals.update(dt); dr.update(decals, camera);
 module engine.graphics.decals;
 
-import std.math : cos, sin, sqrt, abs;
+import std.math : abs, cos, floor, sin, sqrt;
 
 import bindings.wgpu;
 import engine.core.log;
@@ -55,12 +55,12 @@ struct DecalInstanceGpu {
     uint channels = uint.max;
     /// UV scale (xy) and offset (zw).
     float[4] uvXform = [1, 1, 0, 0];
-    /// Parallax depth along V in UV units (x), unused (y), box edge fade width
-    /// along X and Y (zw).
+    /// Parallax depth along V in UV units (x), cutout threshold (y, 0 = off),
+    /// box edge fade width along X and Y (zw).
     float[4] params5 = [0, 0, 0.08f, 0.08f];
-    /// Trail half length and miter slopes at its start and end (local units),
-    /// cutout threshold (0 = off).
-    float[4] params6 = [0.5f, 0, 0, 0];
+    /// Trail clip in local units: kept where `x + y·lx <= ly <= z + w·lx`
+    /// (miter lines through the joints of a `DecalTrail`).
+    float[4] params6 = [-0.5f, 0, 0.5f, 0];
 }
 
 static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == DECAL_RECORD_SIZE);
@@ -565,6 +565,186 @@ struct DecalSystem {
         visibleCount = n;
         return n;
     }
+}
+
+/**
+ * A continuous mark along a path (tire trail, drag mark, paint line), built
+ * from world decals. Feed it the contact point every frame with `add`; once
+ * the point moved `minSegment`, it spawns a segment from the last point.
+ *
+ * - The texture runs along the path: `v = -distance / tileLength` (it
+ *   repeats), `u` across `width`. Its top faces the direction of travel.
+ * - Segments meet on the bisector of each joint: their boxes extend past the
+ *   ends and the shader clips them by the miter lines, so a curve has no gap
+ *   on the outside and no double cover on the inside. The joint of the last
+ *   segment is set when the next one arrives.
+ * - A turn sharper than `maxTurn` between segments, or `end()`, starts a new
+ *   trail (square ends). POD: keep one per wheel in game state.
+ *
+ *   DecalTrail t;
+ *   t.width = 0.25f; t.tileLength = 0.6f; t.layer = TREAD; t.style.group = 0;
+ *   // each frame while the wheel skids:  t.add(decals, contact, groundNormal);
+ *   // when it stops skidding:            t.end();
+ */
+struct DecalTrail {
+    /// Across the path, in world units.
+    float width = 0.3f;
+    /// Projection depth of each segment box.
+    float depth = 0.3f;
+    /// Path length one copy of the texture covers.
+    float tileLength = 1.0f;
+    /// Distance the point moves before a segment is added.
+    float minSegment = 0.25f;
+    /// Largest turn between two segments that still joins them, in radians
+    /// (at most pi/2: the boxes extend `width / 2` past their ends).
+    float maxTurn = 1.5707964f;
+    uint layer;
+    /// Style of every segment; `uvScale`, `uvOffset` and `edgeFade.y` are set
+    /// by the trail.
+    DecalStyle style;
+
+    private Vec3 last, lastNormal, lastDir, lastX;
+    private float distance = 0;
+    private float lastBoxLength = 0;
+    private ulong lastSeq;
+    private uint lastSlot;
+    private bool hasPoint, hasSegment;
+
+    /// Next `add` starts a new trail.
+    void end() pure nothrow @nogc {
+        hasPoint = false;
+        hasSegment = false;
+    }
+
+    /// Add a path point. Returns the slot of the segment it spawned, or
+    /// `uint.max` when the point is the first one or too close to the last.
+    uint add(ref DecalSystem sys, Vec3 point, Vec3 normal) pure nothrow @nogc {
+        immutable n = normal.normalized();
+        if (!hasPoint) {
+            last = point;
+            lastNormal = n;
+            hasPoint = true;
+            return uint.max;
+        }
+        immutable Z = (n + lastNormal).normalized();
+        immutable step = point - last;
+        // Travel on the surface plane.
+        immutable along = step - Z * step.dot(Z);
+        immutable len = sqrt(along.dot(along));
+        if (len < minSegment || len < 1e-5f) return uint.max;
+        immutable Y = along * (1.0f / len);
+        immutable X = Y.cross(Z);
+        immutable w = width > 1e-4f ? width : 1e-4f;
+        // Room for a miter of up to 90 degrees per joint.
+        immutable ext = 0.5f * w;
+        immutable boxLength = len + 2 * ext;
+        immutable yEnd = 0.5f * len / boxLength;
+
+        float kStart = 0;
+        immutable turnCap = maxTurn < 1.5707964f ? maxTurn : 1.5707964f;
+        if (hasSegment && lastDir.dot(Y) >= cos(turnCap)) {
+            // The joint's miter line is normal to the bisector of the two directions.
+            immutable m = (lastDir + Y).normalized();
+            kStart = -w * m.dot(X) / (boxLength * m.dot(Y));
+            // Close the previous segment on the same line, if it is still there.
+            if (lastSlot < sys.ring.length && sys.ring[lastSlot].alive && sys.ring[lastSlot].seq == lastSeq) {
+                immutable my = m.dot(lastDir);
+                sys.ring[lastSlot].gpu.params6[3] = -w * m.dot(lastX) / (lastBoxLength * my);
+            }
+        } else if (hasSegment) {
+            distance = 0; // a sharp turn: a new trail from here
+        }
+
+        DecalStyle st = style;
+        st.edgeFade = Vec2(style.edgeFade.x, 0);
+        // v = -distance / tileLength over the box, wrapped (the texture repeats).
+        immutable t = tileLength > 1e-4f ? tileLength : 1e-4f;
+        immutable off = -(distance + 0.5f * boxLength + 0.5f * len) / t;
+        st.uvScale = Vec2(style.uvScale.x, boxLength / t);
+        st.uvOffset = Vec2(style.uvOffset.x, off - floor(off));
+        immutable centre = (last + point) * 0.5f;
+        immutable slot = sys.spawnAligned(centre, Z, Y, Vec2(w, boxLength), depth, layer, st);
+        sys.ring[slot].gpu.params6 = [-yEnd, kStart, yEnd, 0];
+
+        distance += len;
+        if (distance > t * 1024) distance -= floor(distance / t) * t; // keep float precision
+        last = point;
+        lastNormal = n;
+        lastDir = Y;
+        lastX = X;
+        lastBoxLength = boxLength;
+        lastSlot = slot;
+        lastSeq = sys.ring[slot].seq;
+        hasSegment = true;
+        return slot;
+    }
+}
+
+static assert(isPod!DecalTrail);
+
+unittest {
+    // A straight trail: segments abut, the texture runs on (v = -distance / tile).
+    auto s = DecalSystem.create(16);
+    DecalTrail t;
+    t.width = 0.2f;
+    t.tileLength = 0.8f;
+    t.minSegment = 0.5f;
+    assert(t.add(s, Vec3(0, 0, 0), Vec3(0, 1, 0)) == uint.max);
+    assert(t.add(s, Vec3(0.3f, 0, 0), Vec3(0, 1, 0)) == uint.max); // too close
+    immutable a = t.add(s, Vec3(1, 0, 0), Vec3(0, 1, 0));
+    immutable b = t.add(s, Vec3(2, 0, 0), Vec3(0, 1, 0));
+    assert(a != uint.max && b != uint.max && s.liveCount == 2);
+    // Box 1.2 long (0.1 past each end), clipped to the segment, no slope.
+    foreach (slot; [a, b]) {
+        immutable g = s.ring[slot].gpu;
+        assert(abs(g.params6[0] + 0.5f / 1.2f) < 1e-5f && abs(g.params6[2] - 0.5f / 1.2f) < 1e-5f);
+        assert(abs(g.params6[1]) < 1e-6f && abs(g.params6[3]) < 1e-6f);
+        assert(abs(g.uvXform[1] - 1.2f / 0.8f) < 1e-5f && g.params5[3] == 0);
+    }
+    // v at a path point is -distance / tile (mod 1), in both segments.
+    float vAt(uint slot, float x) {
+        // Local y of world x along +X (local +Y = travel), base v = 0.5 - y.
+        Mat4 inv;
+        inv.m = s.ring[slot].gpu.invModel;
+        import engine.math.vec : Vec4;
+        immutable ly = (inv * Vec4(x, 0, 0, 1)).y;
+        immutable g = s.ring[slot].gpu;
+        immutable v = (0.5f - ly) * g.uvXform[1] + g.uvXform[3];
+        return v - floor(v);
+    }
+    foreach (x; [0.1f, 0.5f, 0.99f])
+        assert(abs(vAt(a, x) - ((-x / 0.8f) - floor(-x / 0.8f))) < 1e-4f);
+    foreach (x; [1.01f, 1.5f, 1.9f])
+        assert(abs(vAt(b, x) - ((-x / 0.8f) - floor(-x / 0.8f))) < 1e-4f);
+
+    // A 30-degree turn: both segments clip on the same bisector line.
+    immutable c = t.add(s, Vec3(2 + cos(0.5236f), 0, sin(0.5236f)), Vec3(0, 1, 0));
+    immutable kEnd = s.ring[b].gpu.params6[3], kStart = s.ring[c].gpu.params6[1];
+    assert(abs(kEnd) > 1e-3f && abs(kStart) > 1e-3f);
+    // The joint (2, 0, 0) offset across the path by `d` lies on both clip lines.
+    bool onClip(uint slot, Vec3 p, bool start) {
+        Mat4 inv;
+        inv.m = s.ring[slot].gpu.invModel;
+        import engine.math.vec : Vec4;
+        immutable l = inv * Vec4(p.x, p.y, p.z, 1);
+        immutable g = s.ring[slot].gpu.params6;
+        immutable lineY = start ? g[0] + g[1] * l.x : g[2] + g[3] * l.x;
+        return abs(l.y - lineY) < 1e-4f;
+    }
+    // Bisector direction at the joint, across the path.
+    immutable m = (Vec3(1, 0, 0) + Vec3(cos(0.5236f), 0, sin(0.5236f))).normalized();
+    immutable across = m.cross(Vec3(0, 1, 0)).normalized();
+    foreach (d; [-0.08f, 0.08f]) {
+        immutable p = Vec3(2, 0, 0) + across * d;
+        assert(onClip(b, p, false) && onClip(c, p, true));
+    }
+    // A sharp turn starts a new trail: square joints.
+    immutable e = t.add(s, Vec3(2 + cos(0.5236f), 0, sin(0.5236f) + 1), Vec3(0, 1, 0));
+    immutable f = t.add(s, Vec3(2 + cos(0.5236f), 0, sin(0.5236f)), Vec3(0, 1, 0)); // 180 degrees
+    assert(abs(s.ring[f].gpu.params6[1]) < 1e-6f && abs(s.ring[e].gpu.params6[3]) < 1e-6f);
+    // end(): the next point starts a new trail.
+    t.end();
+    assert(t.add(s, Vec3(0, 0, 5), Vec3(0, 1, 0)) == uint.max);
 }
 
 /// Column-major model matrix: X = tangent (rotated around `normal`),

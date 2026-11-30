@@ -741,6 +741,33 @@ the surface.
   along `forward` on the surface, in place of a rotation.
 - Cost of the UV transform and per-axis fade: ~2% of the decal shading with 2048 decals, ~6% with 128 stacked on
   every pixel.
+
+#### Trails
+
+`DecalTrail` lays a continuous mark along a path (tire trail, drag mark, paint line) out of world decals:
+
+```d
+DecalTrail trail;               // POD: one per wheel, in game state
+trail.width = 0.25f;            // across the path
+trail.tileLength = 0.6f;        // path length one copy of the texture covers
+trail.minSegment = 0.3f;        // spawn a segment once the point moved this far
+trail.layer = TREAD;
+trail.style.group = 0;          // e.g. the tire quota
+// every frame while the wheel skids:
+trail.add(decals, contact, groundNormal);
+// when it stops skidding:
+trail.end();
+```
+
+- The texture runs along the path, `v = -distance / tileLength` (it repeats), with its top towards the direction of
+  travel; `u` runs across `width`. Make the texture tile along V.
+- Segments meet on the bisector of each joint: every box extends `width / 2` past its ends and the shader clips it by
+  the miter lines (`params6`), so a curve has no gap outside and no double cover inside. The previous segment's end
+  joint is set when the next segment arrives (only if the ring has not reused its slot).
+- A turn sharper than `maxTurn` (at most 90°) between two segments, or `end()`, starts a new trail with square ends.
+- Around a curve the texture shifts slightly across a joint, by `width · tan(turn / 2) / tileLength` at the edges:
+  keep segments short where the path bends.
+- Cost: the clip adds ~4% to the decal shading with 2048 decals (`burnout`), ~5% with 128 stacked on every pixel.
 - `spawn` places a **world decal**: right for marks on the environment (skid, mud, oil). A world decal
   paints whatever is inside its box, including a car or character passing through it.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.

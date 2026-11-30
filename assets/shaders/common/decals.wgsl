@@ -20,10 +20,11 @@ struct DecalData {
     channels: u32,
     /// UV scale (xy) and offset (zw).
     uvXform: vec4<f32>,
-    /// x = parallax depth along V (UV units), y unused, zw = box edge fade width along X and Y
-    /// (local units, 0.08 by default; 0 = a hard edge).
+    /// x = parallax depth along V (UV units), y = cutout threshold (0 = off), zw = box edge
+    /// fade width along X and Y (local units, 0.08 by default; 0 = a hard edge).
     params5: vec4<f32>,
-    /// x = trail half length, y / z = miter slope at the start / end, w = cutout threshold.
+    /// Trail clip in local units: kept where `x + y * local.x <= local.y <= z + w * local.x`
+    /// (miter lines through the joints; (-0.5, 0, 0.5, 0) = the whole box).
     params6: vec4<f32>,
 };
 
@@ -164,6 +165,10 @@ fn accumulateDecal(acc: ptr<function, DecalAccum>, i: u32, P: vec3<f32>, Ng: vec
     let local = (inv * vec4<f32>(P, 1.0)).xyz;
     let a = abs(local);
     if (a.x > 0.5 || a.y > 0.5 || a.z > 0.5) {
+        return false;
+    }
+    let clip = decalData[i].params6;
+    if (local.y < clip.x + clip.y * local.x || local.y > clip.z + clip.w * local.x) {
         return false;
     }
     let params = decalData[i].params;

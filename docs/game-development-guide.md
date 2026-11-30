@@ -321,6 +321,9 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
   - **Patterns across decals:** `spawnAligned(pos, normal, forward, size, depth, layer, st)` with
     `st.uvScale` / `st.uvOffset` (the texture repeats) and `st.edgeFade = Vec2(0.08f, 0)` for segments that meet
     end to end.
+  - **Trails:** `DecalTrail` (`width`, `tileLength`, `minSegment`, `layer`, `style`) turns a contact point fed every
+    frame (`trail.add(decals, point, normal)`, `trail.end()` when it lifts) into mitered segments with a continuous
+    texture. See [graphics.md § Trails](graphics.md#trails).
   - **Parallax** (craters, dents, ruts): put a height field in the normal map alpha (`decalNormalFromHeight`)
     and set `DecalStyle.depthScale`, e.g. `st.depthScale = 0.05f;` for a 5 cm deep mark on a world decal.
     See [graphics.md § Parallax](graphics.md#parallax).

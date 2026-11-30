@@ -1329,6 +1329,138 @@ private bool checkDecals(ref App app) {
     ok &= checkDecalNormalFrame(app);
     ok &= checkDecalParallax(app);
     ok &= checkDecalUvTransform(app);
+    ok &= checkDecalTrail(app);
+    return ok;
+}
+
+/// `DecalTrail`: a straight trail of ten segments looks like one long decal
+/// (the texture runs on), and a half-transparent trail around a curve covers
+/// every point once (a gap would show the floor, an overlap a darker joint).
+private bool checkDecalTrail(ref App app) {
+    import std.math : cos, PI, sin;
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem, DecalTrail;
+    import engine.math.vec : Vec2;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    MaterialParams mp;
+    mp.baseColor = [0.8f, 0.8f, 0.8f];
+    mp.specularRoughness = 0.6f;
+    auto floorMat = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+    scope(exit) floorMat.destroy();
+
+    // Layer 0: red follows a cosine of v (seamless when it repeats), green
+    // marks one side. Layer 1: black at half coverage.
+    enum uint N = 64;
+    ubyte[][2] alb = [new ubyte[N * N * 4], new ubyte[N * N * 4]];
+    auto nrm = new ubyte[N * N * 4];
+    foreach (y; 0 .. N)
+        foreach (x; 0 .. N) {
+            import std.math : cosF = cos;
+            immutable i = (y * N + x) * 4;
+            immutable r = cast(ubyte)(128 + 110 * cosF(2 * PI * (y + 0.5f) / N));
+            alb[0][i .. i + 4] = [r, x < N / 4 ? 200 : 0, 60, 255];
+            alb[1][i .. i + 4] = [0, 0, 0, 128];
+            nrm[i .. i + 4] = [128, 128, 255, 255];
+        }
+    const(ubyte)[][2] albs = [alb[0], alb[1]], nrms = [nrm, nrm];
+    auto decals = DecalSystem.create(64);
+    auto dr = DecalRenderer.create(app.gpu, scene, albs[], nrms[], N, 64);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    Shot shoot(string name) {
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0, 1, 0);
+            lights.dir.intensity = 2.0f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            scene.draw(quad, floorMat, Vec3(0, 0, 0), Vec3(14, 1, 10));
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    immutable up = Vec3(0, 1, 0);
+    DecalStyle st;
+    st.normalStrength = 0;
+    st.wetness = 0;
+    bool ok = true;
+
+    // Straight, along +X from -3 to 3: ten segments vs one decal.
+    enum float W = 0.8f, T = 1.7f;
+    DecalTrail trail;
+    trail.width = W;
+    trail.tileLength = T;
+    trail.minSegment = 0.5f;
+    trail.style = st;
+    foreach (k; 0 .. 11) trail.add(decals, Vec3(-3 + k * 0.6f, 0, 0), up);
+    auto segments = shoot("decal_trail_straight");
+    decals.clear();
+    DecalStyle one = st;
+    one.edgeFade = Vec2(0.08f, 0);
+    one.uvScale = Vec2(1, 6 / T);
+    one.uvOffset = Vec2(0, -6 / T);
+    decals.spawnAligned(Vec3(0, 0, 0), up, Vec3(1, 0, 0), Vec2(W, 6), 0.3f, 0, one);
+    auto single = shoot("decal_trail_single");
+    if (!segments.valid || !single.valid) return expect(false, "trail captured");
+    int worst = 0;
+    foreach (k; 0 .. 10) {
+        foreach (x; [-3 + k * 0.6f + 0.02f, -3 + k * 0.6f + 0.3f]) {
+            immutable px = decalPixel(x, 0, 0);
+            immutable d = windowDiff(segments, single, px[0], px[1]);
+            if (d > worst) worst = d;
+        }
+    }
+    immutable mid = decalPixel(0, 0, 0);
+    writefln("    straight trail vs one decal: max %s at joints and mid-segments (red %s)", worst,
+             segments.at(mid[0], mid[1], 0));
+    ok &= expect(worst <= 3, "trail segments continue the texture like one decal");
+
+    // Curve: a half circle of radius 3 in 12 segments, half-transparent black.
+    decals.clear();
+    DecalStyle half = st;
+    trail.end();
+    trail.style = half;
+    trail.layer = 1;
+    trail.minSegment = 0.1f;
+    enum uint SEG = 12;
+    Vec3 at(float t) { return Vec3(3 * cos(PI * t), 0, 3 * sin(PI * t) - 1.0f); }
+    foreach (k; 0 .. SEG + 1) trail.add(decals, at(cast(float) k / SEG), up);
+    auto curve = shoot("decal_trail_curve");
+    if (!curve.valid) return expect(false, "trail curve captured");
+    // Luma at joints and mid-segments, on the centre line and near both edges.
+    float lo = 255, hi = 0;
+    foreach (k; 1 .. SEG * 2) {
+        immutable t = cast(float) k / (SEG * 2);
+        immutable p = at(t);
+        immutable radial = Vec3(p.x, 0, p.z + 1.0f).normalized();
+        foreach (off; [-0.35f * W, 0.0f, 0.35f * W]) {
+            immutable q = p + radial * off;
+            immutable px = decalPixel(q.x, 0, q.z);
+            immutable l = curve.luma(px[0], px[1]);
+            lo = l < lo ? l : lo;
+            hi = l > hi ? l : hi;
+        }
+    }
+    immutable floorPx = decalPixel(0, 0, -1.0f);
+    writefln("    curved half-alpha trail: luma %.1f..%.1f over joints and edges (floor %.1f)", lo, hi,
+             curve.luma(floorPx[0], floorPx[1]));
+    ok &= expect(hi - lo <= 4 && hi < curve.luma(floorPx[0], floorPx[1]) - 30,
+                 "curved trail: no gap and no double cover at the joints");
     return ok;
 }
 

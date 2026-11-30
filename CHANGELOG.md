@@ -50,6 +50,9 @@
 - **Decal UV transform and edge fade:** `DecalStyle.uvScale`, `uvOffset` and per-axis `edgeFade` (0 = hard edge);
   the decal sampler now repeats. `spawnAligned` orients a decal by a forward direction; `buildBasis` builds its
   matrices from a basis. `render-check` gains a seam check (two half decals vs one).
+- **`DecalTrail`:** continuous marks along a path from world decals, with a texture that runs on and mitered joints
+  (the shader clips each box by the joint bisectors, `params6`). `render-check` compares a straight trail with one
+  long decal (identical) and checks a half-transparent curve for gaps and double cover.
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 
