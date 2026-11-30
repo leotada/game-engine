@@ -1537,7 +1537,8 @@ private bool checkDecalSurfaces(ref App app) {
 /// What a decal does to the material: each tile with a decal equals the tile
 /// authored with the expected material.
 private bool checkDecalMaterials(ref App app) {
-    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.graphics.decals : DecalReceiver, DecalRenderer, DecalStyle, DecalSystem;
+    import engine.scene.scene3d_textured : LOD_AUTO;
     import engine.math.vec : Vec2;
     auto scene = Scene3DTextured.create(app.gpu, 16, false);
     scope(exit) scene.destroy();
@@ -1578,6 +1579,8 @@ private bool checkDecalMaterials(ref App app) {
         float roughness = 0.4f, metallic = 0;
         bool dryExpected;
         uint channels = uint.max, receiver = uint.max;
+        /// `DecalReceiver.channels` of the drawn instance.
+        uint instanceChannels = uint.max;
         bool shaded; // surface shader material
     }
     Case[7] cases = [
@@ -1600,17 +1603,29 @@ fn surface(in: SurfaceIn, base: SurfaceOut) -> SurfaceOut { return base; }
     cases[3].roughness = 1;
     cases[3].metallic = 1;
 
-    Case[3] channelCases = [
+    Case[6] channelCases = [
         // Skid-like decal (channel 0) on a car-like surface (channel 1): untouched.
         Case("channel excluded", Look(false), Look(false)),
         Case("channel shared", Look(false), Look(true)),
         Case("receives nothing", Look(false), Look(false)),
+        // The same on the instance mask (a character drawn without the ground channel).
+        Case("instance excluded", Look(false), Look(false)),
+        Case("instance shared", Look(false), Look(true)),
+        // Material and instance masks are ANDed: each shares a bit with the decal, not with each other.
+        Case("instance and material disjoint", Look(false), Look(false)),
     ];
     channelCases[0].channels = 1;
     channelCases[0].receiver = 2;
     channelCases[1].channels = 3;
     channelCases[1].receiver = 2;
     channelCases[2].receiver = 0;
+    channelCases[3].channels = 1;
+    channelCases[3].instanceChannels = 2;
+    channelCases[4].channels = 3;
+    channelCases[4].instanceChannels = 2;
+    channelCases[5].channels = 3;
+    channelCases[5].receiver = 1;
+    channelCases[5].instanceChannels = 2;
 
     Case[2] rainCases = [
         Case("wet like the surface", Look(false), Look(true)),
@@ -1667,9 +1682,11 @@ fn surface(in: SurfaceIn, base: SurfaceOut) -> SurfaceOut { return base; }
                 scene.begin(cam);
                 foreach (i, ref c; set) {
                     immutable float shelter = expected && c.dryExpected ? 1 : 0;
+                    DecalReceiver receiver;
+                    receiver.channels = c.instanceChannels;
                     scene.drawMatrix(quad, expected ? after[i] : before[i],
                                      Mat4.translation(xOf(i), 0, 0) * Mat4.scaling(1.6f, 1, 4),
-                                     Color4.white, [1.0f, 0.0f, 0.0f, shelter]);
+                                     Color4.white, [1.0f, 0.0f, 0.0f, shelter], LOD_AUTO, receiver);
                 }
                 scene.renderShadows(f, lights);
                 scene.end(f);
