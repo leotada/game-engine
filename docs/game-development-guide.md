@@ -315,7 +315,10 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
   - `TerrainRenderer.stats()` reports per-frame counts.
 - **Decals:** applied before lighting on every lit surface that writes depth (SSR, glass, skinned, terrain).
   - `DecalStyle`: tint, opacity, angle fade, roughness, metallic, wetness response, lifetime, fade-out,
-    `normalBlend`, `coatRemoval`, `transmissionBlock` and `channels`.
+    `normalBlend`, `coatRemoval`, `transmissionBlock`, `channels` and `depthScale`.
+  - **Parallax** (craters, dents, ruts): put a height field in the normal map alpha (`decalNormalFromHeight`)
+    and set `DecalStyle.depthScale`, e.g. `st.depthScale = 0.05f;` for a 5 cm deep mark on a world decal.
+    See [graphics.md § Parallax](graphics.md#parallax).
   - Keep marks off a surface with `MaterialParams.decalChannels` (terrain: `TerrainRenderSettings.decalChannels`),
     or off one object with the instance's `DecalReceiver.channels` (characters and cars without the ground channel).
   - **Object decals** stick to a moving or animated object and paint nothing else (bullet holes, scrapes, blood):

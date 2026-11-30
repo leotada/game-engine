@@ -333,6 +333,8 @@ struct Scene3DTextured {
     private WGPUSampler decalSampler;
     private uint decalCount;
     private bool decalsAttached;
+    /// The attached decal set has height fields: decal pipelines compile parallax in.
+    private bool decalParallax;
     private bool clusteredEnabled = true;
     private WGPUBindGroup frameBindGroup;
     private WGPUBindGroup iblBindGroup;
@@ -2548,6 +2550,7 @@ struct Scene3DTextured {
         s.thin = !m.thin ? 0 : s.depthWrite ? 1 : 2;
         // Blended surfaces without depth write (puddles, particles) receive no decals.
         s.decals = decalsAttached && !m.sprite && s.depthWrite;
+        s.decalParallax = s.decals && decalParallax;
         if (ambientAlphaPass != 0 && !m.transmissive && s.depthWrite
                 && (s.blend == BlendMode.opaque || s.alphaMask
                     || (s.blend == BlendMode.alpha && ambientAlphaPass == 2)))
@@ -2927,10 +2930,12 @@ struct Scene3DTextured {
     /// Bind a decal set (`engine.graphics.decals.DecalRenderer.attach`). Lit,
     /// depth-writing surfaces switch to the decal pipelines from the next frame.
     /// `ranges` holds the first object record and the count of every target.
+    /// `parallax`: the normal layers hold height fields.
     package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUBuffer ranges, ulong rangeBytes,
                                            WGPUTextureView albedo, WGPUTextureView normal, WGPUTextureView orm,
-                                           WGPUSampler sampler) nothrow @nogc {
+                                           WGPUSampler sampler, bool parallax = false) nothrow @nogc {
         decalsAttached = records !is null;
+        decalParallax = decalsAttached && parallax;
         decalBuf = decalsAttached ? records : defaultDecalBuf;
         decalBufBytes = decalsAttached ? bytes : DECAL_RECORD_SIZE;
         decalRangeBuf = decalsAttached ? ranges : defaultDecalBuf;
@@ -2946,6 +2951,9 @@ struct Scene3DTextured {
 
     /// A decal set is attached: lit shaders need their decal variant.
     package(engine) bool receivesDecals() const nothrow @nogc { return decalsAttached; }
+
+    /// The attached decal set needs the parallax variant of the decal shaders.
+    package(engine) bool receivesDecalParallax() const nothrow @nogc { return decalParallax; }
 
     /// Records of this frame in the decal buffer.
     package(engine) void setDecalCount(uint count) nothrow @nogc { decalCount = count; }

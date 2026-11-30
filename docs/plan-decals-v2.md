@@ -47,11 +47,11 @@ struct DecalData {
     invModel: mat4x4<f32>,
     tint: vec4<f32>,
     params: vec4<f32>,   // layer, opacity, angle fade start, normal strength
-    params2: vec4<f32>,  // roughness, metalness, wetness, unused
+    params2: vec4<f32>,  // roughness, metalness, wetness, parallax u (gates parallax)
     params3: vec3<f32>,  // coat removal, transmission blocking, normal blend
     channels: u32,
     uvXform: vec4<f32>,  // NEW: uv scale (xy), uv offset (zw)           default (1, 1, 0, 0)
-    params5: vec4<f32>,  // NEW: parallax u, parallax v, edge fade x, y   default (0, 0, 0.08, 0.08)
+    params5: vec4<f32>,  // NEW: parallax v, unused, edge fade x, y         default (0, 0, 0.08, 0.08)
     params6: vec4<f32>,  // NEW: trail half length, miter slope start, end, cutout threshold
                          //      default (0.5, 0, 0, 0)
 };
@@ -96,6 +96,12 @@ Updated together: `DecalInstanceGpu`, `DECAL_RECORD_SIZE` (`engine/gpu/clustered
 - Check that normal-map mip generation averages alpha linearly (`downsampleRgba8` with `normalMap`).
 - `proceduralDecalLayers` heights in alpha; `outdoor --decals` gets a parallax style on the crack layer.
 - `render-check`: the albedo shift of a parallax decal changes with the camera angle and is zero head-on.
+- **Done (deviations):** the U depth lives in `params2.w` (freed by C2) and gates the branch; the V depth is
+  `params5.x`, `params5.y` is unused. The branch alone (even stubbed out) cost ~5% of the opaque pass in the
+  128-decal stack (0.576 → 0.607 ms): the albedo fetch waits on it. It is compiled in only when a normal layer
+  has a height field (`DECAL_PARALLAX` override; `RenderState.decalParallax`; terrain variant bit 4); without one
+  the stack is back to 0.573 ms. Measured: 13 px shift vs 14 px predicted (oblique), 0 head-on; 128 stacked
+  parallax decals: 1.25 ms.
 
 ### C4 — `feat(decals)`: world decal groups (quotas)
 

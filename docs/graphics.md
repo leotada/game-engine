@@ -732,6 +732,25 @@ the surface.
   higher side (X right, Y up). Alpha holds the height remapped to 0..1 over the layer's range (1 = highest).
 - `openworld-bench --decals=500` and `outdoor --decals=N` exercise the system.
 
+#### Parallax
+
+`DecalStyle.depthScale` gives a decal depth: craters, dents and ruts shift with the view angle instead of
+looking painted on. Parallax occlusion mapping marches the view ray through the height field held in the
+**alpha of the normal map** (1 = surface, 0 = `depthScale` deep), then shades albedo, normal and ORM at the
+point it hits.
+
+- `depthScale` is in the units of `size`: mesh space for `spawnOn`, world units for `spawn` and `spawnOnWorld`.
+  0 (default) = off. Use `decalNormalFromHeight` to write the height in alpha.
+- World and object decals alike: the ray uses the decal's texture frame on the surface, from screen derivatives.
+- 6 steps head-on to 16 at grazing angles, plus a secant refinement. At grazing angles the shift is capped at
+  about 6 × `depthScale`. No self-shadowing, and the silhouette stays flat.
+- It fades out as a texel gets smaller than ~4 pixels, so distant decals pay nothing beyond one branch.
+- Shader variant: `DecalRenderer.create` compiles parallax in only when a normal layer has an alpha below 255
+  (`DECAL_PARALLAX` override). Without height fields the decal shading costs what it did before. With them,
+  decals that do not use parallax cost ~5% more in the worst case (128 decals stacked on every pixel).
+- Cost (`render-check --check=decals --bench`, RX 6600, 640×480): 128 decals stacked over the whole screen,
+  0.61 ms without parallax, 1.25 ms with it on every decal.
+
 #### Object decals
 
 Marks that belong to an object (bullet holes, scrapes, blood) are bound to a **target** and live in the

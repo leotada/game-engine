@@ -39,6 +39,11 @@
   (defaults change nothing). The bounding radius moved from `params2.w` to `model[3].w`, next to the centre, so the
   cluster cull's sphere test reads one cache line per decal: 0.306 → 0.174 ms at 2048 decals (`render-check --bench`,
   RX 6600).
+- **Decal parallax:** `DecalStyle.depthScale` turns on parallax occlusion mapping over the height field in the
+  normal map alpha, for world and object decals; it fades out with distance. The decal shaders compile it in
+  only when a normal layer has a height field (`DECAL_PARALLAX` override, `RenderState.decalParallax`).
+  `proceduralDecalLayers` now carries heights; `outdoor` carves its impact cracks. `render-check` gains a
+  parallax case and a parallax stack benchmark. WGSL: `accumulateDecal` takes the world position.
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 

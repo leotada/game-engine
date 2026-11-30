@@ -484,6 +484,8 @@ struct RenderState {
     package(engine) ubyte thin = 0;
     /// Set by the engine on surfaces that receive decals while a decal set is attached.
     package(engine) bool decals = false;
+    /// Set with `decals` when the attached decal set has height fields (parallax).
+    package(engine) bool decalParallax = false;
 
     bool isDefault() const pure nothrow @nogc { return this == RenderState.init; }
 }
@@ -810,12 +812,13 @@ private WGPURenderPipeline createTexturedDrawPipelineWithAttrs(
     fragState.entryPoint = wgpuStringView("fs_main");
     fragState.targetCount = 1;
     fragState.targets = &colorTarget;
-    WGPUConstantEntry[6] constants;
+    WGPUConstantEntry[7] constants;
     if (state.alphaMask) constants[fragState.constantCount++].key = wgpuStringView("ALPHA_MASK");
     if (state.ambientAlpha) constants[fragState.constantCount++].key = wgpuStringView("AMBIENT_ALPHA");
     if (state.sprite) constants[fragState.constantCount++].key = wgpuStringView("SPRITE_FEATURES");
     if (state.normalXy) constants[fragState.constantCount++].key = wgpuStringView("NORMAL_XY");
     if (state.decals) constants[fragState.constantCount++].key = wgpuStringView("DECALS");
+    if (state.decalParallax) constants[fragState.constantCount++].key = wgpuStringView("DECAL_PARALLAX");
     foreach (ref c; constants) c.value = 1;
     WGPUConstantEntry thin;
     if (state.thin) {

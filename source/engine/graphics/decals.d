@@ -47,14 +47,16 @@ struct DecalInstanceGpu {
     float[4] tint = [1, 1, 1, 1];
     /// layer, opacity (after fades), angle-fade start (cos), normal strength.
     float[4] params = [0, 1, 0.3f, 1];
-    /// roughness, metallic, wetness response, unused.
+    /// roughness, metallic, wetness response, parallax depth along U (UV units,
+    /// 0 = off: it gates parallax from a line the shader reads anyway).
     float[4] params2 = [0.8f, 0, 1, 0];
     /// clear coat removal, transmission blocking, normal blend.
     float[3] params3 = [1, 1, 0];
     uint channels = uint.max;
     /// UV scale (xy) and offset (zw).
     float[4] uvXform = [1, 1, 0, 0];
-    /// Parallax depth in UV units (xy), box edge fade width along X and Y (zw).
+    /// Parallax depth along V in UV units (x), unused (y), box edge fade width
+    /// along X and Y (zw).
     float[4] params5 = [0, 0, 0.08f, 0.08f];
     /// Trail half length and miter slopes at its start and end (local units),
     /// cutout threshold (0 = off).
@@ -99,6 +101,11 @@ struct DecalStyle {
     /// `decalChannels` (`MaterialParams`, `TerrainRenderSettings`) share one.
     /// Both default to every channel.
     uint channels = uint.max;
+    /// Parallax occlusion mapping: how deep the height field of the normal map
+    /// alpha goes (alpha 1 = surface, 0 = this deep), in the units of `size`.
+    /// 0 = off (no cost). It fades out at a distance, once a texel is smaller
+    /// than ~4 pixels.
+    float depthScale = 0.0f;
 }
 
 struct Decal {
@@ -181,13 +188,13 @@ struct DecalSystem {
         if (!d.alive) liveCount++;
         *d = Decal.init;
         buildMatrices(position, normal, size, depth, rotation, d.gpu.model, d.gpu.invModel);
-        fill(*d, layer, style);
+        fill(*d, layer, style, size);
         d.center = position;
         d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
         return slot;
     }
 
-    private static void fill(ref Decal d, uint layer, ref const DecalStyle style) pure nothrow @nogc {
+    private static void fill(ref Decal d, uint layer, ref const DecalStyle style, Vec2 size) pure nothrow @nogc {
         d.alive = true;
         d.lifetime = style.lifetime;
         d.fadeOut = style.fadeOut > 0 ? style.fadeOut : 0.001f;
@@ -197,6 +204,11 @@ struct DecalSystem {
         d.gpu.params2 = [style.roughness, style.metallic, style.wetness, 0];
         d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend];
         d.gpu.channels = style.channels;
+        if (style.depthScale > 0) {
+            // In UV units: the record has no size of its own.
+            d.gpu.params2[3] = style.depthScale / (size.x > 1e-4f ? size.x : 1e-4f);
+            d.gpu.params5[0] = style.depthScale / (size.y > 1e-4f ? size.y : 1e-4f);
+        }
     }
 
     /// Remove a decal.
@@ -306,7 +318,7 @@ struct DecalSystem {
                  uint layer, DecalStyle style = DecalStyle.init) pure nothrow @nogc {
         float[16] model = void, inv = void;
         buildMatrices(position, normal, size, depth, rotation, model, inv);
-        return placeObject(target, model, inv, layer, style);
+        return placeObject(target, model, inv, layer, style, size);
     }
 
     /**
@@ -321,7 +333,7 @@ struct DecalSystem {
         buildMatrices(position, normal, size, depth, rotation, world.m, worldInv.m);
         immutable local = targetWorld.inverse() * world;
         immutable localInv = worldInv * targetWorld;
-        return placeObject(target, local.m, localInv.m, layer, style);
+        return placeObject(target, local.m, localInv.m, layer, style, size);
     }
 
     /// Remove one object decal (`spawnOn`'s slot).
@@ -334,7 +346,7 @@ struct DecalSystem {
     }
 
     private uint placeObject(DecalTarget target, ref const float[16] model, ref const float[16] inv,
-                             uint layer, ref const DecalStyle style) pure nothrow @nogc {
+                             uint layer, ref const DecalStyle style, Vec2 size) pure nothrow @nogc {
         if (objects.length == 0 || target.isNull() || target.id >= targetUsed.length || !targetUsed[target.id])
             return uint.max;
         immutable limit = perTargetLimit > 0 ? perTargetLimit : 1;
@@ -349,7 +361,7 @@ struct DecalSystem {
         *d = Decal.init;
         d.gpu.model = model;
         d.gpu.invModel = inv;
-        fill(*d, layer, style);
+        fill(*d, layer, style, size);
         d.target = target.id;
         objectLiveCount++;
         targetCounts[target.id]++;
@@ -450,6 +462,8 @@ struct DecalRenderer {
     private WGPUBuffer rangeBuf;
     private uint objectCapacity, maxTargets;
     private bool objectsUploaded, warnedObjects;
+    /// A normal layer holds a height field (alpha < 255): shaders get parallax.
+    private bool parallax;
 
     @disable this(this);
 
@@ -476,6 +490,7 @@ struct DecalRenderer {
         cd.srgb = srgbAlbedo;
         r.albedo = TextureArray.fromLayers(gpu, albedoLayers, size, size, cd);
         r.normal = TextureArray.fromLayers(gpu, normalLayers, size, size, nd);
+        r.parallax = hasHeight(normalLayers);
         TextureDesc od;
         od.generateMips = true;
         if (ormLayers.length) {
@@ -501,7 +516,7 @@ struct DecalRenderer {
         bd.size = (r.maxTargets + 1UL) * DECAL_RANGE_BYTES;
         r.rangeBuf = wgpuDeviceCreateBuffer(r.device, &bd);
         info("Decal renderer: ", albedoLayers.length, " layers ", size, "², capacity ", capacity,
-             ", object decals ", r.objectCapacity, " over ", r.maxTargets, " targets");
+             ", object decals ", r.objectCapacity, " over ", r.maxTargets, " targets", r.parallax ? ", parallax" : "");
         return r;
     }
 
@@ -510,7 +525,7 @@ struct DecalRenderer {
         this.scene = &scene;
         scene.setDecalResources(recordBuf, (cast(ulong) recordCapacity + objectCapacity) * DecalInstanceGpu.sizeof,
                                 rangeBuf, (maxTargets + 1UL) * DECAL_RANGE_BYTES,
-                                albedo.view, normal.view, orm.view, sampler.sampler);
+                                albedo.view, normal.view, orm.view, sampler.sampler, parallax);
     }
 
     /// Decals uploaded by the last `update`.
@@ -563,6 +578,14 @@ struct DecalRenderer {
         orm.destroy();
         sampler.destroy();
     }
+}
+
+/// A normal layer has a height field when one alpha is below 255.
+private bool hasHeight(scope const(ubyte)[][] layers) pure nothrow @nogc {
+    foreach (l; layers)
+        for (size_t i = 3; i < l.length; i += 4)
+            if (l[i] != 255) return true;
+    return false;
 }
 
 /// Procedural decal layers for demos and tests (`size²` RGBA8): 0 = tire
@@ -743,6 +766,20 @@ unittest {
     s.kill(0); // layer 3
     assert(s.gather(f) == 2);
     assert(s.visible[0].params[0] == 2 && s.visible[1].params[0] == 4);
+}
+
+unittest {
+    // Parallax depth goes to the record in UV units per axis; off by default.
+    auto s = DecalSystem.create(2, 2, 1);
+    DecalStyle st;
+    immutable plain = s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(2, 4), 1, 0, 0, st);
+    assert(s.ring[plain].gpu.params2[3] == 0 && s.ring[plain].gpu.params5[0] == 0);
+    st.depthScale = 0.1f;
+    immutable deep = s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(2, 4), 1, 0, 0, st);
+    assert(abs(s.ring[deep].gpu.params2[3] - 0.05f) < 1e-6f && abs(s.ring[deep].gpu.params5[0] - 0.025f) < 1e-6f);
+    immutable t = s.createTargets();
+    immutable obj = s.spawnOn(t, Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(0.5f, 0.5f), 0.2f, 0, 0, st);
+    assert(abs(s.objects[obj].gpu.params2[3] - 0.2f) < 1e-6f);
 }
 
 unittest {

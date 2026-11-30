@@ -1305,6 +1305,14 @@ private void benchDecals(ref App app) {
     cam.up = Vec3(0, 0, -1);
     cam.lookAt(Vec3(0, 5, 0), Vec3(0, 0, 0));
     run("decals: stack of 128 from above");
+    // Same stack, every decal with parallax (the mud layer has a height field).
+    decals.clear();
+    DecalStyle deep;
+    deep.depthScale = 0.05f;
+    foreach (i; 0 .. 128)
+        decals.spawn(Vec3((i % 4) * 0.1f - 0.15f, 0, (i / 4 % 4) * 0.1f - 0.15f), Vec3(0, 1, 0), Vec2(3, 3), 0.3f,
+                     i * 0.4f, 2, deep);
+    run("decals: stack of 128 with parallax");
 }
 
 /// Decals reach every lit surface: opaque, SSR, static buffers and glass.
@@ -1319,6 +1327,114 @@ private bool checkDecals(ref App app) {
     ok &= checkDecalTerrain(app);
     ok &= checkObjectDecals(app);
     ok &= checkDecalNormalFrame(app);
+    ok &= checkDecalParallax(app);
+    return ok;
+}
+
+/// Parallax occlusion mapping: a decal whose height field is all at the bottom
+/// shows its texture shifted towards the eye by `depth · tan(view angle)`, and
+/// not at all head-on.
+private bool checkDecalParallax(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2, Vec4;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    MaterialParams mp;
+    mp.baseColor = [0.5f, 0.5f, 0.5f];
+    mp.specularRoughness = 0.6f;
+    auto floorMat = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+    scope(exit) floorMat.destroy();
+
+    // Red where u < 0.5 (world -Z: the decal's X is +Z), green beyond; flat,
+    // with the whole height field at the bottom (alpha 0).
+    enum uint N = 64;
+    auto alb = new ubyte[N * N * 4], nrm = new ubyte[N * N * 4];
+    foreach (y; 0 .. N)
+        foreach (x; 0 .. N) {
+            immutable i = (y * N + x) * 4;
+            alb[i .. i + 4] = x < N / 2 ? [255, 0, 0, 255] : [0, 255, 0, 255];
+            nrm[i .. i + 4] = [128, 128, 255, 0];
+        }
+    const(ubyte)[][1] albs = [alb], nrms = [nrm];
+    auto decals = DecalSystem.create(4);
+    auto dr = DecalRenderer.create(app.gpu, scene, albs[], nrms[], N, 4);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+    enum float depth = 0.3f;
+    void place(float depthScale) {
+        decals.clear();
+        DecalStyle st;
+        st.normalStrength = 0;
+        st.wetness = 0;
+        st.depthScale = depthScale;
+        decals.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(3, 3), 0.4f, 0, 0, st);
+    }
+
+    LightList lights;
+    scope(exit) lights.release();
+    Shot shoot(string name, ref Camera cam) {
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0, 1, 0);
+            lights.dir.intensity = 2.0f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            scene.draw(quad, floorMat, Vec3(0, 0, 0), Vec3(6, 1, 6));
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    // First row of the centre column, from the top, where green wins over red.
+    static int boundary(const Shot s) {
+        bool seenRed;
+        foreach (y; 0 .. s.h) {
+            immutable r = s.at(s.w / 2, y, 0), g = s.at(s.w / 2, y, 1);
+            if (r > g + 30) seenRed = true;
+            else if (seenRed && g > r + 30) return cast(int) y;
+        }
+        return -1;
+    }
+    float pixelY(ref Camera cam, Vec3 p) {
+        immutable c = cam.viewProjection() * Vec4(p.x, p.y, p.z, 1);
+        return (1 - c.y / c.w) * 0.5f * WIN_H;
+    }
+
+    bool ok = true;
+    Camera top = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    top.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    top.up = Vec3(0, 0, -1);
+    Camera side = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    side.lookAt(Vec3(0, 5, 8), Vec3(0, 0, 0));
+    foreach (k, cam; [top, side]) {
+        place(0);
+        immutable flat = boundary(shoot(k ? "decal_parallax_side_off" : "decal_parallax_top_off", cam));
+        place(depth);
+        immutable deep = boundary(shoot(k ? "decal_parallax_side_on" : "decal_parallax_top_on", cam));
+        if (flat < 0 || deep < 0) {
+            ok &= expect(false, "parallax boundary found");
+            continue;
+        }
+        if (k == 0) {
+            writefln("    head-on: boundary row %s without parallax, %s with", flat, deep);
+            ok &= expect(abs(deep - flat) <= 1, "parallax does not shift a decal seen head-on");
+        } else {
+            // The floor point seen at the boundary lies `depth · horizontal / vertical`
+            // further from the eye: the boundary shows that much closer.
+            immutable shift = depth * 8.0f / 5.0f;
+            immutable want = pixelY(cam, Vec3(0, 0, shift)) - pixelY(cam, Vec3(0, 0, 0));
+            writefln("    oblique: boundary row %s without parallax, %s with (%.1f px expected)", flat, deep, want);
+            ok &= expect(abs((deep - flat) - want) <= 0.25f * want + 1, "parallax shifts towards the eye by depth · tan");
+        }
+    }
     return ok;
 }
 

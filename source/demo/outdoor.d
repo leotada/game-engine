@@ -260,6 +260,8 @@ void main(string[] args) @trusted {
             DecalStyle st;
             st.roughness = layer == 3 ? 0.5f : 0.85f;
             st.opacity = layer == 2 ? 0.9f : 1.0f;
+            // Impact cracks are carved in: parallax up close.
+            st.depthScale = layer == 1 ? 0.03f * sz : 0.0f;
             decals.spawn(Vec3(x, terrain.heightAt(x, z), z), terrain.normalAt(x, z),
                          Vec2(layer == 0 ? sz * 0.6f : sz, sz * (layer == 0 ? 2.5f : 1.0f)), 2.0f,
                          rng.range(0, 2 * PI), layer, st);
