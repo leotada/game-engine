@@ -51,6 +51,8 @@ struct TerrainRenderSettings {
     float macroRoughness = 0.0f;
     float macroSize = 40.0f;
     bool castShadows = true;
+    /// Decals that paint the terrain (`DecalStyle.channels`).
+    uint decalChannels = uint.max;
 }
 
 /// Per-frame counters.
@@ -63,7 +65,7 @@ struct TerrainStats {
 
 struct TerrainRenderer {
     enum uint MAX_SHADOW_VIEWS = 8;
-    private enum uint PARAMS_SIZE = 224;
+    private enum uint PARAMS_SIZE = 240;
 
     private WGPUDevice device;
     private WGPUQueue queue;
@@ -260,6 +262,7 @@ struct TerrainRenderer {
         params[52 .. 56] = [settings.macroBrightness, settings.macroRoughness,
                             macroOn ? 1.0f / settings.macroSize : 0.0f, settings.macroSaturation];
         params[40 .. 44] = [cast(float) m.layerCount, settings.blendDepth, settings.detileScale, settings.normalStrength];
+        () @trusted { *cast(uint*) &params[56] = settings.decalChannels; }();
     }
 
     private void createPipelines(ref Scene3DTextured scene) @trusted {

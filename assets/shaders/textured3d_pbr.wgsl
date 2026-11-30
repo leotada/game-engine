@@ -67,7 +67,7 @@ struct MaterialParams {
     antiTilingRotation: f32,
     antiTilingContrast: f32,
     objectUvOffset: f32,
-    _pad15: f32,
+    decalChannels: u32,
 };
 @group(1) @binding(0) var<uniform> mat: MaterialParams;
 @group(1) @binding(1) var texSampler: sampler;
@@ -958,7 +958,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (DECALS) {
         let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
                                          surfaceOpacity, 1.0),
-                            in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy);
+                            in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy,
+                            mat.decalChannels);
         baseColor = d.albedo;
         N = d.normal;
         T = normalize(T - N * dot(N, T));

@@ -11,8 +11,10 @@ struct DecalData {
     params: vec4<f32>,
     /// x = roughness, y = metalness, z = wetness response, w = bounding radius.
     params2: vec4<f32>,
-    /// x = clear coat removal, y = transmission blocking, z = normal blend, w unused.
-    params3: vec4<f32>,
+    /// x = clear coat removal, y = transmission blocking, z = normal blend.
+    params3: vec3<f32>,
+    /// Paints surfaces whose channel mask shares a bit.
+    channels: u32,
 };
 
 @group(0) @binding(16) var<storage, read> decalData: array<DecalData>;
@@ -39,12 +41,13 @@ struct DecalSurface {
     wetness: f32,
 };
 
-/// `Ng` is the geometric normal, `dPx` / `dPy` the screen derivatives of `P`.
+/// `Ng` is the geometric normal, `dPx` / `dPy` the screen derivatives of `P`,
+/// `receiver` the channel mask of the surface.
 /// The cluster lists decals newest first: composite front to back and stop
 /// once the surface is covered.
 fn applyDecals(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f32>,
-               dPx: vec3<f32>, dPy: vec3<f32>) -> DecalSurface {
-    if (frame.decalCount == 0u) {
+               dPx: vec3<f32>, dPy: vec3<f32>, receiver: u32) -> DecalSurface {
+    if (frame.decalCount == 0u || receiver == 0u) {
         return base;
     }
     let rec = clusterGrid[clusterIndexAt(P, screenXY)];
@@ -64,6 +67,9 @@ fn applyDecals(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f
     var flatten = 0.0;
     for (var k = 0u; k < rec.decalCount; k++) {
         let i = clusterLightIndices[first + k];
+        if ((decalData[i].channels & receiver) == 0u) {
+            continue;
+        }
         let inv = decalData[i].invModel;
         let local = (inv * vec4<f32>(P, 1.0)).xyz;
         let a = abs(local);

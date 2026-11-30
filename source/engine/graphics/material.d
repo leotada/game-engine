@@ -159,7 +159,7 @@ struct MaterialParams {
     float    antiTilingRotation = 1.0f;           // largest random turn, fraction of half a turn (0 = offsets only)
     float    antiTilingContrast = 0.6f;           // 0 = plain blend, 1 = brightest read wins near hexagon edges
     float    objectUvOffset = 16.0f;              // range of the per-object UV shift, in UV units (`MaterialFlags.objectUvOffset`)
-    float    _pad15 = 0.0f;
+    uint     decalChannels = uint.max;            // decals that paint this surface (`DecalStyle.channels`)
 }
 static assert(MaterialParams.sizeof == MATERIAL_PARAMS_SIZE);
 static assert(isPod!MaterialParams);

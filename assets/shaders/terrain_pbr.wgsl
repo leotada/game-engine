@@ -207,7 +207,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var decalWet = 1.0;
     if (DECALS) {
         let d = applyDecals(DecalSurface(albedo, N, roughness, metallic, ao, 0.0, 0.0, 1.0, 1.0),
-                            P, Ng, in.pos.xy, dPx, dPy);
+                            P, Ng, in.pos.xy, dPx, dPy, tp.decals.x);
         albedo = d.albedo;
         N = d.normal;
         roughness = d.roughness;

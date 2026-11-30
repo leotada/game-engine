@@ -28,7 +28,8 @@ struct DecalData {
     tint: vec4<f32>,
     params: vec4<f32>,
     params2: vec4<f32>,
-    params3: vec4<f32>,
+    params3: vec3<f32>,
+    channels: u32,
 };
 
 struct ClusterState {

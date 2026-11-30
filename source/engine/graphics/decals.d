@@ -42,8 +42,9 @@ struct DecalInstanceGpu {
     float[4] params = [0, 1, 0.3f, 1];
     /// roughness, metallic, wetness response, bounding radius (set by `gather`).
     float[4] params2 = [0.8f, 0, 1, 0];
-    /// clear coat removal, transmission blocking, normal blend, unused.
-    float[4] params3 = [1, 1, 0, 0];
+    /// clear coat removal, transmission blocking, normal blend.
+    float[3] params3 = [1, 1, 0];
+    uint channels = uint.max;
 }
 
 static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == DECAL_RECORD_SIZE);
@@ -80,6 +81,10 @@ struct DecalStyle {
     /// 0 adds the decal normal over the surface's detail, 1 replaces it (the
     /// surface becomes flat under the decal, plus the decal normal).
     float normalBlend = 0.0f;
+    /// The decal paints a surface when these bits and the surface's
+    /// `decalChannels` (`MaterialParams`, `TerrainRenderSettings`) share one.
+    /// Both default to every channel.
+    uint channels = uint.max;
 }
 
 struct Decal {
@@ -133,7 +138,8 @@ struct DecalSystem {
         d.gpu.tint = style.tint;
         d.gpu.params = [cast(float) layer, style.opacity, style.angleFade, style.normalStrength];
         d.gpu.params2 = [style.roughness, style.metallic, style.wetness, 0];
-        d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend, 0];
+        d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend];
+        d.gpu.channels = style.channels;
         d.center = position;
         d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
         return slot;
