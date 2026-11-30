@@ -1555,7 +1555,7 @@ private bool checkDecalMaterials(ref App app) {
         float roughness = 0.4f, metalness = 0, coat = 0, transmission = 0;
         bool bumpy, transmissive;
     }
-    Material make(Look l) {
+    Material make(Look l, uint receiver = uint.max) {
         MaterialParams mp;
         mp.baseColor = l.red ? [1.0f, 0.0f, 0.0f] : [0.5f, 0.5f, 0.5f];
         mp.specularRoughness = l.roughness;
@@ -1564,6 +1564,7 @@ private bool checkDecalMaterials(ref App app) {
         mp.coatRoughness = 0.05f;
         mp.transmissionWeight = l.transmission;
         mp.flags = (l.bumpy ? MaterialFlags.normal : 0) | (l.transmissive ? MaterialFlags.transmission : 0);
+        mp.decalChannels = receiver;
         return Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null,
                                l.bumpy ? &tilted : null, null, null);
     }
@@ -1575,6 +1576,7 @@ private bool checkDecalMaterials(ref App app) {
         uint layer = 0;
         float roughness = 0.4f, metallic = 0;
         bool dryExpected;
+        uint channels = uint.max, receiver = uint.max;
     }
     Case[6] cases = [
         Case("coat removed", Look(false, 0.4f, 0, 1), Look(true)),
@@ -1589,6 +1591,18 @@ private bool checkDecalMaterials(ref App app) {
     cases[3].layer = 1;
     cases[3].roughness = 1;
     cases[3].metallic = 1;
+
+    Case[3] channelCases = [
+        // Skid-like decal (channel 0) on a car-like surface (channel 1): untouched.
+        Case("channel excluded", Look(false), Look(false)),
+        Case("channel shared", Look(false), Look(true)),
+        Case("receives nothing", Look(false), Look(false)),
+    ];
+    channelCases[0].channels = 1;
+    channelCases[0].receiver = 2;
+    channelCases[1].channels = 3;
+    channelCases[1].receiver = 2;
+    channelCases[2].receiver = 0;
 
     Case[2] rainCases = [
         Case("wet like the surface", Look(false), Look(true)),
@@ -1621,7 +1635,7 @@ private bool checkDecalMaterials(ref App app) {
         auto before = new Material[set.length];
         auto after = new Material[set.length];
         foreach (i, ref c; set) {
-            before[i] = make(c.surface);
+            before[i] = make(c.surface, c.receiver);
             after[i] = make(c.expected);
         }
         scope(exit) foreach (i; 0 .. set.length) { before[i].destroy(); after[i].destroy(); }
@@ -1663,6 +1677,7 @@ private bool checkDecalMaterials(ref App app) {
             st.transmissionBlock = c.transmissionBlock;
             st.normalBlend = c.normalBlend;
             st.wetness = c.wetness;
+            st.channels = c.channels;
             decals.spawn(Vec3(xOf(i), 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, c.layer, st);
         }
         auto marked = shoot("decals_material_marked", false);
@@ -1677,6 +1692,7 @@ private bool checkDecalMaterials(ref App app) {
         return ok;
     }
     bool ok = run(cases[], 0);
+    ok &= run(channelCases[], 0);
     ok &= run(rainCases[], 1);
     return ok;
 }
@@ -1765,6 +1781,15 @@ private bool checkDecalTerrain(ref App app) {
     auto authored = shoot("decals_terrain_authored", redR);
     decals.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, 0, style);
     auto marked = shoot("decals_terrain_marked", greyR);
+    // A terrain on another channel is not painted.
+    TerrainRenderSettings excluded = settings;
+    excluded.decalChannels = 2;
+    auto excludedR = TerrainRenderer.create(app.gpu, scene, terrain, greyMat, excluded);
+    scope(exit) excludedR.destroy();
+    decals.clear();
+    style.channels = 1;
+    decals.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, 0, style);
+    auto skipped = shoot("decals_terrain_channel", excludedR);
 
     immutable c = decalPixel(0, 0, 0), outside = decalPixel(3, 0, 0);
     immutable r = rednessAt(marked, c[0], c[1]);
@@ -1773,6 +1798,7 @@ private bool checkDecalTerrain(ref App app) {
     bool ok = expect(r > 40, "decal visible on terrain");
     ok &= expect(d <= 2, "terrain: decal equals the authored surface");
     ok &= expect(windowDiff(marked, plain, outside[0], outside[1]) == 0, "terrain outside the decal unchanged");
+    ok &= expect(windowDiff(skipped, plain, c[0], c[1]) == 0, "terrain on another channel not painted");
     return ok;
 }
 
