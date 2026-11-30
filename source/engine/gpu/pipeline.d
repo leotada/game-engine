@@ -2,6 +2,7 @@
 module engine.gpu.pipeline;
 
 import bindings.wgpu;
+import engine.gpu.clustered : DECAL_RECORD_SIZE;
 import engine.gpu.shader;
 import engine.gpu.shaders;
 import engine.core.log;
@@ -398,8 +399,8 @@ enum FRAME_UNIFORMS_SIZE = 1024;
 /// 7 shadow maps, point lights (9), shared water data (10),
 /// opaque scene color pyramid (11), opaque scene depth (12),
 /// spot lights (13), cluster grid (14), cluster light indices (15), and the
-/// decal records (16), albedo and normal arrays (17, 18) and sampler (19).
-enum uint FRAME_BINDING_COUNT = 20;
+/// decal records (16), albedo and normal arrays (17, 18), sampler (19) and ORM array (20).
+enum uint FRAME_BINDING_COUNT = 21;
 /// MaterialParams UBO size (OpenPBR v1.1 + OPBR-6/7/8 block + surface options + hex-tiling, 16 × vec4<f32> = 256 bytes).
 enum MATERIAL_PARAMS_SIZE = 256;
 /// Entries in the material bind group (@group(1)): params UBO, sampler,
@@ -538,9 +539,10 @@ Pipeline3D createTexturedPipeline3D(WGPUDevice device, WGPUTextureFormat surface
     frameEntries[16].binding = 16;
     frameEntries[16].visibility = WGPUShaderStage.fragment;
     frameEntries[16].buffer.type = WGPUBufferBindingType.readOnlyStorage;
-    frameEntries[16].buffer.minBindingSize = 176; // sizeof(DecalData)
+    frameEntries[16].buffer.minBindingSize = DECAL_RECORD_SIZE;
 
-    foreach (i; 17 .. 19) {
+    static immutable uint[3] decalMaps = [17, 18, 20];
+    foreach (i; decalMaps) {
         frameEntries[i].binding = i;
         frameEntries[i].visibility = WGPUShaderStage.fragment;
         frameEntries[i].texture.sampleType = WGPUTextureSampleType.float_;

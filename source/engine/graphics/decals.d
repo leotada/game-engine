@@ -23,6 +23,7 @@ import engine.core.log;
 import engine.core.pod : isPod, Pod;
 import engine.gpu.context : GpuContext;
 import engine.devtools.profiler : profileZone;
+import engine.gpu.clustered : DECAL_RECORD_SIZE;
 import engine.graphics.texture : Sampler, SamplerDesc, TextureArray, TextureDesc, TextureFilter, TextureWrap;
 import engine.math.frustum : Frustum;
 import engine.math.vec : Vec2, Vec3;
@@ -32,7 +33,7 @@ import engine.scene.scene3d_textured : Scene3DTextured;
 @safe:
 
 
-/// GPU record of one decal (176 bytes, WGSL `DecalData`).
+/// GPU record of one decal (192 bytes, WGSL `DecalData`).
 struct DecalInstanceGpu {
     float[16] model;
     float[16] invModel;
@@ -41,9 +42,11 @@ struct DecalInstanceGpu {
     float[4] params = [0, 1, 0.3f, 1];
     /// roughness, metallic, wetness response, bounding radius (set by `gather`).
     float[4] params2 = [0.8f, 0, 1, 0];
+    /// clear coat removal, transmission blocking, normal blend, unused.
+    float[4] params3 = [1, 1, 0, 0];
 }
 
-static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == 176);
+static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == DECAL_RECORD_SIZE);
 
 /// Decals one camera can show (`clustered_cull_cs.wgsl` `MAX_DECALS`).
 enum uint MAX_VISIBLE_DECALS = 2048;
@@ -55,7 +58,10 @@ struct DecalStyle {
     /// Faces whose normal is more than ~acos(angleFade) away from the
     /// projection axis fade out (prevents stretching on steep faces).
     float angleFade = 0.35f;
+    /// Strength of the decal normal map.
     float normalStrength = 1.0f;
+    /// Material of the decal where it is opaque. With an ORM array these
+    /// multiply its G and B channels.
     float roughness = 0.8f;
     float metallic = 0.0f;
     /// 0 = ignores rain wetness, 1 = darkens / glosses like the ground.
@@ -64,6 +70,16 @@ struct DecalStyle {
     float lifetime = 0.0f;
     /// Fade-out duration after `lifetime`.
     float fadeOut = 2.0f;
+    /// Share of the surface's clear coat the decal removes (paint under a
+    /// scratch or mud loses its glossy layer). 0 keeps the coat on top.
+    float coatRemoval = 1.0f;
+    /// Share of the surface's transmission the decal blocks: 1 makes glass
+    /// opaque under it (holes, paint), 0 leaves it see-through (tinted by the
+    /// decal color).
+    float transmissionBlock = 1.0f;
+    /// 0 adds the decal normal over the surface's detail, 1 replaces it (the
+    /// surface becomes flat under the decal, plus the decal normal).
+    float normalBlend = 0.0f;
 }
 
 struct Decal {
@@ -117,6 +133,7 @@ struct DecalSystem {
         d.gpu.tint = style.tint;
         d.gpu.params = [cast(float) layer, style.opacity, style.angleFade, style.normalStrength];
         d.gpu.params2 = [style.roughness, style.metallic, style.wetness, 0];
+        d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend, 0];
         d.center = position;
         d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
         return slot;
@@ -198,7 +215,7 @@ void buildMatrices(Vec3 pos, Vec3 normal, Vec2 size, float depth, float rotation
 struct DecalRenderer {
     private WGPUDevice device;
     private WGPUQueue queue;
-    private TextureArray albedo, normal;
+    private TextureArray albedo, normal, orm;
     private Sampler sampler;
     private WGPUBuffer recordBuf;
     private uint recordCapacity;
@@ -211,9 +228,12 @@ struct DecalRenderer {
     /// `size²` RGBA8 each. `capacity` must be ≥ the system capacity; one camera
     /// shows at most `MAX_VISIBLE_DECALS` of them (the newest).
     /// `srgbAlbedo` marks the albedo RGB as sRGB color (coverage alpha stays linear).
+    /// `ormLayers` (optional, same count and size) give per-texel occlusion,
+    /// roughness and metalness; without them the style values apply as they are.
     static DecalRenderer create(ref GpuContext gpu, ref Scene3DTextured scene,
                                 scope const(ubyte)[][] albedoLayers, scope const(ubyte)[][] normalLayers,
-                                uint size, uint capacity, bool srgbAlbedo = false) @trusted {
+                                uint size, uint capacity, bool srgbAlbedo = false,
+                                scope const(ubyte)[][] ormLayers = null) @trusted {
         DecalRenderer r;
         r.device = gpu.getDevice();
         r.queue = gpu.getQueue();
@@ -224,6 +244,17 @@ struct DecalRenderer {
         cd.srgb = srgbAlbedo;
         r.albedo = TextureArray.fromLayers(gpu, albedoLayers, size, size, cd);
         r.normal = TextureArray.fromLayers(gpu, normalLayers, size, size, nd);
+        TextureDesc od;
+        od.generateMips = true;
+        if (ormLayers.length) {
+            assert(ormLayers.length == albedoLayers.length);
+            r.orm = TextureArray.fromLayers(gpu, ormLayers, size, size, od);
+        } else {
+            // One white slice: layer indices clamp to it.
+            static immutable ubyte[4] white = [255, 255, 255, 255];
+            const(ubyte)[][1] one = [white[]];
+            r.orm = TextureArray.fromLayers(gpu, one[], 1, 1, od);
+        }
         r.sampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.clamp, 4));
 
         r.recordCapacity = capacity;
@@ -239,7 +270,7 @@ struct DecalRenderer {
     void attach(ref Scene3DTextured scene) @trusted {
         this.scene = &scene;
         scene.setDecalResources(recordBuf, cast(ulong) recordCapacity * DecalInstanceGpu.sizeof,
-                                albedo.view, normal.view, sampler.sampler);
+                                albedo.view, normal.view, orm.view, sampler.sampler);
     }
 
     /// Decals uploaded by the last `update`.
@@ -259,7 +290,7 @@ struct DecalRenderer {
     }
 
     void detach() nothrow @nogc {
-        if (scene !is null) scene.setDecalResources(null, 0, null, null, null);
+        if (scene !is null) scene.setDecalResources(null, 0, null, null, null, null);
         scene = null;
     }
 
@@ -268,6 +299,7 @@ struct DecalRenderer {
         if (recordBuf !is null) { wgpuBufferRelease(recordBuf); recordBuf = null; }
         albedo.destroy();
         normal.destroy();
+        orm.destroy();
         sampler.destroy();
     }
 }

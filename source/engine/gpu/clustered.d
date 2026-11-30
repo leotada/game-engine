@@ -53,6 +53,9 @@ struct ClusterCullUniforms {
     uint[3] _pad;
 }
 static assert(ClusterCullUniforms.sizeof == 176);
+
+/// Bytes of one decal record (WGSL `DecalData`, `DecalInstanceGpu`).
+enum uint DECAL_RECORD_SIZE = 192;
 static assert(isValidUniformStruct!ClusterCullUniforms);
 
 /// GPU mirror of WGSL `ClusterState` (16 bytes).
@@ -303,7 +306,7 @@ struct ClusteredLightCuller {
         le[6].binding = 6;
         le[6].visibility = cs;
         le[6].buffer.type = WGPUBufferBindingType.readOnlyStorage;
-        le[6].buffer.minBindingSize = 176; // sizeof(DecalData)
+        le[6].buffer.minBindingSize = DECAL_RECORD_SIZE;
 
         WGPUBindGroupLayoutDescriptor bld;
         bld.entryCount = le.length;

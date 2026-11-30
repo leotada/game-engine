@@ -953,15 +953,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     B = cross(N, T);
 #endif
 
+    // Rain response left after the decals.
+    var decalWet = 1.0;
     if (DECALS) {
-        let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness), in.worldPos,
-                            normalize(in.worldNormal), in.clipPos.xy, posDx, posDy);
+        let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
+                                         surfaceOpacity, 1.0),
+                            in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy);
         baseColor = d.albedo;
         N = d.normal;
         T = normalize(T - N * dot(N, T));
         B = cross(N, T);
         roughness = d.roughness;
         metalness = d.metalness;
+        ao = d.occlusion;
+        coatW = d.coat;
+        transWeight = d.transmission;
+        if (!ALPHA_MASK) {
+            surfaceOpacity = d.opacity;
+        }
+        decalWet = d.wetness;
     }
 
     if (!hasCoatNormal) {
@@ -1091,7 +1101,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // fraction, overhangs none; `custom.w = 1` marks sheltered instances.
     let shelter = select(clamp(in.custom.w, 0.0, 1.0), 1.0, flipbook);
     let rainExposure = mix(0.35, 1.0, smoothstep(0.2, 0.8, N.y)) * smoothstep(-0.3, 0.0, N.y);
-    let globalWet = clamp(frame.globalWetness, 0.0, 1.0) * rainExposure * (1.0 - shelter);
+    let globalWet = clamp(frame.globalWetness, 0.0, 1.0) * rainExposure * (1.0 - shelter) * decalWet;
     if (globalWet > 0.001 && !enableWaterFx) {
         coatW = max(coatW, 0.92 * globalWet);
         coatR = mix(coatR, 0.05, globalWet);

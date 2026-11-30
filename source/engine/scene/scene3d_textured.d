@@ -11,7 +11,7 @@ import engine.core.log;
 import engine.core.podbuf : PodBuffer;
 import engine.editor.components : MAX_REFLECTION_PROBES, ReflectionProbe;
 import engine.gpu.buffer;
-import engine.gpu.clustered : ClusteredLightCuller, computeClusterZParams;
+import engine.gpu.clustered : DECAL_RECORD_SIZE, ClusteredLightCuller, computeClusterZParams;
 import engine.gpu.context : GpuContext;
 import engine.gpu.ibl : IblEnvironment;
 import engine.gpu.pipeline : BlendMode, Pipeline3D, RenderState, SurfacePipelines, TexInstanceData,
@@ -326,7 +326,7 @@ struct Scene3DTextured {
     private WGPUSampler defaultDecalSampler;
     private WGPUBuffer decalBuf;
     private ulong decalBufBytes;
-    private WGPUTextureView decalAlbedoView, decalNormalView;
+    private WGPUTextureView decalAlbedoView, decalNormalView, decalOrmView;
     private WGPUSampler decalSampler;
     private uint decalCount;
     private bool decalsAttached;
@@ -2895,7 +2895,7 @@ struct Scene3DTextured {
     }
 
     private void createDefaultDecals(WGPUDevice dev) @trusted {
-        defaultDecalBuf = createStorageBuffer(dev, 176);
+        defaultDecalBuf = createStorageBuffer(dev, DECAL_RECORD_SIZE);
         WGPUTextureDescriptor td;
         td.usage = WGPUTextureUsage.textureBinding;
         td.dimension = WGPUTextureDimension.dim2D;
@@ -2909,20 +2909,21 @@ struct Scene3DTextured {
         WGPUSamplerDescriptor sd;
         defaultDecalSampler = wgpuDeviceCreateSampler(dev, &sd);
         decalBuf = defaultDecalBuf;
-        decalBufBytes = 176;
-        decalAlbedoView = decalNormalView = defaultDecalView;
+        decalBufBytes = DECAL_RECORD_SIZE;
+        decalAlbedoView = decalNormalView = decalOrmView = defaultDecalView;
         decalSampler = defaultDecalSampler;
     }
 
     /// Bind a decal set (`engine.graphics.decals.DecalRenderer.attach`). Lit,
     /// depth-writing surfaces switch to the decal pipelines from the next frame.
     package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUTextureView albedo,
-                                           WGPUTextureView normal, WGPUSampler sampler) nothrow @nogc {
+                                           WGPUTextureView normal, WGPUTextureView orm, WGPUSampler sampler) nothrow @nogc {
         decalsAttached = records !is null;
         decalBuf = decalsAttached ? records : defaultDecalBuf;
-        decalBufBytes = decalsAttached ? bytes : 176;
+        decalBufBytes = decalsAttached ? bytes : DECAL_RECORD_SIZE;
         decalAlbedoView = decalsAttached ? albedo : defaultDecalView;
         decalNormalView = decalsAttached ? normal : defaultDecalView;
+        decalOrmView = decalsAttached ? orm : defaultDecalView;
         decalSampler = decalsAttached ? sampler : defaultDecalSampler;
         decalCount = 0;
         // The frame and culling bind groups are rebuilt by the next `end`.
@@ -3018,6 +3019,8 @@ struct Scene3DTextured {
         entries[18].textureView = decalNormalView;
         entries[19].binding = 19;
         entries[19].sampler = decalSampler;
+        entries[20].binding = 20;
+        entries[20].textureView = decalOrmView;
 
         WGPUBindGroupDescriptor desc;
         desc.layout = pipeline.frameBindGroupLayout;

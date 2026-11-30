@@ -11,21 +11,32 @@ struct DecalData {
     params: vec4<f32>,
     /// x = roughness, y = metalness, z = wetness response, w = bounding radius.
     params2: vec4<f32>,
+    /// x = clear coat removal, y = transmission blocking, z = normal blend, w unused.
+    params3: vec4<f32>,
 };
 
 @group(0) @binding(16) var<storage, read> decalData: array<DecalData>;
 @group(0) @binding(17) var decalAlbedoMaps: texture_2d_array<f32>;
 @group(0) @binding(18) var decalNormalMaps: texture_2d_array<f32>;
 @group(0) @binding(19) var decalMapSampler: sampler;
+@group(0) @binding(20) var decalOrmMaps: texture_2d_array<f32>;
 
 /// Set by the engine on lit, depth-writing surfaces while decals are attached.
 override DECALS: bool = false;
 
+/// The parts of a surface a decal changes, before lighting.
 struct DecalSurface {
     albedo: vec3<f32>,
     normal: vec3<f32>,
     roughness: f32,
     metalness: f32,
+    occlusion: f32,
+    /// Clear coat weight.
+    coat: f32,
+    transmission: f32,
+    opacity: f32,
+    /// Scales the surface's response to rain.
+    wetness: f32,
 };
 
 /// `Ng` is the geometric normal, `dPx` / `dPy` the screen derivatives of `P`.
@@ -46,6 +57,11 @@ fn applyDecals(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f
     var normalAdd = vec3<f32>(0.0);
     var roughness = 0.0;
     var metalness = 0.0;
+    var occlusion = 0.0;
+    var coatCut = 0.0;
+    var transCut = 0.0;
+    var wetness = 0.0;
+    var flatten = 0.0;
     for (var k = 0u; k < rec.decalCount; k++) {
         let i = clusterLightIndices[first + k];
         let inv = decalData[i].invModel;
@@ -71,14 +87,21 @@ fn applyDecals(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f
         }
         let w = alpha * (1.0 - cover);
         let tn = textureSampleGrad(decalNormalMaps, decalMapSampler, uv, layer, gx, gy).xyz * 2.0 - 1.0;
+        let orm = textureSampleGrad(decalOrmMaps, decalMapSampler, uv, layer, gx, gy).rgb;
         let axisX = normalize(decalData[i].model[0].xyz);
         let T = normalize(axisX - Ng * dot(axisX, Ng));
         let B = cross(Ng, T);
         normalAdd += (T * tn.x + B * tn.y) * (params.w * w);
         let params2 = decalData[i].params2;
+        let params3 = decalData[i].params3;
         albedo += alb.rgb * tint.rgb * w;
-        roughness += clamp(params2.x, 0.04, 1.0) * w;
-        metalness += clamp(params2.y, 0.0, 1.0) * w;
+        roughness += clamp(params2.x * orm.g, 0.04, 1.0) * w;
+        metalness += clamp(params2.y * orm.b, 0.0, 1.0) * w;
+        occlusion += orm.r * w;
+        coatCut += clamp(params3.x, 0.0, 1.0) * w;
+        transCut += clamp(params3.y, 0.0, 1.0) * w;
+        wetness += clamp(params2.z, 0.0, 1.0) * w;
+        flatten += clamp(params3.z, 0.0, 1.0) * w;
         cover += w;
         if (cover > 0.995) {
             break;
@@ -88,8 +111,16 @@ fn applyDecals(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f
         return base;
     }
     let keep = 1.0 - cover;
-    return DecalSurface(base.albedo * keep + albedo,
-                        normalize(base.normal + normalAdd),
-                        base.roughness * keep + roughness,
-                        base.metalness * keep + metalness);
+    var out: DecalSurface;
+    out.albedo = base.albedo * keep + albedo;
+    out.normal = normalize(mix(base.normal, Ng, flatten) + normalAdd);
+    out.roughness = base.roughness * keep + roughness;
+    out.metalness = base.metalness * keep + metalness;
+    // The cavity stays: a decal only darkens it further.
+    out.occlusion = base.occlusion * (keep + occlusion);
+    out.coat = base.coat * (1.0 - coatCut);
+    out.transmission = base.transmission * (1.0 - transCut);
+    out.opacity = mix(base.opacity, 1.0, transCut);
+    out.wetness = base.wetness * (keep + wetness);
+    return out;
 }
