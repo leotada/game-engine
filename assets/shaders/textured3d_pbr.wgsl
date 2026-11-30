@@ -961,9 +961,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Rain response left after the decals.
     var decalWet = 1.0;
+    var decalCut = false;
     if (DECALS) {
         let d = applyDecalsEx(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
-                                           surfaceOpacity, 1.0),
+                                           surfaceOpacity, 1.0, 0.0),
                               in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy,
                               mat.decalChannels & in.decal.y,
                               ObjectDecalInput(in.decal.x, in.localPos, in.localNormal, localDx, localDy));
@@ -980,6 +981,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             surfaceOpacity = d.opacity;
         }
         decalWet = d.wetness;
+        // A cutout decal: discarded with the dissolve, at the end.
+        decalCut = d.cut > 0.5;
     }
 
     if (!hasCoatNormal) {
@@ -998,10 +1001,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // the end (keeps derivative-using code in uniform control flow); a thin
     // band above it glows in the material emission color.
     let dissolve = clamp(in.custom.z, 0.0, 1.0);
-    var dissolveKill = false;
+    var dissolveKill = decalCut;
     if (dissolve > 0.0) {
         let n = engineDissolveNoise(in.localPos * 4.0) * 0.7 + engineDissolveNoise(in.localPos * 11.0) * 0.3;
-        dissolveKill = n < dissolve;
+        dissolveKill = dissolveKill || n < dissolve;
         let edge = 1.0 - smoothstep(dissolve, dissolve + 0.08, n);
         emissive = emissive + mat.emissionColor * edge * 6.0;
     }

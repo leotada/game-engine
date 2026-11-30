@@ -11,7 +11,7 @@ Index of documents in `docs/`. Guides describe existing features and architectur
 | [animation-guide.md](animation-guide.md) | Skeletal animation (`ozz-animation` port), IK, ECS integration, and GPU skinning |
 | [audio-guide.md](audio-guide.md) | 8-bus audio mixer, real-time `@nogc` DSP (VHF radio/biquads), 3D Doppler spatialization, and OGG Vorbis streaming |
 | [navigation-guide.md](navigation-guide.md) | 3D Recast/Detour NavMesh baking (multithreaded, `NavBakeConfig` reference), off-mesh links, `.navmesh` persistence (with the restorable `TileCache`), dynamic obstacles, `NavCrowd`, and ECS integration |
-| [graphics.md](graphics.md) | 3-layer GPU architecture (WGPU), open-world and outdoor rendering (CSM, fog, sky, weather, IBL, world and object decals) |
+| [graphics.md](graphics.md) | 3-layer GPU architecture (WGPU), open-world and outdoor rendering (CSM, fog, sky, weather, IBL, world and object decals with quotas, trails, parallax and cutout holes) |
 | [profiling.md](profiling.md) | Frame profiler: CPU zones, per-pass GPU timestamps, Box3D step profile, overlay and Perfetto traces |
 | [water-guide.md](water-guide.md) | Water: `WaterRenderer` / `WaterBody`, Gerstner waves, shared GPU wave data, caustics, wet marks, gameplay queries, buoyancy, wet material presets, `WaterSurface` scene component |
 | [terrain-guide.md](terrain-guide.md) | Chunked heightmap terrain: splat layers, LOD/geomorphing, shadows, Box3D colliders, procedural generation |
@@ -49,6 +49,7 @@ Index of documents in `docs/`. Guides describe existing features and architectur
 | [plan-navigation-recast.md](plan-navigation-recast.md) | Delivered (C shim `OW-6`; pure-D deferred) | 3D NavMesh, TileCache dynamic obstacles & Crowd navigation (`engine.nav`) |
 | [plan-ow3-outdoor-rendering.md](plan-ow3-outdoor-rendering.md) | Done | OW-3 implementation plan: CSM, HDR fog, sky/day-night/runtime IBL/wetness, terrain, decals |
 | [plan-open-world-readiness.md](plan-open-world-readiness.md) | Done (`OW-1..OW-8`) | Semi-open-world 9 km² readiness: Box3D physics (**Done**), open-world rendering (**Done**), CSM/terrain/fog/sky/decals (**Done**), spatial/DSP/OGG audio (**Done**), ragdoll/sockets + UI clip/rotate (**Done**), Recast nav (**Done**), chunk streaming & Windows steadygc (**Done**), asset/tunable hot-reload & Blender splines (**Done**) |
+| [plan-decals-v2.md](plan-decals-v2.md) | Done | Decal parallax, world decal group quotas, continuous trails (UV transform + mitered `DecalTrail`), cutout holes, normal Y fix |
 | [plan-viatura-rendering.md](plan-viatura-rendering.md) | Done (Hi-Z occlusion evaluated, not included) | Opt-in rendering features (#14): sRGB, alpha mask, AA, GTAO, volumetric light, GPU culling, BC7/BC5, particles, thin geometry; follow-up on vegetation cost |
 
 ## History / Cancelled

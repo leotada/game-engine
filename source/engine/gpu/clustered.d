@@ -55,7 +55,7 @@ struct ClusterCullUniforms {
 static assert(ClusterCullUniforms.sizeof == 176);
 
 /// Bytes of one decal record (WGSL `DecalData`, `DecalInstanceGpu`).
-enum uint DECAL_RECORD_SIZE = 192;
+enum uint DECAL_RECORD_SIZE = 240;
 static assert(isValidUniformStruct!ClusterCullUniforms);
 
 /// GPU mirror of WGSL `ClusterState` (16 bytes).

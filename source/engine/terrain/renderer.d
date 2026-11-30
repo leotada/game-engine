@@ -81,7 +81,7 @@ struct TerrainRenderer {
     private WGPUBindGroupLayout mainLayout, shadowLayout;
     private WGPUPipelineLayout mainPipeLayout, shadowPipeLayout;
     /// Color pipelines by variant: bit 0 = GTAO alpha, bit 1 = decals; created on first use.
-    private WGPURenderPipeline[4] mainPipes;
+    private WGPURenderPipeline[8] mainPipes;
     private WGPURenderPipeline shadowPipe;
     private WGPUBindGroup mainBg, shadowBg;
 
@@ -202,9 +202,10 @@ struct TerrainRenderer {
         if (ch.visibleCount == 0) return;
         auto z = profileZone!"terrain.draw"();
         auto g = gpuFrameScope!"gpu.terrain"(frame);
-        immutable variant = (scene.writesAmbientAlpha ? 1 : 0) | (scene.receivesDecals ? 2 : 0);
+        immutable variant = (scene.writesAmbientAlpha ? 1 : 0) | (scene.receivesDecals ? 2 : 0)
+                          | (scene.receivesDecalParallax ? 4 : 0);
         if (mainPipes[variant] is null)
-            mainPipes[variant] = createMainPipe((variant & 1) != 0, (variant & 2) != 0);
+            mainPipes[variant] = createMainPipe((variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0);
         frame.setPipeline(mainPipes[variant]);
         frame.setBindGroup(0, scene.frameGroup());
         frame.setBindGroup(1, mainBg);
@@ -316,7 +317,7 @@ struct TerrainRenderer {
         vbl.attributeCount = 1;
         vbl.attributes = &attr;
 
-        mainPipes[0] = createMainPipe(false, false);
+        mainPipes[0] = createMainPipe(false, false, false);
 
         WGPUDepthStencilState sdepth;
         sdepth.format = WGPUTextureFormat.depth32Float;
@@ -339,8 +340,8 @@ struct TerrainRenderer {
     }
 
     /// Color pipeline; `ambientAlpha` selects the GTAO variant, `decals` the
-    /// one that applies the clustered decals.
-    private WGPURenderPipeline createMainPipe(bool ambientAlpha, bool decals) nothrow @nogc @trusted {
+    /// one that applies the clustered decals, `parallax` their parallax branch.
+    private WGPURenderPipeline createMainPipe(bool ambientAlpha, bool decals, bool parallax) nothrow @nogc @trusted {
         WGPUVertexAttribute attr = { format: WGPUVertexFormat.float32x4, offset: 0, shaderLocation: 0 };
         WGPUVertexBufferLayout vbl;
         vbl.arrayStride = TerrainChunkInstance.sizeof;
@@ -356,9 +357,10 @@ struct TerrainRenderer {
         fst.entryPoint = wgpuStringView("fs_main");
         fst.targetCount = 1;
         fst.targets = &target;
-        WGPUConstantEntry[2] constants;
+        WGPUConstantEntry[3] constants;
         if (ambientAlpha) constants[fst.constantCount++].key = wgpuStringView("AMBIENT_ALPHA");
         if (decals) constants[fst.constantCount++].key = wgpuStringView("DECALS");
+        if (decals && parallax) constants[fst.constantCount++].key = wgpuStringView("DECAL_PARALLAX");
         foreach (ref c; constants) c.value = 1;
         fst.constants = constants.ptr;
         WGPUDepthStencilState depth;

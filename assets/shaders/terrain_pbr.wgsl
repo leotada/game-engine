@@ -206,7 +206,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Before rain wetness, so decals get wet with the ground.
     var decalWet = 1.0;
     if (DECALS) {
-        let d = applyDecals(DecalSurface(albedo, N, roughness, metallic, ao, 0.0, 0.0, 1.0, 1.0),
+        // `cut` is ignored: a cutout decal does not open the terrain.
+        let d = applyDecals(DecalSurface(albedo, N, roughness, metallic, ao, 0.0, 0.0, 1.0, 1.0, 0.0),
                             P, Ng, in.pos.xy, dPx, dPy, tp.decals.x);
         albedo = d.albedo;
         N = d.normal;

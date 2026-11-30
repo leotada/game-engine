@@ -33,6 +33,29 @@
 - **`TexInstanceData` is 112 bytes** (was 96): `decalTarget`, `decalChannels` and two reserved words, at
   vertex location 13. No measurable GPU cost in `openworld-bench` (RX 6600). `StaticInstanceBuffer.updateInstance`
   now rewrites only the transform and tint; `custom` keeps its build value instead of resetting.
+- **Fix:** `proceduralDecalLayers` wrote the normal map Y flipped (bumps lit as dents along the texture's V axis).
+  New `decalNormalFromHeight` builds a decal normal map from a height field, with the height in alpha.
+- **Decal record is 240 bytes** (was 192): `uvXform`, `params5`, `params6` for the coming parallax, trails and cutout
+  (defaults change nothing). The bounding radius moved from `params2.w` to `model[3].w`, next to the centre, so the
+  cluster cull's sphere test reads one cache line per decal: 0.306 → 0.174 ms at 2048 decals (`render-check --bench`,
+  RX 6600).
+- **Decal parallax:** `DecalStyle.depthScale` turns on parallax occlusion mapping over the height field in the
+  normal map alpha, for world and object decals; it fades out with distance. The decal shaders compile it in
+  only when a normal layer has a height field (`DECAL_PARALLAX` override, `RenderState.decalParallax`).
+  `proceduralDecalLayers` now carries heights; `outdoor` carves its impact cracks. `render-check` gains a
+  parallax case and a parallax stack benchmark. WGSL: `accumulateDecal` takes the world position.
+- **World decal groups:** `DecalSystem.create(groupCapacities[])` and `DecalStyle.group` give each kind of mark its
+  own ring (quota); a full group overwrites only its own oldest decal. `groupLiveCount`, `clearGroup`. Breaking:
+  `DecalSystem.head` is gone (`groups[g].head`).
+- **Decal UV transform and edge fade:** `DecalStyle.uvScale`, `uvOffset` and per-axis `edgeFade` (0 = hard edge);
+  the decal sampler now repeats. `spawnAligned` orients a decal by a forward direction; `buildBasis` builds its
+  matrices from a basis. `render-check` gains a seam check (two half decals vs one).
+- **`DecalTrail`:** continuous marks along a path from world decals, with a texture that runs on and mitered joints
+  (the shader clips each box by the joint bisectors, `params6`). `render-check` compares a straight trail with one
+  long decal (identical) and checks a half-transparent curve for gaps and double cover.
+- **Decal cutout:** `DecalStyle.cutout` discards the surface where the decal's alpha reaches it (holes through glass
+  or sheet metal); the terrain ignores it. **Breaking (WGSL):** `DecalSurface` gains a last field `cut`; custom
+  shaders that construct it must pass `0.0`. `render-check` checks a hole on an opaque panel and on glass.
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 
