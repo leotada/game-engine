@@ -768,6 +768,20 @@ trail.end();
 - Around a curve the texture shifts slightly across a joint, by `width · tan(turn / 2) / tileLength` at the edges:
   keep segments short where the path bends.
 - Cost: the clip adds ~4% to the decal shading with 2048 decals (`burnout`), ~5% with 128 stacked on every pixel.
+
+#### Cutout holes
+
+`DecalStyle.cutout` (0 = off) opens the surface where the decal's alpha (texture × tint × opacity × fades) reaches
+it: the fragment is discarded and what lies behind shows through. A bullet hole texture with an opaque core and a
+softer rim, with `cutout = 0.9f`, makes a hole in glass or sheet metal and keeps its soot ring.
+
+- It works on every surface that receives decals except the terrain, which ignores it.
+- The discard runs with the dissolve at the end of the shader: no early-depth loss, and the depth-equal redraw after
+  the GTAO prepass stays consistent.
+- Limits: shadow maps do not see the hole (light does not pass through it); the edge is binary (aliased up close);
+  only the face the decal projects onto opens, the back face of a thin panel fades out by angle.
+- A fading decal (`lifetime`) shrinks its hole as its opacity drops below the threshold.
+- WGSL: `DecalSurface` has a last field `cut` (pass 0.0); custom hook shaders that build one must add it.
 - `spawn` places a **world decal**: right for marks on the environment (skid, mud, oil). A world decal
   paints whatever is inside its box, including a car or character passing through it.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.

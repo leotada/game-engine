@@ -56,6 +56,9 @@ struct DecalSurface {
     opacity: f32,
     /// Scales the surface's response to rain.
     wetness: f32,
+    /// Output: 1 where a cutout decal opens a hole (the caller discards the
+    /// fragment). Pass 0.
+    cut: f32,
 };
 
 /// The object decals a pixel can receive: those of its instance's target,
@@ -73,6 +76,7 @@ struct ObjectDecalInput {
 /// Running front-to-back composite of the decals over one pixel.
 struct DecalAccum {
     cover: f32,
+    cut: f32,
     albedo: vec3<f32>,
     normalAdd: vec3<f32>,
     roughness: f32,
@@ -197,6 +201,12 @@ fn accumulateDecal(acc: ptr<function, DecalAccum>, i: u32, P: vec3<f32>, Ng: vec
     if (alpha < 0.002) {
         return false;
     }
+    // Cutout: the surface opens where the decal is this opaque.
+    if (params5.y > 0.0 && alpha >= params5.y) {
+        (*acc).cut = 1.0;
+        (*acc).cover = 1.0;
+        return true;
+    }
     let w = alpha * (1.0 - (*acc).cover);
     let tn = textureSampleGrad(decalNormalMaps, decalMapSampler, uv, layer, gx, gy).xyz * 2.0 - 1.0;
     let orm = textureSampleGrad(decalOrmMaps, decalMapSampler, uv, layer, gx, gy).rgb;
@@ -262,6 +272,7 @@ fn applyDecalsEx(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2
     out.transmission = base.transmission * (1.0 - acc.transCut);
     out.opacity = mix(base.opacity, 1.0, acc.transCut);
     out.wetness = base.wetness * (keep + acc.wetness);
+    out.cut = acc.cut;
     return out;
 }
 

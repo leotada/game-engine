@@ -1330,6 +1330,105 @@ private bool checkDecals(ref App app) {
     ok &= checkDecalParallax(app);
     ok &= checkDecalUvTransform(app);
     ok &= checkDecalTrail(app);
+    ok &= checkDecalCutout(app);
+    return ok;
+}
+
+/// Cutout: a hole decal on an opaque plane shows the blue floor below through
+/// its core and still paints its dark rim; without `cutout` the core is paint.
+/// On glass the same hole opens the pane.
+private bool checkDecalCutout(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    Material make(float[3] color, uint flags = 0, float transmission = 0) {
+        MaterialParams mp;
+        mp.baseColor = color;
+        mp.specularRoughness = 0.6f;
+        mp.flags = flags;
+        mp.transmissionWeight = transmission;
+        return Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+    }
+    auto floorMat = make([0.05f, 0.1f, 0.9f]), panel = make([0.6f, 0.6f, 0.6f]);
+    auto glass = make([0.9f, 0.9f, 0.9f], MaterialFlags.ssr, 0.9f);
+    glass.renderState = RenderState(BlendMode.alpha, true);
+    scope(exit) { floorMat.destroy(); panel.destroy(); glass.destroy(); }
+
+    // A hole: opaque core (alpha 1) inside a soot rim (alpha 0.6), clear outside.
+    enum uint N = 64;
+    auto alb = new ubyte[N * N * 4], nrm = new ubyte[N * N * 4];
+    foreach (y; 0 .. N)
+        foreach (x; 0 .. N) {
+            immutable i = (y * N + x) * 4;
+            immutable dx = (x + 0.5f) / N - 0.5f, dy = (y + 0.5f) / N - 0.5f;
+            immutable r = dx * dx + dy * dy;
+            immutable ubyte a = r < 0.15f * 0.15f ? 255 : (r < 0.35f * 0.35f ? 153 : 0);
+            alb[i .. i + 4] = [20, 18, 16, a];
+            nrm[i .. i + 4] = [128, 128, 255, 255];
+        }
+    const(ubyte)[][1] albs = [alb], nrms = [nrm];
+    auto decals = DecalSystem.create(8);
+    auto dr = DecalRenderer.create(app.gpu, scene, albs[], nrms[], N, 8);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    Shot shoot(string name) {
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0, 1, 0);
+            lights.dir.intensity = 2.0f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            scene.draw(quad, floorMat, Vec3(0, -1, 0), Vec3(14, 1, 10));
+            scene.draw(quad, panel, Vec3(-2, 0, 0), Vec3(3, 1, 3));
+            scene.draw(quad, glass, Vec3(2, 0, 0), Vec3(3, 1, 3));
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    void place(float cutout) {
+        decals.clear();
+        DecalStyle st;
+        st.normalStrength = 0;
+        st.wetness = 0;
+        st.cutout = cutout;
+        decals.spawn(Vec3(-2, 0, 0), Vec3(0, 1, 0), Vec2(2, 2), 0.4f, 0, 0, st);
+        decals.spawn(Vec3(2, 0, 0), Vec3(0, 1, 0), Vec2(2, 2), 0.4f, 0, 0, st);
+    }
+    place(0);
+    auto painted = shoot("decal_cutout_off");
+    place(0.9f);
+    auto holed = shoot("decal_cutout_on");
+    if (!painted.valid || !holed.valid) return expect(false, "cutout captured");
+
+    // Blue over red+green: the floor shows.
+    static int blueness(ref const Shot s, uint[2] p) { return s.at(p[0], p[1], 2) - (s.at(p[0], p[1], 0) + s.at(p[0], p[1], 1)) / 2; }
+    bool ok = true;
+    foreach (k, x; [-2.0f, 2.0f]) {
+        immutable core = decalPixel(x, 0, 0), rim = decalPixel(x + 0.5f, 0, 0);
+        immutable what = k == 0 ? "opaque panel" : "glass";
+        writefln("    %s: core blueness %s painted / %s cut; rim luma %.0f painted / %.0f cut", what,
+                 blueness(painted, core), blueness(holed, core), painted.luma(rim[0], rim[1]), holed.luma(rim[0], rim[1]));
+        ok &= expect(blueness(holed, core) > 60 && blueness(painted, core) < 20,
+                     what ~ ": the cutout core shows the floor behind");
+        ok &= expect(abs(holed.luma(rim[0], rim[1]) - painted.luma(rim[0], rim[1])) <= 3,
+                     what ~ ": the rim under the threshold still paints");
+    }
     return ok;
 }
 

@@ -115,6 +115,11 @@ struct DecalStyle {
     /// local units (0.5 = the centre). 0 = a hard edge, for decals that meet
     /// edge to edge.
     Vec2 edgeFade = Vec2(0.08f, 0.08f);
+    /// Cutout: where the decal's alpha (texture × tint × opacity × fades)
+    /// reaches this, the surface is discarded and what lies behind shows
+    /// through (a hole in glass or sheet metal). 0 = off. Terrain ignores it;
+    /// shadow maps do not see the hole.
+    float cutout = 0.0f;
     /// World decal group (`DecalSystem.create(groupCapacities)`): each group is
     /// its own ring, so one kind of mark never overwrites another. Out of range
     /// = the last group. Object decals ignore it.
@@ -298,6 +303,7 @@ struct DecalSystem {
         d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend];
         d.gpu.channels = style.channels;
         d.gpu.uvXform = [style.uvScale.x, style.uvScale.y, style.uvOffset.x, style.uvOffset.y];
+        d.gpu.params5[1] = style.cutout > 0 ? (style.cutout < 1 ? style.cutout : 1) : 0;
         d.gpu.params5[2] = style.edgeFade.x > 0 ? style.edgeFade.x : 0;
         d.gpu.params5[3] = style.edgeFade.y > 0 ? style.edgeFade.y : 0;
         if (style.depthScale > 0) {

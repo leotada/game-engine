@@ -53,6 +53,9 @@
 - **`DecalTrail`:** continuous marks along a path from world decals, with a texture that runs on and mitered joints
   (the shader clips each box by the joint bisectors, `params6`). `render-check` compares a straight trail with one
   long decal (identical) and checks a half-transparent curve for gaps and double cover.
+- **Decal cutout:** `DecalStyle.cutout` discards the surface where the decal's alpha reaches it (holes through glass
+  or sheet metal); the terrain ignores it. **Breaking (WGSL):** `DecalSurface` gains a last field `cut`; custom
+  shaders that construct it must pass `0.0`. `render-check` checks a hole on an opaque panel and on glass.
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 

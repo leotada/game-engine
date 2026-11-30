@@ -153,6 +153,9 @@ Updated together: `DecalInstanceGpu`, `DECAL_RECORD_SIZE` (`engine/gpu/clustered
 - Breaking: custom hook pipelines that construct `DecalSurface` must add the field (CHANGELOG).
 - Known limits (documented): shadow maps do not see the hole; the back face of a thin panel is not cut (angle fade).
 - `render-check`: the background colour shows through a cut plane; a non-cutout decal on the same plane does not.
+- **Done.** Threshold in `params5.y` (already read for the edge fade): +2% in the 128-stack. A cutout decal stops
+  the composite (covered). The dissolve no longer overwrites `dissolveKill`, it ORs into it. Checked on an opaque
+  panel and on glass: core blueness 132 cut vs −6 painted, rim unchanged.
 
 ### C8 — Wrap-up
 
