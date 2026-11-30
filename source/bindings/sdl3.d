@@ -75,6 +75,9 @@ enum : uint {
     SDL_EVENT_WINDOW_FOCUS_GAINED    = 0x20E,
     SDL_EVENT_WINDOW_FOCUS_LOST      = 0x20F,
     SDL_EVENT_WINDOW_CLOSE_REQUESTED = 0x210,
+    SDL_EVENT_WINDOW_DISPLAY_CHANGED = 0x213,
+    SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED = 0x214,
+    SDL_EVENT_WINDOW_HDR_STATE_CHANGED = 0x21A,
 
     // Keyboard events
     SDL_EVENT_KEY_DOWN               = 0x300,
@@ -331,6 +334,10 @@ enum string SDL_PROP_WINDOW_X11_WINDOW_NUMBER       = "SDL.window.x11.window";
 enum string SDL_PROP_WINDOW_WIN32_HWND_POINTER      = "SDL.window.win32.hwnd";
 enum string SDL_PROP_WINDOW_WIN32_HINSTANCE_POINTER = "SDL.window.win32.hinstance";
 enum string SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER  = "SDL.window.android.window";
+enum string SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN     = "SDL.window.HDR_enabled";
+enum string SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT   = "SDL.window.SDR_white_level";
+enum string SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT      = "SDL.window.HDR_headroom";
+enum string SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN    = "SDL.display.HDR_enabled";
 
 // ---------------------------------------------------------------------------
 // Functions
@@ -386,6 +393,7 @@ static assert(size_t.sizeof == 8 ? SDL_DisplayMode.sizeof == 40 : SDL_DisplayMod
 
 SDL_DisplayID* SDL_GetDisplays(int* count);
 SDL_DisplayID SDL_GetPrimaryDisplay();
+SDL_PropertiesID SDL_GetDisplayProperties(SDL_DisplayID displayID);
 const(char)* SDL_GetDisplayName(SDL_DisplayID displayID);
 bool SDL_GetDisplayBounds(SDL_DisplayID displayID, SDL_Rect* rect);
 bool SDL_GetDisplayUsableBounds(SDL_DisplayID displayID, SDL_Rect* rect);
@@ -489,6 +497,8 @@ void* SDL_Metal_GetLayer(SDL_MetalView view);
 // Properties
 void* SDL_GetPointerProperty(SDL_PropertiesID props, const(char)* name, void* default_value);
 long SDL_GetNumberProperty(SDL_PropertiesID props, const(char)* name, long default_value);
+float SDL_GetFloatProperty(SDL_PropertiesID props, const(char)* name, float default_value);
+bool SDL_GetBooleanProperty(SDL_PropertiesID props, const(char)* name, bool default_value);
 
 // Mouse & Cursor
 alias SDL_Cursor = void;

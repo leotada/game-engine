@@ -59,6 +59,10 @@ struct DisplayInfo {
     DisplayRect usableBounds;    /// Area minus taskbars / docks / panels.
     float contentScale = 1.0f;   /// OS UI scale factor (1.25 for "125 %").
     DisplayOrientation orientation;
+    /// True when the OS reports HDR headroom above SDR white on this display. Informational only:
+    /// not every platform reports HDR per display, so false can mean "unknown". The authoritative
+    /// value for rendering is `Window.hdrEnabled` (`WindowInfo.hdr`).
+    bool hdrEnabled;
     DisplayMode desktopMode;     /// The desktop's mode (what the OS uses outside exclusive fullscreen).
     DisplayMode currentMode;     /// The mode in effect now (differs while a game holds an exclusive mode).
 
@@ -124,6 +128,8 @@ bool queryDisplay(uint id, out DisplayInfo info) nothrow @nogc @trusted {
     immutable float scale = SDL_GetDisplayContentScale(id);
     info.contentScale = scale > 0 ? scale : 1.0f;
     info.orientation = toOrientation(SDL_GetCurrentDisplayOrientation(id));
+    immutable props = SDL_GetDisplayProperties(id);
+    info.hdrEnabled = props != 0 && SDL_GetBooleanProperty(props, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false);
     info.desktopMode = toMode(SDL_GetDesktopDisplayMode(id));
     info.currentMode = toMode(SDL_GetCurrentDisplayMode(id));
     info.setName(cstrSlice(SDL_GetDisplayName(id)));

@@ -12,6 +12,8 @@
   display scale, display id, refresh rate, state flags). New getters: `logicalSize`, `position`, `pixelDensity`,
   `displayScale`, `displayId`, `display`, `refreshRate`, `isMinimized`, `isMaximized`, `isBorderless`,
   `isResizable`, `isHidden`, `hasInputFocus`, `hasMouseFocus`.
+- **HDR info**: `Window.hdr()` / `WindowInfo.hdr` (`WindowHdr`: enabled, SDR white level, headroom, `peakLevel`),
+  `Window.hdrEnabled()` and `DisplayInfo.hdrEnabled`. Informational: the swapchain stays SDR.
 - SDL3 bindings for the display API (`SDL_GetDisplays`, `SDL_GetCurrentDisplayMode`, `SDL_GetFullscreenDisplayModes`,
   ...) and `SDL_DisplayMode`.
 

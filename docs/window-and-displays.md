@@ -36,6 +36,7 @@ WindowInfo w = app.window.info();
 // w.displayId, w.refreshRate    the monitor the window is mostly on, and its current Hz
 // w.fullscreen, w.borderless, w.resizable, w.minimized, w.maximized, w.hidden
 // w.inputFocus                  keyboard focus
+// w.hdr.enabled, w.hdr.sdrWhiteLevel, w.hdr.headroom   HDR state of the output (see "HDR")
 // w.mouseFocus                  pointer over the window
 ```
 
@@ -69,6 +70,7 @@ foreach (ref d; displays[0 .. n]) {
     // d.usableBounds   bounds minus taskbars / docks
     // d.contentScale   OS UI scale (1.25 for "125 %")
     // d.orientation    landscape / portrait (mobile)
+    // d.hdrEnabled     OS reports HDR headroom on this display (informational, see "HDR")
 }
 ```
 
@@ -88,6 +90,32 @@ Display ids are stable while a monitor stays connected; a monitor unplugged and 
 `DisplayInfo` is POD (the name is an inline 96-byte buffer read through `name()`), so a game can keep the list in
 engine storage and refresh it when needed — for example once per settings-menu open.
 
+## HDR
+
+`app.window.hdr()` (also `WindowInfo.hdr`) reads what the compositor reports for the window's output:
+
+| Field | Meaning |
+|:---|:---|
+| `enabled` | The output has headroom above SDR white: an HDR display with HDR turned on in the OS. |
+| `sdrWhiteLevel` | SDR white in linear sRGB / scRGB units, where 1.0 = 80 nits (2.5 = 200 nits). Always 1.0 for EDR on Apple. |
+| `headroom` | How far above SDR white the output can go (4.0 = four times SDR white); 1.0 without HDR. |
+| `peakLevel()` | `sdrWhiteLevel * headroom`: the brightest value the output shows, in the same units. |
+
+`DisplayInfo.hdrEnabled` is the per-display flag. It is informational only: some platforms report HDR only per
+window, so a false there can mean "unknown". Prefer the window value.
+
+The values change when the player toggles HDR in the OS or moves the window to another monitor. SDL sends
+`SDL_EVENT_WINDOW_HDR_STATE_CHANGED` and `SDL_EVENT_WINDOW_DISPLAY_CHANGED` (constants in `bindings.sdl3`); read
+`hdr()` again when a settings screen opens rather than caching it for the whole session.
+
+What a game can do with it today: show or hide an "HDR" option, pick a brighter UI or exposure, or tell the player
+their screen supports HDR. **The engine's swapchain is SDR** (`bgra8Unorm`, tone-mapped); HDR output (a float
+swapchain with an HDR color space) is not implemented, so `enabled` does not change what is rendered.
+
+On Linux the result depends on the compositor's color-management support. KWin (Plasma 6) can report a small
+headroom (for example 1.3) on SDR monitors when its brightness settings leave room above the reference white.
+So `enabled` alone does not prove the panel is an HDR panel: check that `headroom` is large (2.0 or more) too.
+
 ## Platform notes
 
 - **Wayland** does not expose window positions. `Window.position` returns what SDL requested (centered on the
@@ -97,6 +125,8 @@ engine storage and refresh it when needed — for example once per settings-menu
 - **Web**: expect a single display and no exclusive fullscreen modes (`listFullscreenModes` may return 0).
 
 ## Not covered yet
+
+- HDR swapchain output (float format + HDR color space), and the ICC profile (`SDL_GetWindowICCProfile`).
 
 - Choosing an exclusive fullscreen mode (`SDL_SetWindowFullscreenMode`): `App.setFullscreen` uses borderless
   desktop fullscreen at the display's current mode.

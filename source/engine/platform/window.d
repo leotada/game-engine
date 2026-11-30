@@ -34,6 +34,21 @@ struct WindowOptions {
     bool hidden = false;
 }
 
+/// HDR state of the window's output, as reported by the OS compositor (SDL window properties).
+/// Re-read after `SDL_EVENT_WINDOW_HDR_STATE_CHANGED` / `SDL_EVENT_WINDOW_DISPLAY_CHANGED`.
+struct WindowHdr {
+    /// True when the output has headroom above SDR white (an HDR display with HDR turned on).
+    bool enabled;
+    /// SDR white in linear sRGB units (scRGB on Windows: 80 nits = 1.0, so 200 nits reads 2.5;
+    /// always 1.0 for EDR on Apple). 1.0 when not reported.
+    float sdrWhiteLevel = 1.0f;
+    /// Extra range above SDR white the output can show (4.0 = four times SDR white). 1.0 without HDR.
+    float headroom = 1.0f;
+
+    /// Peak brightness the output can show, in multiples of 80 nits (scRGB units): `sdrWhiteLevel * headroom`.
+    float peakLevel() const nothrow @nogc { return sdrWhiteLevel * headroom; }
+}
+
 /// Snapshot of the window's current state (see `Window.info`). POD.
 struct WindowInfo {
     uint pixelWidth;            /// Drawable size in pixels (the swapchain size, same as `Window.width`).
@@ -46,6 +61,7 @@ struct WindowInfo {
     float displayScale = 1.0f;  /// Pixel density times the OS content scale: the UI scale to use.
     uint displayId;             /// Display the window is mostly on (0 when unknown).
     float refreshRate = 0.0f;   /// Hz of that display's current mode; 0 when not reported.
+    WindowHdr hdr;              /// HDR state of the window's output.
     bool fullscreen;
     bool borderless;
     bool resizable;
@@ -201,6 +217,24 @@ struct Window {
         return toMode(SDL_GetCurrentDisplayMode(id)).refreshRate;
     }
 
+    /// HDR state of the window's output (enabled, SDR white level, headroom). The engine's
+    /// swapchain is SDR today; this tells a game whether the player's screen could show HDR.
+    WindowHdr hdr() const nothrow @nogc @trusted {
+        WindowHdr r;
+        if (handle is null) return r;
+        immutable props = SDL_GetWindowProperties(cast(SDL_Window*) handle);
+        if (props == 0) return r;
+        r.enabled = SDL_GetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+        immutable float white = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
+        immutable float head = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f);
+        r.sdrWhiteLevel = white > 0 ? white : 1.0f;
+        r.headroom = head >= 1.0f ? head : 1.0f;
+        return r;
+    }
+
+    /// Shortcut for `hdr().enabled`.
+    bool hdrEnabled() const nothrow @nogc { return hdr().enabled; }
+
     /// Snapshot of size, position, scale, display and state flags in one call.
     WindowInfo info() const nothrow @nogc {
         WindowInfo r;
@@ -212,6 +246,7 @@ struct Window {
         r.displayScale = displayScale();
         r.displayId = displayId();
         r.refreshRate = refreshRate();
+        r.hdr = hdr();
         immutable ulong f = flags();
         r.fullscreen = (f & SDL_WINDOW_FULLSCREEN) != 0;
         r.borderless = (f & SDL_WINDOW_BORDERLESS) != 0;
