@@ -1309,12 +1309,51 @@ private void benchDecals(ref App app) {
 
 /// Decals reach every lit surface: opaque, SSR, static buffers and glass.
 private bool checkDecals(ref App app) {
-    import engine.graphics.decals : DecalRenderer, DecalSystem;
-    import engine.math.vec : Vec2;
     if (bench) {
         benchDecals(app);
         return true;
     }
+    bool ok = checkDecalSurfaces(app);
+    ok &= checkDecalTerrain(app);
+    return ok;
+}
+
+/// Largest channel difference in a 16x16 window around (`px`, `py`).
+private int windowDiff(ref const Shot a, ref const Shot b, uint px, uint py) {
+    int worst = 0;
+    foreach (dy; -8 .. 8) foreach (dx; -8 .. 8) foreach (c; 0 .. 3) {
+        immutable d = abs(a.at(px + dx, py + dy, c) - b.at(px + dx, py + dy, c));
+        if (d > worst) worst = d;
+    }
+    return worst;
+}
+
+/// Mean of red minus green in a 8x8 window.
+private int rednessAt(ref const Shot s, uint px, uint py) {
+    int sum = 0;
+    foreach (dy; -4 .. 4) foreach (dx; -4 .. 4) sum += s.at(px + dx, py + dy, 0) - s.at(px + dx, py + dy, 1);
+    return sum / 64;
+}
+
+private uint pixelsDiffering(ref const Shot a, ref const Shot b) {
+    uint n = 0;
+    foreach (y; 0 .. a.h) foreach (x; 0 .. a.w) foreach (c; 0 .. 3)
+        if (a.at(x, y, c) != b.at(x, y, c)) { n++; break; }
+    return n;
+}
+
+/// Screen position of a point under the top-down camera of the decal checks.
+private uint[2] decalPixel(float x, float y, float z) {
+    import std.math : tan;
+    immutable k = (WIN_H * 0.5f) / (tan(0.45f) * (10 - y));
+    return [cast(uint)(WIN_W * 0.5f + x * k), cast(uint)(WIN_H * 0.5f + z * k)];
+}
+
+/// Decals on every lit surface that writes depth: they equal the same surface
+/// authored with the decal's material, nothing else changes, newest on top.
+private bool checkDecalSurfaces(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2;
     auto scene = Scene3DTextured.create(app.gpu, 16, false);
     scope(exit) scene.destroy();
     auto quad = TexMesh.quad(app.gpu);
@@ -1324,84 +1363,264 @@ private bool checkDecals(ref App app) {
     auto white = Texture.solid(app.gpu, 255, 255, 255);
     scope(exit) white.destroy();
     app.renderer.postSettings() = neutralPost();
-    Material make(uint flags, float transmission = 0) {
+    Material make(bool red, uint flags, float transmission = 0, bool depthWrite = true) {
         MaterialParams mp;
-        mp.baseColor = [0.5f, 0.5f, 0.5f];
-        mp.specularRoughness = 1;
+        mp.baseColor = red ? [1.0f, 0.0f, 0.0f] : [0.5f, 0.5f, 0.5f];
+        mp.specularRoughness = 0.4f;
         mp.flags = flags;
         mp.transmissionWeight = transmission;
         auto m = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
-        m.renderState = RenderState(BlendMode.opaque);
+        m.renderState = RenderState(BlendMode.alpha, depthWrite);
         return m;
     }
-    auto plain = make(0);
-    scope(exit) plain.destroy();
-    auto ssr = make(MaterialFlags.ssr);
-    scope(exit) ssr.destroy();
-    auto glass = make(0, 0.8f);
-    scope(exit) glass.destroy();
+    enum { opaque, ssr, glass, puddle, floorMat }
+    Material[5][2] mats; // [grey, red]
+    foreach (v; 0 .. 2) {
+        mats[v][opaque] = make(v == 1, 0);
+        mats[v][ssr] = make(v == 1, MaterialFlags.ssr);
+        mats[v][glass] = make(v == 1, MaterialFlags.ssr, 0.8f);
+        // Puddle-like: blended without depth write, receives no decals.
+        mats[v][puddle] = make(false, MaterialFlags.ssr, 0, false);
+        mats[v][floorMat] = make(false, 0);
+    }
+    scope(exit) foreach (v; 0 .. 2) foreach (ref m; mats[v]) m.destroy();
 
-    // One red 1x1 layer, flat normal.
-    ubyte[] red = new ubyte[16 * 16 * 4], flat = new ubyte[16 * 16 * 4];
+    // Tiles seen from above, one per kind of receiver.
+    static immutable float[6] xs = [-5, -3, -1, 1, 3, 5];
+    static immutable string[6] names = ["opaque", "SSR", "static buffer", "skinned", "glass", "puddle"];
+
+    auto sv = new SkinnedVertex[4];
+    foreach (i, ref v; sv) {
+        immutable float u = (i == 1 || i == 2) ? 1 : 0, w = i >= 2 ? 1 : 0;
+        v.position = [u - 0.5f, 0, w - 0.5f];
+        v.normal = [0, 1, 0];
+        v.uv = [u, w];
+        v.tangent = [1, 0, 0, 1];
+        v.joints = [0, 0, 0, 0];
+        v.weights = [1, 0, 0, 0];
+    }
+    auto si = [0u, 2, 1, 0, 3, 2];
+    auto skinned = SkinnedMesh.fromData(app.gpu, sv, si);
+    scope(exit) skinned.destroy();
+    immutable Mat4[1] palette = [Mat4.identity()];
+
+    StaticInstanceBuffer makeStatic(ref Material m) {
+        auto meshes = new TexMesh*[1];
+        auto ms = new Material*[1];
+        () @trusted { meshes[0] = &quad; ms[0] = &m; }();
+        auto descs = new StaticInstanceDesc[1];
+        descs[0].model = Mat4.translation(xs[2], 0, 0) * Mat4.scaling(1.8f, 1, 4);
+        return StaticInstanceBuffer.build(app.gpu, meshes, ms, descs, StaticBuildOptions.init);
+    }
+    auto sibGrey = makeStatic(mats[0][ssr]);
+    scope(exit) sibGrey.destroy();
+    auto sibRed = makeStatic(mats[1][ssr]);
+    scope(exit) sibRed.destroy();
+
+    // Layers: red and green, flat normals.
+    ubyte[][2] colors = [new ubyte[16 * 16 * 4], new ubyte[16 * 16 * 4]];
+    auto flat = new ubyte[16 * 16 * 4];
     foreach (i; 0 .. 16 * 16) {
-        red[i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+        colors[0][i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+        colors[1][i * 4 .. i * 4 + 4] = [0, 255, 0, 255];
         flat[i * 4 .. i * 4 + 4] = [128, 128, 255, 255];
     }
-    const(ubyte)[][1] alb = [red], nrm = [flat];
-    auto decals = DecalSystem.create(8);
-    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 8);
+    const(ubyte)[][2] alb = [colors[0], colors[1]], nrm = [flat, flat];
+    auto decals = DecalSystem.create(128);
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 128);
     scope(exit) dr.destroy();
-    () @trusted { dr.attach(scene); }();
-
-    // Four tiles seen from above: opaque, SSR, static SSR, glass.
-    static immutable float[4] xs = [-3.6f, -1.2f, 1.2f, 3.6f];
-    static immutable string[4] names = ["opaque", "SSR", "static buffer", "glass"];
-    foreach (x; xs) decals.spawn(Vec3(x, 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, 0);
-
-    auto meshes = new TexMesh*[1];
-    auto mats = new Material*[1];
-    () @trusted { meshes[0] = &quad; mats[0] = &ssr; }();
-    auto descs = new StaticInstanceDesc[1];
-    descs[0].model = Mat4.translation(xs[2], 0, 0) * Mat4.scaling(2, 1, 4);
-    auto sib = StaticInstanceBuffer.build(app.gpu, meshes, mats, descs, StaticBuildOptions.init);
-    scope(exit) sib.destroy();
+    DecalStyle style;
+    style.roughness = 0.4f;
+    style.normalStrength = 0;
+    style.wetness = 0;
+    void spawn(float x, float y, uint layer = 0) {
+        decals.spawn(Vec3(x, y, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, layer, style);
+    }
 
     Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
     cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
     cam.up = Vec3(0, 0, -1);
     LightList lights;
     scope(exit) lights.release();
-    auto shot = capture(app, "decals_surfaces", (ref FrameContext f) {
-        lights.clear();
-        lights.dirEnabled = true;
-        lights.dir.direction = Vec3(0, 1, 0);
-        lights.dir.intensity = 1.5f;
-        lights.dir.castShadows = false;
-        dr.update(decals, cam);
-        scene.begin(cam);
-        scene.draw(quad, plain, Vec3(xs[0], 0, 0), Vec3(2, 1, 4));
-        scene.draw(quad, ssr, Vec3(xs[1], 0, 0), Vec3(2, 1, 4));
-        scene.submitStatic(sib);
-        scene.draw(quad, glass, Vec3(xs[3], 0, 0), Vec3(2, 1, 4));
-        scene.renderShadows(f, lights);
-        scene.end(f);
-    });
-    if (!shot.valid) return expect(false, "frame captured");
-    // Red minus green at the tile center.
-    int redness(float x) {
-        import std.math : tan;
-        immutable k = (WIN_H * 0.5f) / (tan(0.45f) * 10);
-        immutable px = cast(uint)(WIN_W * 0.5f + x * k), py = WIN_H / 2;
-        int sum = 0;
-        foreach (dy; -4 .. 4) foreach (dx; -4 .. 4) sum += shot.at(px + dx, py + dy, 0) - shot.at(px + dx, py + dy, 1);
-        return sum / 64;
+
+    bool secondPane;
+    Shot shoot(string name, uint v) {
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0.2f, 1, 0.1f).normalized();
+            lights.dir.intensity = 1.5f;
+            lights.dir.castShadows = false;
+            GpuPointLight p;
+            p.position = Vec3(0, 3, 1);
+            p.range = 20;
+            p.intensity = 12;
+            lights.addPoint(p);
+            dr.update(decals, cam);
+            scene.begin(cam);
+            scene.draw(quad, mats[v][floorMat], Vec3(0, -1, 0), Vec3(14, 1, 10));
+            scene.draw(quad, mats[v][opaque], Vec3(xs[0], 0, 0), Vec3(1.8f, 1, 4));
+            scene.draw(quad, mats[v][ssr], Vec3(xs[1], 0, 0), Vec3(1.8f, 1, 4));
+            scene.submitStatic(v == 0 ? sibGrey : sibRed);
+            scene.drawSkinned(skinned, mats[v][opaque],
+                              Mat4.translation(xs[3], 0, 0) * Mat4.scaling(1.8f, 1, 4), Color4.white, palette[]);
+            scene.draw(quad, mats[v][glass], Vec3(xs[4], 0, 0), Vec3(1.8f, 1, 4));
+            scene.draw(quad, mats[v][puddle], Vec3(xs[5], 0, 0), Vec3(1.8f, 1, 4));
+            if (secondPane) scene.draw(quad, mats[v][glass], Vec3(xs[4], 1, 0), Vec3(1.8f, 1, 4));
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
     }
+
+    // Detached: today's pipelines.
+    auto none = shoot("decals_detached", 0);
+    if (!none.valid) return expect(false, "frame captured");
+    () @trusted { dr.attach(scene); }();
+    auto empty = shoot("decals_empty", 0);
+    auto red = shoot("decals_authored", 1);
+    // Boxes in view that touch no surface.
+    foreach (x; xs) spawn(x, 3);
+    auto floating = shoot("decals_floating", 0);
+    decals.clear();
+    foreach (x; xs) spawn(x, 0);
+    auto marked = shoot("decals_marked", 0);
+
     bool ok = true;
+    ok &= expect(pixelsDiffering(none, empty) == 0, "attached with no decal: same image");
+    writefln("    boxes touching nothing: %s px differ", pixelsDiffering(none, floating));
+    ok &= expect(pixelsDiffering(none, floating) == 0, "boxes touching no surface: same image");
     foreach (i, x; xs) {
-        immutable r = redness(x);
-        writefln("    %s: redness %s", names[i], r);
+        immutable c = decalPixel(x, 0, 0);
+        if (i == 5) {
+            ok &= expect(windowDiff(none, marked, c[0], c[1]) == 0, "no decal on the puddle-like surface");
+            continue;
+        }
+        immutable r = rednessAt(marked, c[0], c[1]);
+        immutable d = windowDiff(marked, red, c[0], c[1]);
+        writefln("    %s: redness %s, max %s from the authored surface", names[i], r, d);
         ok &= expect(r > 40, "decal visible on " ~ names[i]);
+        ok &= expect(d <= 2, names[i] ~ ": decal equals the authored surface");
     }
+
+    // A second pane over the glass tile: the decal on it shows too.
+    secondPane = true;
+    spawn(xs[4], 1);
+    auto stacked = shoot("decals_stacked_glass", 0);
+    immutable top = decalPixel(xs[4], 1, 0);
+    ok &= expect(rednessAt(stacked, top[0], top[1]) > 40, "decal visible on the upper of two glass panes");
+    secondPane = false;
+
+    // Overlap: the newest wins, across mask words and a wrapped ring, from any view.
+    immutable c = decalPixel(xs[0], 0, 0);
+    foreach (newest; 0 .. 2) {
+        decals.clear();
+        foreach (_; 0 .. 150) spawn(xs[0], 0, 1 - newest);
+        spawn(xs[0], 0, newest);
+        auto a = shoot("decals_order", 0);
+        immutable r = rednessAt(a, c[0], c[1]);
+        ok &= expect(newest == 0 ? r > 40 : r < -40,
+                     newest == 0 ? "newest decal (red) covers the older ones" : "newest decal (green) covers the older ones");
+        cam.lookAt(Vec3(0.05f, 10, 0.05f), Vec3(0.05f, 0, 0.05f));
+        auto b = shoot("decals_order_moved", 0);
+        immutable rb = rednessAt(b, c[0], c[1]);
+        ok &= expect(newest == 0 ? rb > 40 : rb < -40, "same order after the camera moves");
+        cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    }
+    return ok;
+}
+
+/// Decals on the terrain equal a terrain layer authored with the decal's material.
+private bool checkDecalTerrain(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2;
+    import engine.terrain.heightmap : Heightmap, TerrainDesc;
+    import engine.terrain.material : TerrainLayer, TerrainMaterial;
+    import engine.terrain.renderer : TerrainRenderer, TerrainRenderSettings;
+    import engine.terrain.splat : MAX_TERRAIN_LAYERS, SplatMap;
+    import engine.terrain.terrain : Terrain;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    app.renderer.postSettings() = neutralPost();
+
+    TerrainDesc td;
+    td.chunkCells = 64;
+    td.samplesX = td.samplesZ = 65;
+    td.cellSize = 0.25f;
+    td.origin = Vec3(-8, 0, -8);
+    td.minHeight = 0;
+    td.maxHeight = 10;
+    auto splat = SplatMap.create(16, 16);
+    foreach (i; 0 .. 16 * 16) splat.weights[i * MAX_TERRAIN_LAYERS] = 255;
+    auto terrain = Terrain.create(Heightmap.create(td), splat);
+
+    auto grey = new ubyte[16 * 16 * 4], redTex = new ubyte[16 * 16 * 4];
+    auto flat = new ubyte[16 * 16 * 4], orm = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) {
+        grey[i * 4 .. i * 4 + 4] = [128, 128, 128, 128];
+        redTex[i * 4 .. i * 4 + 4] = [255, 0, 0, 128];
+        flat[i * 4 .. i * 4 + 4] = [128, 128, 255, 255];
+        orm[i * 4 .. i * 4 + 4] = [255, 102, 0, 255]; // roughness 0.4
+    }
+    TerrainLayer[1] layers;
+    const(ubyte)[][1] greyL = [grey], redL = [redTex], flatL = [flat], ormL = [orm];
+    auto greyMat = TerrainMaterial.create(app.gpu, layers[], greyL[], flatL[], ormL[], 16);
+    scope(exit) greyMat.destroy();
+    auto redMat = TerrainMaterial.create(app.gpu, layers[], redL[], flatL[], ormL[], 16);
+    scope(exit) redMat.destroy();
+    TerrainRenderSettings settings;
+    settings.macroSize = 0; // the macro noise varies the layers, not the decals
+    auto greyR = TerrainRenderer.create(app.gpu, scene, terrain, greyMat, settings);
+    scope(exit) greyR.destroy();
+    auto redR = TerrainRenderer.create(app.gpu, scene, terrain, redMat, settings);
+    scope(exit) redR.destroy();
+
+    const(ubyte)[][1] alb = [redTex], nrm = [flat];
+    auto opaqueRed = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) opaqueRed[i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+    alb[0] = opaqueRed;
+    auto decals = DecalSystem.create(8);
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 8);
+    scope(exit) dr.destroy();
+    DecalStyle style;
+    style.roughness = 0.4f;
+    style.normalStrength = 0;
+    style.wetness = 0;
+    () @trusted { dr.attach(scene); }();
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    Shot shoot(string name, ref TerrainRenderer r) {
+        () @trusted { r.attach(scene, terrain); }();
+        scope(exit) r.detach();
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0.2f, 1, 0.1f).normalized();
+            lights.dir.intensity = 1.5f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            r.update(terrain, cam);
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    auto plain = shoot("decals_terrain_plain", greyR);
+    if (!plain.valid) return expect(false, "frame captured");
+    auto authored = shoot("decals_terrain_authored", redR);
+    decals.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, 0, style);
+    auto marked = shoot("decals_terrain_marked", greyR);
+
+    immutable c = decalPixel(0, 0, 0), outside = decalPixel(3, 0, 0);
+    immutable r = rednessAt(marked, c[0], c[1]);
+    immutable d = windowDiff(marked, authored, c[0], c[1]);
+    writefln("    terrain: redness %s, max %s from the authored surface", r, d);
+    bool ok = expect(r > 40, "decal visible on terrain");
+    ok &= expect(d <= 2, "terrain: decal equals the authored surface");
+    ok &= expect(windowDiff(marked, plain, outside[0], outside[1]) == 0, "terrain outside the decal unchanged");
     return ok;
 }
 
