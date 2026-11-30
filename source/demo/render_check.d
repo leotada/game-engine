@@ -1223,6 +1223,188 @@ private bool checkThinWall(ref App app) {
     return ok;
 }
 
+/// GPU cost of decals: none, a street (skid trails and bullet holes), a burnout
+/// area of 2048 overlapping marks and a stack seen from above. Only with `--bench`.
+private void benchDecals(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem, proceduralDecalLayers;
+    import engine.math.vec : Vec2;
+    import std.math : PI, sin;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    MaterialParams mp;
+    mp.baseColor = [0.35f, 0.35f, 0.35f];
+    mp.specularRoughness = 0.8f;
+    auto road = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+    scope(exit) road.destroy();
+    road.renderState = RenderState(BlendMode.opaque);
+    ubyte[][4] a, n;
+    proceduralDecalLayers(128, a, n);
+    const(ubyte)[][4] av = a, nv = n;
+    enum CAP = 2048;
+    auto decals = DecalSystem.create(CAP);
+    auto dr = DecalRenderer.create(app.gpu, scene, av[], nv[], 128, CAP);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    void trails(uint count, uint lanes, float halfWidth) {
+        foreach (i; 0 .. count) {
+            immutable lane = i % lanes, step = i / lanes;
+            immutable z = 14.0f - step * (40.0f / (count / lanes));
+            immutable x = -halfWidth + 2 * halfWidth * (lane + 0.5f) / lanes + 0.25f * sin(z * 0.4f + lane);
+            decals.spawn(Vec3(x, 0, z), Vec3(0, 1, 0), Vec2(0.28f, 1.15f), 0.3f, PI * 0.5f, 0);
+        }
+    }
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.3f, 400.0f);
+    // Fixed load that decals do not touch: keeps the GPU clock steady between scenes.
+    app.renderer.volumetrics().enabled = true;
+    scope(exit) app.renderer.volumetrics().enabled = false;
+    LightList lights;
+    scope(exit) lights.release();
+    void frame(ref FrameContext f) {
+        lights.clear();
+        lights.dirEnabled = true;
+        lights.dir.direction = Vec3(0.3f, 1, 0.2f).normalized();
+        lights.dir.castShadows = true;
+        foreach (i; 0 .. 16) {
+            GpuPointLight pl;
+            pl.position = Vec3(i % 2 ? 7 : -7, 4, 12.0f - (i / 2) * 6);
+            pl.range = 10;
+            lights.addPoint(pl);
+        }
+        dr.update(decals, cam);
+        scene.begin(cam);
+        scene.draw(quad, road, Vec3(0, 0, 0), Vec3(200, 1, 200));
+        scene.renderShadows(f, lights);
+        scene.end(f);
+    }
+    static immutable string[] zones = ["gpu.frame", "gpu.scene.opaque", "gpu.decals", "gpu.clusterCull", "decals."];
+    uint shot;
+    void run(string label) {
+        import std.conv : text;
+        timeZones(app, label, zones, (ref FrameContext f) { frame(f); });
+        capture(app, text("bench", shot++), (ref FrameContext f) { frame(f); });
+    }
+    cam.lookAt(Vec3(0, 1.8f, 18), Vec3(0, 0.4f, -2));
+    run("decals: none");
+    trails(240, 4, 3.0f);
+    foreach (i; 0 .. 80)
+        decals.spawn(Vec3((i % 10) * 0.7f - 3, 0, 12.0f - (i / 10) * 2.5f), Vec3(0, 1, 0), Vec2(0.12f, 0.12f), 0.1f, i * 0.7f, 1);
+    run("decals: street (320)");
+    decals.clear();
+    trails(CAP, 24, 5.0f);
+    run("decals: burnout (2048)");
+    decals.clear();
+    foreach (i; 0 .. 128)
+        decals.spawn(Vec3((i % 4) * 0.1f - 0.15f, 0, (i / 4 % 4) * 0.1f - 0.15f), Vec3(0, 1, 0), Vec2(3, 3), 0.3f, i * 0.4f, 2);
+    cam.up = Vec3(0, 0, -1);
+    cam.lookAt(Vec3(0, 5, 0), Vec3(0, 0, 0));
+    run("decals: stack of 128 from above");
+}
+
+/// Decals reach every lit surface: opaque, SSR, static buffers and glass.
+private bool checkDecals(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalSystem;
+    import engine.math.vec : Vec2;
+    if (bench) {
+        benchDecals(app);
+        return true;
+    }
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    Material make(uint flags, float transmission = 0) {
+        MaterialParams mp;
+        mp.baseColor = [0.5f, 0.5f, 0.5f];
+        mp.specularRoughness = 1;
+        mp.flags = flags;
+        mp.transmissionWeight = transmission;
+        auto m = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+        m.renderState = RenderState(BlendMode.opaque);
+        return m;
+    }
+    auto plain = make(0);
+    scope(exit) plain.destroy();
+    auto ssr = make(MaterialFlags.ssr);
+    scope(exit) ssr.destroy();
+    auto glass = make(0, 0.8f);
+    scope(exit) glass.destroy();
+
+    // One red 1x1 layer, flat normal.
+    ubyte[] red = new ubyte[16 * 16 * 4], flat = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) {
+        red[i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+        flat[i * 4 .. i * 4 + 4] = [128, 128, 255, 255];
+    }
+    const(ubyte)[][1] alb = [red], nrm = [flat];
+    auto decals = DecalSystem.create(8);
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 8);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    // Four tiles seen from above: opaque, SSR, static SSR, glass.
+    static immutable float[4] xs = [-3.6f, -1.2f, 1.2f, 3.6f];
+    static immutable string[4] names = ["opaque", "SSR", "static buffer", "glass"];
+    foreach (x; xs) decals.spawn(Vec3(x, 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, 0);
+
+    auto meshes = new TexMesh*[1];
+    auto mats = new Material*[1];
+    () @trusted { meshes[0] = &quad; mats[0] = &ssr; }();
+    auto descs = new StaticInstanceDesc[1];
+    descs[0].model = Mat4.translation(xs[2], 0, 0) * Mat4.scaling(2, 1, 4);
+    auto sib = StaticInstanceBuffer.build(app.gpu, meshes, mats, descs, StaticBuildOptions.init);
+    scope(exit) sib.destroy();
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    auto shot = capture(app, "decals_surfaces", (ref FrameContext f) {
+        lights.clear();
+        lights.dirEnabled = true;
+        lights.dir.direction = Vec3(0, 1, 0);
+        lights.dir.intensity = 1.5f;
+        lights.dir.castShadows = false;
+        dr.update(decals, cam);
+        scene.begin(cam);
+        scene.draw(quad, plain, Vec3(xs[0], 0, 0), Vec3(2, 1, 4));
+        scene.draw(quad, ssr, Vec3(xs[1], 0, 0), Vec3(2, 1, 4));
+        scene.submitStatic(sib);
+        scene.draw(quad, glass, Vec3(xs[3], 0, 0), Vec3(2, 1, 4));
+        scene.renderShadows(f, lights);
+        scene.end(f);
+    });
+    if (!shot.valid) return expect(false, "frame captured");
+    // Red minus green at the tile center.
+    int redness(float x) {
+        import std.math : tan;
+        immutable k = (WIN_H * 0.5f) / (tan(0.45f) * 10);
+        immutable px = cast(uint)(WIN_W * 0.5f + x * k), py = WIN_H / 2;
+        int sum = 0;
+        foreach (dy; -4 .. 4) foreach (dx; -4 .. 4) sum += shot.at(px + dx, py + dy, 0) - shot.at(px + dx, py + dy, 1);
+        return sum / 64;
+    }
+    bool ok = true;
+    foreach (i, x; xs) {
+        immutable r = redness(x);
+        writefln("    %s: redness %s", names[i], r);
+        ok &= expect(r > 40, "decal visible on " ~ names[i]);
+    }
+    return ok;
+}
+
 /// Whole-object LOD: the trunk and crown of each tree pick the same level
 /// (`StaticInstanceDesc.objectId` + `buildObjectLod`), on the GPU and CPU
 /// paths. Each level is painted its own color; without the id (control) the
@@ -3396,6 +3578,7 @@ private immutable Check[] checks = [
     Check("derive", &checkDeriveMesh),
     Check("thinwall", &checkThinWall),
     Check("objectlod", &checkObjectLod),
+    Check("decals", &checkDecals),
 ];
 
 int main(string[] args) {
