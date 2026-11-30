@@ -1328,6 +1328,98 @@ private bool checkDecals(ref App app) {
     ok &= checkObjectDecals(app);
     ok &= checkDecalNormalFrame(app);
     ok &= checkDecalParallax(app);
+    ok &= checkDecalUvTransform(app);
+    return ok;
+}
+
+/// UV transform: two decals meeting edge to edge, each showing half of a
+/// gradient (`uvScale` 0.5, `uvOffset` 0 and 0.5, no edge fade between them),
+/// look like one decal twice as wide. `spawnAligned` keeps the texture upright.
+private bool checkDecalUvTransform(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    MaterialParams mp;
+    mp.baseColor = [0.5f, 0.5f, 0.5f];
+    mp.specularRoughness = 0.6f;
+    auto floorMat = Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+    scope(exit) floorMat.destroy();
+
+    // Red rises along u, blue falls; green marks the top rows (v < 0.25).
+    enum uint N = 64;
+    auto alb = new ubyte[N * N * 4], nrm = new ubyte[N * N * 4];
+    foreach (y; 0 .. N)
+        foreach (x; 0 .. N) {
+            immutable i = (y * N + x) * 4;
+            immutable r = cast(ubyte)((x * 255 + N / 2) / (N - 1));
+            alb[i .. i + 4] = [r, y < N / 4 ? 200 : 0, cast(ubyte)(255 - r), 255];
+            nrm[i .. i + 4] = [128, 128, 255, 255];
+        }
+    const(ubyte)[][1] albs = [alb], nrms = [nrm];
+    auto decals = DecalSystem.create(4);
+    auto dr = DecalRenderer.create(app.gpu, scene, albs[], nrms[], N, 4);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+    DecalStyle st;
+    st.normalStrength = 0;
+    st.wetness = 0;
+    st.edgeFade = Vec2(0, 0.08f);
+    // Local +Y along world -Z: the top of the screen under the top-down camera.
+    immutable fwd = Vec3(0, 0, -1), up = Vec3(0, 1, 0);
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    Shot shoot(string name) {
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0, 1, 0);
+            lights.dir.intensity = 2.0f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            scene.draw(quad, floorMat, Vec3(0, 0, 0), Vec3(12, 1, 8));
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    decals.spawnAligned(Vec3(0, 0, 0), up, fwd, Vec2(4, 2), 0.4f, 0, st);
+    auto whole = shoot("decal_uv_whole");
+    decals.clear();
+    st.uvScale = Vec2(0.5f, 1);
+    decals.spawnAligned(Vec3(-1, 0, 0), up, fwd, Vec2(2, 2), 0.4f, 0, st);
+    st.uvOffset = Vec2(0.5f, 0);
+    decals.spawnAligned(Vec3(1, 0, 0), up, fwd, Vec2(2, 2), 0.4f, 0, st);
+    auto halves = shoot("decal_uv_halves");
+    if (!whole.valid || !halves.valid) return expect(false, "uv transform captured");
+
+    bool ok = true;
+    immutable left = decalPixel(-1.5f, 0, 0), right = decalPixel(1.5f, 0, 0);
+    immutable top = decalPixel(0, 0, -0.85f), bottom = decalPixel(0, 0, 0.85f);
+    writefln("    whole: red %s left / %s right; green %s top / %s bottom", whole.at(left[0], left[1], 0),
+             whole.at(right[0], right[1], 0), whole.at(top[0], top[1], 1), whole.at(bottom[0], bottom[1], 1));
+    ok &= expect(whole.at(right[0], right[1], 0) > whole.at(left[0], left[1], 0) + 60, "u runs along the decal X");
+    ok &= expect(whole.at(top[0], top[1], 1) > whole.at(bottom[0], bottom[1], 1) + 60,
+                 "spawnAligned: the texture top faces `forward`");
+    int worst = 0;
+    foreach (x; [-1.5f, -0.6f, -0.2f, 0.0f, 0.2f, 0.6f, 1.5f]) {
+        immutable px = decalPixel(x, 0, 0.3f);
+        immutable d = windowDiff(whole, halves, px[0], px[1]);
+        if (d > worst) worst = d;
+    }
+    writefln("    two halves vs one decal: max %s over the seam and both sides", worst);
+    ok &= expect(worst <= 3, "uvScale / uvOffset continue a pattern across decals");
     return ok;
 }
 

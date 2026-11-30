@@ -106,6 +106,15 @@ struct DecalStyle {
     /// 0 = off (no cost). It fades out at a distance, once a texel is smaller
     /// than ~4 pixels.
     float depthScale = 0.0f;
+    /// Texture coordinates: `uv = base * uvScale + uvOffset`, `base` running
+    /// 0..1 over the decal (u along its X, v against its Y). The texture
+    /// repeats, so a pattern can continue across decals (tire tread).
+    Vec2 uvScale = Vec2(1, 1);
+    Vec2 uvOffset = Vec2(0, 0);
+    /// Width of the fade towards the box sides along the decal's X and Y, in
+    /// local units (0.5 = the centre). 0 = a hard edge, for decals that meet
+    /// edge to edge.
+    Vec2 edgeFade = Vec2(0.08f, 0.08f);
     /// World decal group (`DecalSystem.create(groupCapacities)`): each group is
     /// its own ring, so one kind of mark never overwrites another. Out of range
     /// = the last group. Object decals ignore it.
@@ -227,6 +236,35 @@ struct DecalSystem {
     /// the slot index. Overwrites the oldest decal of `style.group` when full.
     uint spawn(Vec3 position, Vec3 normal, Vec2 size, float depth, float rotation, uint layer,
                DecalStyle style = DecalStyle.init) pure nothrow @nogc {
+        immutable slot = place(style);
+        auto d = &ring[slot];
+        buildMatrices(position, normal, size, depth, rotation, d.gpu.model, d.gpu.invModel);
+        finish(*d, position, size, depth, layer, style);
+        return slot;
+    }
+
+    /// `spawn` with the decal's local +Y (the texture's up, -V) along
+    /// `forward` projected on the surface, instead of a rotation: marks that
+    /// follow a direction (a tire, a drag, an arrow). `forward` along `normal`
+    /// falls back to rotation 0.
+    uint spawnAligned(Vec3 position, Vec3 normal, Vec3 forward, Vec2 size, float depth, uint layer,
+                      DecalStyle style = DecalStyle.init) pure nothrow @nogc {
+        immutable slot = place(style);
+        auto d = &ring[slot];
+        immutable Z = normal.normalized();
+        immutable along = forward - Z * forward.dot(Z);
+        if (along.dot(along) < 1e-12f)
+            buildMatrices(position, normal, size, depth, 0, d.gpu.model, d.gpu.invModel);
+        else {
+            immutable Y = along.normalized();
+            buildBasis(position, Y.cross(Z), Y, Z, size, depth, d.gpu.model, d.gpu.invModel);
+        }
+        finish(*d, position, size, depth, layer, style);
+        return slot;
+    }
+
+    /// Take the next slot of the style's group and reset it.
+    private uint place(ref const DecalStyle style) pure nothrow @nogc {
         immutable g = style.group < groupCount ? style.group : groupCount - 1;
         auto grp = &groups[g];
         immutable slot = grp.start + grp.head;
@@ -239,11 +277,14 @@ struct DecalSystem {
         *d = Decal.init;
         d.group = cast(ubyte) g;
         d.seq = nextSeq++;
-        buildMatrices(position, normal, size, depth, rotation, d.gpu.model, d.gpu.invModel);
-        fill(*d, layer, style, size);
+        return slot;
+    }
+
+    private static void finish(ref Decal d, Vec3 position, Vec2 size, float depth, uint layer,
+                               ref const DecalStyle style) pure nothrow @nogc {
+        fill(d, layer, style, size);
         d.center = position;
         d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
-        return slot;
     }
 
     private static void fill(ref Decal d, uint layer, ref const DecalStyle style, Vec2 size) pure nothrow @nogc {
@@ -256,6 +297,9 @@ struct DecalSystem {
         d.gpu.params2 = [style.roughness, style.metallic, style.wetness, 0];
         d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend];
         d.gpu.channels = style.channels;
+        d.gpu.uvXform = [style.uvScale.x, style.uvScale.y, style.uvOffset.x, style.uvOffset.y];
+        d.gpu.params5[2] = style.edgeFade.x > 0 ? style.edgeFade.x : 0;
+        d.gpu.params5[3] = style.edgeFade.y > 0 ? style.edgeFade.y : 0;
         if (style.depthScale > 0) {
             // In UV units: the record has no size of its own.
             d.gpu.params2[3] = style.depthScale / (size.x > 1e-4f ? size.x : 1e-4f);
@@ -533,7 +577,12 @@ void buildMatrices(Vec3 pos, Vec3 normal, Vec2 size, float depth, float rotation
     immutable Y0 = Z.cross(X0);
     immutable c = cos(rotation), s = sin(rotation);
     immutable X = X0 * c + Y0 * s;
-    immutable Y = Z.cross(X);
+    buildBasis(pos, X, Z.cross(X), Z, size, depth, model, inv);
+}
+
+/// `buildMatrices` from an orthonormal basis (X, Y, Z = normal, right-handed).
+void buildBasis(Vec3 pos, Vec3 X, Vec3 Y, Vec3 Z, Vec2 size, float depth,
+                out float[16] model, out float[16] inv) pure nothrow @nogc {
     immutable sx = size.x > 1e-4f ? size.x : 1e-4f;
     immutable sy = size.y > 1e-4f ? size.y : 1e-4f;
     immutable sz = depth > 1e-4f ? depth : 1e-4f;
@@ -603,7 +652,9 @@ struct DecalRenderer {
             const(ubyte)[][1] one = [white[]];
             r.orm = TextureArray.fromLayers(gpu, one[], 1, 1, od);
         }
-        r.sampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.clamp, 4));
+        // Repeat: `uvScale` / `uvOffset` tile a pattern across decals. The box
+        // edge fade hides the opposite border on decals that do not tile.
+        r.sampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.repeat, 4));
 
         r.recordCapacity = capacity;
         r.objectCapacity = maxTargets > 0 ? objectCapacity : 0;
@@ -867,6 +918,28 @@ unittest {
     s.kill(0); // layer 3
     assert(s.gather(f) == 2);
     assert(s.visible[0].params[0] == 2 && s.visible[1].params[0] == 4);
+}
+
+unittest {
+    // spawnAligned: local +Y follows `forward` on the plane, X = Y × normal;
+    // the UV transform and edge fades reach the record.
+    auto s = DecalSystem.create(2);
+    DecalStyle st;
+    st.uvScale = Vec2(0.5f, 3);
+    st.uvOffset = Vec2(0.25f, 1.5f);
+    st.edgeFade = Vec2(0, 0.1f);
+    immutable slot = s.spawnAligned(Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0.7f, -2), Vec2(2, 4), 0.5f, 0, st);
+    immutable m = s.ring[slot].gpu.model;
+    assert(abs(m[0] - 2) < 1e-5f && abs(m[2]) < 1e-5f);      // X = +X world, size 2
+    assert(abs(m[6] + 4) < 1e-5f && abs(m[4]) < 1e-5f);      // Y = -Z world, size 4
+    assert(abs(m[9] - 0.5f) < 1e-5f);                        // Z = normal, depth
+    assert(s.ring[slot].gpu.uvXform == [0.5f, 3, 0.25f, 1.5f]);
+    assert(s.ring[slot].gpu.params5[2] == 0 && abs(s.ring[slot].gpu.params5[3] - 0.1f) < 1e-6f);
+    // Along the normal: rotation 0.
+    immutable up = s.spawnAligned(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0);
+    float[16] ref0, inv0;
+    buildMatrices(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, ref0, inv0);
+    assert(s.ring[up].gpu.model == ref0);
 }
 
 unittest {

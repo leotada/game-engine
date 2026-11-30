@@ -20,7 +20,8 @@ struct DecalData {
     channels: u32,
     /// UV scale (xy) and offset (zw).
     uvXform: vec4<f32>,
-    /// x = parallax depth along V (UV units), y unused, zw = box edge fade width along X and Y.
+    /// x = parallax depth along V (UV units), y unused, zw = box edge fade width along X and Y
+    /// (local units, 0.08 by default; 0 = a hard edge).
     params5: vec4<f32>,
     /// x = trail half length, y / z = miter slope at the start / end, w = cutout threshold.
     params6: vec4<f32>,
@@ -100,6 +101,12 @@ fn decalSurfaceFrame(Ng: vec3<f32>, wPx: vec3<f32>, wPy: vec3<f32>, sx: vec2<f32
     return mat2x3<f32>(t, select(b, -b, dot(b, bw) < 0.0));
 }
 
+/// Fade towards a box face: 0 inside, 1 at `a` = 0.5, over the last `width`
+/// (local units); none when `width` is 0 (a trail joint).
+fn decalEdgeRamp(a: f32, width: f32) -> f32 {
+    return select(smoothstep(0.5 - width, 0.5, a), 0.0, width <= 0.0);
+}
+
 /// Parallax occlusion mapping of one decal: the UV where the view ray through
 /// `uv` meets the height field (normal map alpha, 1 = surface, 0 = `depthUv`
 /// deep, in UV units per axis). `tb` is the texture frame on the surface (from
@@ -163,17 +170,20 @@ fn accumulateDecal(acc: ptr<function, DecalAccum>, i: u32, P: vec3<f32>, Ng: vec
     let axisZ = normalize(decalData[i].model[2].xyz);
     let facing = dot(Ng, axisZ);
     let angleFade = smoothstep(params.z, min(params.z + 0.25, 1.0), facing);
-    let edge = (1.0 - smoothstep(0.42, 0.5, max(a.x, a.y))) * (1.0 - smoothstep(0.3, 0.5, a.z));
+    let params5 = decalData[i].params5;
+    let edge = (1.0 - max(decalEdgeRamp(a.x, params5.z), decalEdgeRamp(a.y, params5.w)))
+             * (1.0 - smoothstep(0.3, 0.5, a.z));
     let tint = decalData[i].tint;
-    var uv = vec2<f32>(local.x + 0.5, 0.5 - local.y);
+    let uvXform = decalData[i].uvXform;
+    var uv = vec2<f32>(local.x + 0.5, 0.5 - local.y) * uvXform.xy + uvXform.zw;
     let sx = (inv * vec4<f32>(dPx, 0.0)).xy;
     let sy = (inv * vec4<f32>(dPy, 0.0)).xy;
-    let gx = sx * vec2<f32>(1.0, -1.0);
-    let gy = sy * vec2<f32>(1.0, -1.0);
+    let gx = sx * vec2<f32>(1.0, -1.0) * uvXform.xy;
+    let gy = sy * vec2<f32>(1.0, -1.0) * uvXform.xy;
     let layer = i32(params.x);
     let params2 = decalData[i].params2;
     if (DECAL_PARALLAX && params2.w > 0.0) {
-        let depthUv = vec2<f32>(params2.w, decalData[i].params5.x);
+        let depthUv = vec2<f32>(params2.w, params5.x) * uvXform.xy;
         uv = decalParallax(uv, layer, gx, gy, depthUv, decalSurfaceFrame(wNg, wPx, wPy, sx, sy), wNg,
                            normalize(frame.cameraPos - wP));
     }

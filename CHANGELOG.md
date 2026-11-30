@@ -47,6 +47,9 @@
 - **World decal groups:** `DecalSystem.create(groupCapacities[])` and `DecalStyle.group` give each kind of mark its
   own ring (quota); a full group overwrites only its own oldest decal. `groupLiveCount`, `clearGroup`. Breaking:
   `DecalSystem.head` is gone (`groups[g].head`).
+- **Decal UV transform and edge fade:** `DecalStyle.uvScale`, `uvOffset` and per-axis `edgeFade` (0 = hard edge);
+  the decal sampler now repeats. `spawnAligned` orients a decal by a forward direction; `buildBasis` builds its
+  matrices from a basis. `render-check` gains a seam check (two half decals vs one).
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 

@@ -731,6 +731,16 @@ the surface.
 - Per frame, before `scene.end`: `decals.update(dt); dr.update(decals, camera)`.
 - A newer decal covers an older one, in any view. A decal fades by the box edges and by angle
   (`DecalStyle.angleFade`, against the surface's vertex normal), which prevents stretching on steep faces.
+- **UV transform:** `DecalStyle.uvScale` / `uvOffset` map the decal to `uv = base * uvScale + uvOffset` (`base`
+  runs 0..1, u along the decal's X, v against its Y). The decal sampler repeats, so a pattern continues across
+  decals that meet edge to edge, such as tire tread over successive segments.
+- **Edge fade:** `DecalStyle.edgeFade` (default 0.08, 0.08, in local units) is the width of the fade towards the
+  box sides along X and Y; 0 gives a hard edge where decals meet. Textures that do not tile should keep alpha at 0
+  on their border: the fade hides the opposite border that the repeating sampler blends in.
+- `spawnAligned(pos, normal, forward, size, depth, layer, style)` sets the decal's local +Y (the texture's top)
+  along `forward` on the surface, in place of a rotation.
+- Cost of the UV transform and per-axis fade: ~2% of the decal shading with 2048 decals, ~6% with 128 stacked on
+  every pixel.
 - `spawn` places a **world decal**: right for marks on the environment (skid, mud, oil). A world decal
   paints whatever is inside its box, including a car or character passing through it.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.

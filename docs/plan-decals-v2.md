@@ -124,6 +124,9 @@ Updated together: `DecalInstanceGpu`, `DECAL_RECORD_SIZE` (`engine/gpu/clustered
 - `DecalStyle.uvScale`, `uvOffset`, `edgeFade` (`Vec2` each).
 - `spawnAligned(pos, normal, forward, size, depth, layer, style)`: local +Y follows `forward` projected on the plane.
 - `render-check`: a pattern spans two adjacent decals with matching offsets without a seam.
+- **Done.** Two halves match one decal exactly (max diff 0). The repeat sampler changes the benchmark trails by
+  at most 7/255 (the skid layer has alpha up to its V border). Cost: 128-decal stack 0.605 → 0.640 ms (edge fade
+  ~0.015, UV transform ~0.02), burnout within noise.
 
 ### C6 — `feat(decals)`: `DecalTrail`
 
