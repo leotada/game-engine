@@ -32,7 +32,6 @@ import engine.scene.scene3d_textured : Scene3DTextured;
 
 @safe:
 
-
 /// GPU record of one decal (192 bytes, WGSL `DecalData`).
 struct DecalInstanceGpu {
     float[16] model;

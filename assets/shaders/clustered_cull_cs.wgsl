@@ -21,7 +21,7 @@ struct ClusterCullUniforms {
     _pad2: u32,
 };
 
-/// Culling reads only `model` (see `common/decals.wgsl`).
+/// Culling reads `model` and `params2.w` (see `common/decals.wgsl`).
 struct DecalData {
     model: mat4x4<f32>,
     invModel: mat4x4<f32>,
