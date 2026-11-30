@@ -177,6 +177,22 @@ bool sphereIntersectsAabb(Vec3 center, float radius, Vec3 aabbMin, Vec3 aabbMax)
     return dx * dx + dy * dy + dz * dz <= radius * radius;
 }
 
+/// CPU mirror of WGSL `boxIntersectsAabb`: an oriented box (center and three half-extent
+/// vectors, orthogonal) against an AABB on the six face normals. Never rejects boxes that
+/// touch; skipping the edge cross axes keeps some that do not.
+bool boxIntersectsAabb(Vec3 c, Vec3 ex, Vec3 ey, Vec3 ez, Vec3 aabbMin, Vec3 aabbMax) pure nothrow @nogc {
+    static float absf(float v) { return v < 0 ? -v : v; }
+    static Vec3 abs3(Vec3 v) { return Vec3(absf(v.x), absf(v.y), absf(v.z)); }
+    immutable h = (aabbMax - aabbMin) * 0.5f;
+    immutable d = c - (aabbMin + aabbMax) * 0.5f;
+    immutable reach = h + abs3(ex) + abs3(ey) + abs3(ez);
+    if (absf(d.x) > reach.x || absf(d.y) > reach.y || absf(d.z) > reach.z) return false;
+    immutable Vec3[3] axes = [ex, ey, ez];
+    foreach (e; axes)
+        if (absf(d.dot(e)) > e.dot(e) + h.dot(abs3(e))) return false;
+    return true;
+}
+
 /// CPU mirror of WGSL `tightSpotBoundingSphere`: minimum bounding sphere `(center, radius)` of a finite cone.
 void tightSpotBoundingSphere(Vec3 apex, Vec3 dir, float range, float outerConeCos,
                              out Vec3 center, out float radius) pure nothrow @nogc {
@@ -478,6 +494,19 @@ struct ClusteredLightCuller {
     immutable midPt = Vec3((bMin.x + bMax.x) * 0.5f, (bMin.y + bMax.y) * 0.5f, (bMin.z + bMax.z) * 0.5f);
     assert(sphereIntersectsAabb(midPt, 0.2f, bMin, bMax));
     assert(!sphereIntersectsAabb(Vec3(midPt.x, midPt.y, 10.0f), 1.0f, bMin, bMax)); // behind camera
+}
+
+@("clustered.orientedBoxAgainstAabb") @safe pure nothrow @nogc unittest {
+    immutable lo = Vec3(-1, -1, -1), hi = Vec3(1, 1, 1);
+    // A long thin box (a skid mark) turned 45 degrees in XZ.
+    enum float k = 0.7071068f;
+    immutable ex = Vec3(k, 0, k) * 5.0f, ey = Vec3(-k, 0, k) * 0.1f, ez = Vec3(0, 0.1f, 0);
+    assert(boxIntersectsAabb(Vec3(0, 0, 0), ex, ey, ez, lo, hi));
+    assert(boxIntersectsAabb(Vec3(3, 0, 3), ex, ey, ez, lo, hi)); // its end reaches the cell
+    // Its bounding sphere (radius 5) touches the cell, the box does not.
+    assert(sphereIntersectsAabb(Vec3(3, 0, -3), 5.0f, lo, hi));
+    assert(!boxIntersectsAabb(Vec3(3, 0, -3), ex, ey, ez, lo, hi));
+    assert(!boxIntersectsAabb(Vec3(0, 1.2f, 0), ex, ey, ez, lo, hi)); // above
 }
 
 @("clustered.tightSpotSphereAndHalfSpace") @safe unittest {
