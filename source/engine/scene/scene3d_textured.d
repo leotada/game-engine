@@ -47,7 +47,7 @@ import engine.scene.light :
     MAX_POINT_LIGHTS, MAX_POINT_SHADOW_CASTERS,
     MAX_SPOT_LIGHTS, MAX_SPOT_SHADOW_CASTERS,
     POINT_SHADOW_RESOLUTION, SPOT_SHADOW_RESOLUTION;
-import engine.gpu.pipeline : FRAME_BINDING_COUNT;
+import engine.gpu.pipeline : DECAL_RANGE_BYTES, FRAME_BINDING_COUNT;
 import engine.water.gpu_data : GpuWaterData, WATER_DATA_SIZE;
 import engine.devtools.profiler : profileZone;
 import engine.gpu.gpu_profiler : gpuScope, gpuFrameScope;
@@ -319,13 +319,16 @@ struct Scene3DTextured {
     /// Shared water data (frame binding 10, `common/waves.wgsl`).
     private WGPUBuffer waterDataBuf;
     private ClusteredLightCuller clusterCuller;
-    // Clustered decals (frame bindings 16..19): placeholders until a decal set is attached.
+    // Clustered decals (frame bindings 16..21): placeholders until a decal set is attached.
     private WGPUBuffer defaultDecalBuf;
     private WGPUTexture defaultDecalTex;
     private WGPUTextureView defaultDecalView;
     private WGPUSampler defaultDecalSampler;
     private WGPUBuffer decalBuf;
     private ulong decalBufBytes;
+    /// Object decal ranges per target (binding 21).
+    private WGPUBuffer decalRangeBuf;
+    private ulong decalRangeBytes;
     private WGPUTextureView decalAlbedoView, decalNormalView, decalOrmView;
     private WGPUSampler decalSampler;
     private uint decalCount;
@@ -2914,17 +2917,24 @@ struct Scene3DTextured {
         defaultDecalSampler = wgpuDeviceCreateSampler(dev, &sd);
         decalBuf = defaultDecalBuf;
         decalBufBytes = DECAL_RECORD_SIZE;
+        // One zeroed range: no target has object decals.
+        decalRangeBuf = defaultDecalBuf;
+        decalRangeBytes = DECAL_RANGE_BYTES;
         decalAlbedoView = decalNormalView = decalOrmView = defaultDecalView;
         decalSampler = defaultDecalSampler;
     }
 
     /// Bind a decal set (`engine.graphics.decals.DecalRenderer.attach`). Lit,
     /// depth-writing surfaces switch to the decal pipelines from the next frame.
-    package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUTextureView albedo,
-                                           WGPUTextureView normal, WGPUTextureView orm, WGPUSampler sampler) nothrow @nogc {
+    /// `ranges` holds the first object record and the count of every target.
+    package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUBuffer ranges, ulong rangeBytes,
+                                           WGPUTextureView albedo, WGPUTextureView normal, WGPUTextureView orm,
+                                           WGPUSampler sampler) nothrow @nogc {
         decalsAttached = records !is null;
         decalBuf = decalsAttached ? records : defaultDecalBuf;
         decalBufBytes = decalsAttached ? bytes : DECAL_RECORD_SIZE;
+        decalRangeBuf = decalsAttached ? ranges : defaultDecalBuf;
+        decalRangeBytes = decalsAttached ? rangeBytes : DECAL_RANGE_BYTES;
         decalAlbedoView = decalsAttached ? albedo : defaultDecalView;
         decalNormalView = decalsAttached ? normal : defaultDecalView;
         decalOrmView = decalsAttached ? orm : defaultDecalView;
@@ -3025,6 +3035,9 @@ struct Scene3DTextured {
         entries[19].sampler = decalSampler;
         entries[20].binding = 20;
         entries[20].textureView = decalOrmView;
+        entries[21].binding = 21;
+        entries[21].buffer = decalRangeBuf;
+        entries[21].size = decalRangeBytes;
 
         WGPUBindGroupDescriptor desc;
         desc.layout = pipeline.frameBindGroupLayout;

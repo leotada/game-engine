@@ -2,7 +2,9 @@
 ///
 /// `DecalSystem` is a fixed-capacity POD ring buffer: `spawn` overwrites the
 /// oldest decal when full, `update` ages decals and fades them out at the end
-/// of their lifetime. `DecalRenderer` uploads the visible ones; they are culled
+/// of their lifetime. World decals (`spawn`) paint whatever is inside their
+/// box; object decals (`spawnOn`, `spawnOnWorld`) are bound to a
+/// `DecalTarget` and live in the mesh space of the instances drawn with it. `DecalRenderer` uploads the visible ones; they are culled
 /// into the light clusters and applied by the lit shaders **before lighting**
 /// (`common/decals.wgsl`), so a decal changes the surface material (color,
 /// normal, roughness, metalness) and is lit once, with the rest of it. Every
@@ -25,8 +27,10 @@ import engine.gpu.context : GpuContext;
 import engine.devtools.profiler : profileZone;
 import engine.gpu.clustered : DECAL_RECORD_SIZE;
 public import engine.gpu.pipeline : DecalReceiver, DecalTarget;
+import engine.gpu.pipeline : DECAL_RANGE_BYTES;
 import engine.graphics.texture : Sampler, SamplerDesc, TextureArray, TextureDesc, TextureFilter, TextureWrap;
 import engine.math.frustum : Frustum;
+import engine.math.mat : Mat4;
 import engine.math.vec : Vec2, Vec3;
 import engine.scene.camera : Camera;
 import engine.scene.scene3d_textured : Scene3DTextured;
@@ -95,10 +99,15 @@ struct Decal {
     float lifetime = 0;
     float fadeOut = 0;
     float baseOpacity = 1;
+    /// Object decal target id; 0 for a world decal.
+    uint target;
     bool alive = false;
 }
 
 static assert(isPod!Decal);
+
+/// Object decals one target keeps by default: the newest.
+enum uint DEFAULT_DECALS_PER_TARGET = 64;
 
 struct DecalSystem {
     Pod!Decal[] ring;
@@ -109,15 +118,46 @@ struct DecalSystem {
     Pod!DecalInstanceGpu[] visible;
     uint visibleCount;
 
-    static DecalSystem create(uint capacity) {
+    /// Object decals (`spawnOn`), in the mesh-local space of their target.
+    /// A ring like `ring`: the oldest is overwritten when full.
+    Pod!Decal[] objects;
+    uint objectHead;
+    uint objectLiveCount;
+    /// A target keeps its newest decals up to this count; spawning past it
+    /// removes the target's oldest.
+    uint perTargetLimit = DEFAULT_DECALS_PER_TARGET;
+    /// Index = target id (0 is never used).
+    Pod!ubyte[] targetUsed;
+    Pod!uint[] targetCounts;
+    /// Object records grouped by target, newest first, and per target the
+    /// index of its first record and its count (filled by `gatherObjects`).
+    Pod!DecalInstanceGpu[] objectRecords;
+    Pod!(uint[2])[] targetRanges;
+    /// An object decal changed since the last `gatherObjects`.
+    bool objectsDirty;
+
+    /// `capacity` world decals; `objectCapacity` object decals shared by up
+    /// to `maxTargets` targets (both 0 = no object decals).
+    static DecalSystem create(uint capacity, uint objectCapacity = 0, uint maxTargets = 0) {
         assert(capacity > 0);
         DecalSystem s;
         s.ring = new Decal[capacity];
         s.visible = new DecalInstanceGpu[capacity];
+        if (objectCapacity > 0 && maxTargets > 0) {
+            s.objects = new Decal[objectCapacity];
+            s.objectRecords = new DecalInstanceGpu[objectCapacity];
+            s.targetUsed = new ubyte[maxTargets + 1];
+            s.targetCounts = new uint[maxTargets + 1];
+            s.targetRanges = new uint[2][maxTargets + 1];
+        }
         return s;
     }
 
     uint capacity() const pure nothrow @nogc { return cast(uint) ring.length; }
+    uint objectCapacity() const pure nothrow @nogc { return cast(uint) objects.length; }
+    uint maxTargets() const pure nothrow @nogc {
+        return targetUsed.length ? cast(uint) targetUsed.length - 1 : 0;
+    }
 
     /// Spawn a decal on a surface point. `normal` points out of the surface
     /// (projection axis), `size` is the footprint, `depth` the projection
@@ -130,19 +170,23 @@ struct DecalSystem {
         auto d = &ring[slot];
         if (!d.alive) liveCount++;
         *d = Decal.init;
+        buildMatrices(position, normal, size, depth, rotation, d.gpu.model, d.gpu.invModel);
+        fill(*d, layer, style);
+        d.center = position;
+        d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
+        return slot;
+    }
+
+    private static void fill(ref Decal d, uint layer, ref const DecalStyle style) pure nothrow @nogc {
         d.alive = true;
         d.lifetime = style.lifetime;
         d.fadeOut = style.fadeOut > 0 ? style.fadeOut : 0.001f;
         d.baseOpacity = style.opacity;
-        buildMatrices(position, normal, size, depth, rotation, d.gpu.model, d.gpu.invModel);
         d.gpu.tint = style.tint;
         d.gpu.params = [cast(float) layer, style.opacity, style.angleFade, style.normalStrength];
         d.gpu.params2 = [style.roughness, style.metallic, style.wetness, 0];
         d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend];
         d.gpu.channels = style.channels;
-        d.center = position;
-        d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
-        return slot;
     }
 
     /// Remove a decal.
@@ -153,26 +197,191 @@ struct DecalSystem {
         }
     }
 
+    /// Remove every decal, world and object (targets stay allocated).
     void clear() pure nothrow @nogc {
         foreach (ref d; ring) d.alive = false;
         liveCount = 0;
         head = 0;
+        foreach (ref d; objects) d.alive = false;
+        objectLiveCount = 0;
+        objectHead = 0;
+        targetCounts[] = 0;
+        objectsDirty = true;
     }
 
     /// Age decals; expired ones are removed, fading ones lose opacity.
     void update(float dt) pure nothrow @nogc {
-        foreach (ref d; ring) {
+        foreach (ref d; ring)
+            if (d.alive && age(d, dt)) liveCount--;
+        foreach (ref d; objects) {
             if (!d.alive) continue;
-            d.age += dt;
-            if (d.lifetime <= 0) continue;
-            immutable t = (d.age - d.lifetime) / d.fadeOut;
-            if (t >= 1.0f) {
-                d.alive = false;
-                liveCount--;
-            } else if (t > 0) {
-                d.gpu.params[1] = d.baseOpacity * (1.0f - t);
+            immutable fading = d.lifetime > 0 && d.age + dt > d.lifetime;
+            if (age(d, dt)) {
+                objectLiveCount--;
+                targetCounts[d.target]--;
+            }
+            if (fading) objectsDirty = true;
+        }
+    }
+
+    /// True when `d` expired (and is no longer alive).
+    private static bool age(ref Decal d, float dt) pure nothrow @nogc {
+        d.age += dt;
+        if (d.lifetime <= 0) return false;
+        immutable t = (d.age - d.lifetime) / d.fadeOut;
+        if (t >= 1.0f) {
+            d.alive = false;
+            return true;
+        }
+        if (t > 0) d.gpu.params[1] = d.baseOpacity * (1.0f - t);
+        return false;
+    }
+
+    // ---- Object decals -------------------------------------------------
+
+    /// Allocate `count` consecutive targets (one per mesh space: the nodes of
+    /// a model, see `ModelInstance.decalTargets`). Null when none are free.
+    /// Load time: a linear search.
+    DecalTarget createTargets(uint count = 1) pure nothrow @nogc {
+        if (count == 0) return DecalTarget.init;
+        uint run = 0;
+        foreach (id; 1 .. targetUsed.length) {
+            run = targetUsed[id] ? 0 : run + 1;
+            if (run == count) {
+                immutable first = cast(uint)(id + 1 - count);
+                targetUsed[first .. id + 1] = 1;
+                return DecalTarget(first);
             }
         }
+        return DecalTarget.init;
+    }
+
+    /// Free targets from `createTargets` and remove their decals. Instances
+    /// must not be drawn with them afterwards: a later `createTargets` may
+    /// return them again.
+    void releaseTargets(DecalTarget first, uint count = 1) pure nothrow @nogc {
+        clearTargets(first, count);
+        foreach (id; first.id .. first.id + count)
+            if (id > 0 && id < targetUsed.length) targetUsed[id] = 0;
+    }
+
+    /// Remove every decal of a target at once (a repaired car, a shattered window).
+    void clearTarget(DecalTarget target) pure nothrow @nogc { clearTargets(target, 1); }
+
+    /// `clearTarget` on `count` consecutive targets (a whole model).
+    void clearTargets(DecalTarget first, uint count) pure nothrow @nogc {
+        if (first.isNull()) return;
+        foreach (ref d; objects) {
+            if (!d.alive || d.target < first.id || d.target - first.id >= count) continue;
+            d.alive = false;
+            objectLiveCount--;
+            targetCounts[d.target]--;
+            objectsDirty = true;
+        }
+    }
+
+    /// Live decals of a target.
+    uint countOn(DecalTarget target) const pure nothrow @nogc {
+        return target.id < targetCounts.length ? targetCounts[target.id] : 0;
+    }
+
+    /**
+     * Spawn a decal bound to `target`, with position, normal and size in the
+     * target's mesh-local space (the bind pose of a skinned mesh). It moves,
+     * animates and deforms with every instance drawn with that target, and
+     * paints nothing else. Returns the slot in `objects`, or `uint.max` when
+     * the target is not allocated or the system has no object decals.
+     */
+    uint spawnOn(DecalTarget target, Vec3 position, Vec3 normal, Vec2 size, float depth, float rotation,
+                 uint layer, DecalStyle style = DecalStyle.init) pure nothrow @nogc {
+        float[16] model = void, inv = void;
+        buildMatrices(position, normal, size, depth, rotation, model, inv);
+        return placeObject(target, model, inv, layer, style);
+    }
+
+    /**
+     * `spawnOn` from a world-space hit. `targetWorld` maps the target's mesh
+     * space to the world at the time of the hit: the instance's model matrix,
+     * or for a skinned mesh `model * palette[joint]` of the bone that was hit
+     * (the palette passed to `drawSkinned`). Size and depth are in world units.
+     */
+    uint spawnOnWorld(DecalTarget target, Mat4 targetWorld, Vec3 position, Vec3 normal, Vec2 size,
+                      float depth, float rotation, uint layer, DecalStyle style = DecalStyle.init) pure nothrow @nogc {
+        Mat4 world, worldInv;
+        buildMatrices(position, normal, size, depth, rotation, world.m, worldInv.m);
+        immutable local = targetWorld.inverse() * world;
+        immutable localInv = worldInv * targetWorld;
+        return placeObject(target, local.m, localInv.m, layer, style);
+    }
+
+    /// Remove one object decal (`spawnOn`'s slot).
+    void killObject(uint slot) pure nothrow @nogc {
+        if (slot >= objects.length || !objects[slot].alive) return;
+        objects[slot].alive = false;
+        objectLiveCount--;
+        targetCounts[objects[slot].target]--;
+        objectsDirty = true;
+    }
+
+    private uint placeObject(DecalTarget target, ref const float[16] model, ref const float[16] inv,
+                             uint layer, ref const DecalStyle style) pure nothrow @nogc {
+        if (objects.length == 0 || target.isNull() || target.id >= targetUsed.length || !targetUsed[target.id])
+            return uint.max;
+        immutable limit = perTargetLimit > 0 ? perTargetLimit : 1;
+        if (targetCounts[target.id] >= limit) killOldestOn(target.id);
+        immutable slot = objectHead;
+        objectHead = (objectHead + 1) % cast(uint) objects.length;
+        auto d = &objects[slot];
+        if (d.alive) {
+            objectLiveCount--;
+            targetCounts[d.target]--;
+        }
+        *d = Decal.init;
+        d.gpu.model = model;
+        d.gpu.invModel = inv;
+        fill(*d, layer, style);
+        d.target = target.id;
+        objectLiveCount++;
+        targetCounts[target.id]++;
+        objectsDirty = true;
+        return slot;
+    }
+
+    /// The ring runs oldest first from `objectHead`.
+    private void killOldestOn(uint id) pure nothrow @nogc {
+        foreach (i; 0 .. objects.length) {
+            immutable slot = cast(uint)((objectHead + i) % objects.length);
+            if (objects[slot].alive && objects[slot].target == id) {
+                killObject(slot);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Rebuild `objectRecords` and `targetRanges` when an object decal changed
+     * since the last call; returns false otherwise. Each target's records are
+     * contiguous and newest first; its range is `[base + first, count]`,
+     * `base` being the index of the first object record in the GPU buffer.
+     */
+    bool gatherObjects(uint base) pure nothrow @nogc {
+        if (!objectsDirty) return false;
+        objectsDirty = false;
+        // The count of each range doubles as its fill cursor.
+        uint next = 0;
+        foreach (id; 0 .. targetRanges.length) {
+            targetRanges[id] = [base + next, 0];
+            next += targetCounts[id];
+        }
+        // Newest first: walk the ring backwards from the last spawn.
+        immutable n = objects.length;
+        foreach (i; 0 .. n) {
+            immutable slot = (objectHead + n - 1 - i) % n;
+            if (!objects[slot].alive) continue;
+            immutable t = objects[slot].target;
+            objectRecords[targetRanges[t][0] - base + targetRanges[t][1]++] = objects[slot].gpu;
+        }
+        return true;
     }
 
     /// Fill `visible` with the decals intersecting `view`, oldest first (a later
@@ -227,6 +436,10 @@ struct DecalRenderer {
     private uint recordCapacity;
     private uint drawCount;
     private Scene3DTextured* scene;
+    /// Per target: first object record and count (`DecalSystem.targetRanges`).
+    private WGPUBuffer rangeBuf;
+    private uint objectCapacity, maxTargets;
+    private bool objectsUploaded, warnedObjects;
 
     @disable this(this);
 
@@ -236,10 +449,13 @@ struct DecalRenderer {
     /// `srgbAlbedo` marks the albedo RGB as sRGB color (coverage alpha stays linear).
     /// `ormLayers` (optional, same count and size) give per-texel occlusion,
     /// roughness and metalness; without them the style values apply as they are.
+    /// `objectCapacity` and `maxTargets` must be ≥ those of the `DecalSystem`
+    /// for its object decals to show (0 = world decals only).
     static DecalRenderer create(ref GpuContext gpu, ref Scene3DTextured scene,
                                 scope const(ubyte)[][] albedoLayers, scope const(ubyte)[][] normalLayers,
                                 uint size, uint capacity, bool srgbAlbedo = false,
-                                scope const(ubyte)[][] ormLayers = null) @trusted {
+                                scope const(ubyte)[][] ormLayers = null,
+                                uint objectCapacity = 0, uint maxTargets = 0) @trusted {
         DecalRenderer r;
         r.device = gpu.getDevice();
         r.queue = gpu.getQueue();
@@ -264,18 +480,26 @@ struct DecalRenderer {
         r.sampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.clamp, 4));
 
         r.recordCapacity = capacity;
+        r.objectCapacity = maxTargets > 0 ? objectCapacity : 0;
+        r.maxTargets = r.objectCapacity > 0 ? maxTargets : 0;
+        // World records first, then the object records.
         WGPUBufferDescriptor bd;
-        bd.size = cast(ulong) capacity * DecalInstanceGpu.sizeof;
+        bd.size = (cast(ulong) capacity + r.objectCapacity) * DecalInstanceGpu.sizeof;
         bd.usage = WGPUBufferUsage.storage | WGPUBufferUsage.copyDst;
         r.recordBuf = wgpuDeviceCreateBuffer(r.device, &bd);
-        info("Decal renderer: ", albedoLayers.length, " layers ", size, "², capacity ", capacity);
+        // Zeroed at creation: no target has decals.
+        bd.size = (r.maxTargets + 1UL) * DECAL_RANGE_BYTES;
+        r.rangeBuf = wgpuDeviceCreateBuffer(r.device, &bd);
+        info("Decal renderer: ", albedoLayers.length, " layers ", size, "², capacity ", capacity,
+             ", object decals ", r.objectCapacity, " over ", r.maxTargets, " targets");
         return r;
     }
 
     /// Bind the decals to `scene`, which must not move afterwards.
     void attach(ref Scene3DTextured scene) @trusted {
         this.scene = &scene;
-        scene.setDecalResources(recordBuf, cast(ulong) recordCapacity * DecalInstanceGpu.sizeof,
+        scene.setDecalResources(recordBuf, (cast(ulong) recordCapacity + objectCapacity) * DecalInstanceGpu.sizeof,
+                                rangeBuf, (maxTargets + 1UL) * DECAL_RANGE_BYTES,
                                 albedo.view, normal.view, orm.view, sampler.sampler);
     }
 
@@ -293,16 +517,37 @@ struct DecalRenderer {
         if (n > 0) wgpuQueueWriteBuffer(queue, recordBuf, 0, sys.visible.ptr + first, n * DecalInstanceGpu.sizeof);
         drawCount = n;
         if (scene !is null) scene.setDecalCount(n);
+        updateObjects(sys);
+    }
+
+    /// Upload the object decals and the target ranges, only when they changed.
+    private void updateObjects(ref DecalSystem sys) nothrow @nogc @trusted {
+        if (sys.objectCapacity == 0) return;
+        if (sys.objectCapacity > objectCapacity || sys.maxTargets > maxTargets) {
+            if (!warnedObjects)
+                warn("DecalRenderer: the DecalSystem has ", sys.objectCapacity, " object decals over ",
+                     sys.maxTargets, " targets; this renderer holds ", objectCapacity, " over ", maxTargets);
+            warnedObjects = true;
+            return;
+        }
+        if (!objectsUploaded) sys.objectsDirty = true;
+        if (!sys.gatherObjects(recordCapacity)) return;
+        objectsUploaded = true;
+        if (sys.objectLiveCount > 0)
+            wgpuQueueWriteBuffer(queue, recordBuf, cast(ulong) recordCapacity * DecalInstanceGpu.sizeof,
+                                 sys.objectRecords.ptr, sys.objectLiveCount * DecalInstanceGpu.sizeof);
+        wgpuQueueWriteBuffer(queue, rangeBuf, 0, sys.targetRanges.ptr, sys.targetRanges.length * DECAL_RANGE_BYTES);
     }
 
     void detach() nothrow @nogc {
-        if (scene !is null) scene.setDecalResources(null, 0, null, null, null, null);
+        if (scene !is null) scene.setDecalResources(null, 0, null, 0, null, null, null, null);
         scene = null;
     }
 
     void destroy() nothrow @nogc @trusted {
         detach();
         if (recordBuf !is null) { wgpuBufferRelease(recordBuf); recordBuf = null; }
+        if (rangeBuf !is null) { wgpuBufferRelease(rangeBuf); rangeBuf = null; }
         albedo.destroy();
         normal.destroy();
         orm.destroy();
@@ -444,4 +689,83 @@ unittest {
     s.kill(0); // layer 3
     assert(s.gather(f) == 2);
     assert(s.visible[0].params[0] == 2 && s.visible[1].params[0] == 4);
+}
+
+unittest {
+    // Targets: consecutive runs, reuse after release, none when full.
+    auto s = DecalSystem.create(4, 8, 5);
+    immutable a = s.createTargets(2), b = s.createTargets(2);
+    assert(a.id == 1 && b.id == 3);
+    assert(s.createTargets(2).isNull());
+    s.releaseTargets(a, 2);
+    assert(s.createTargets(1).id == 1);
+    // Nothing spawns on an unallocated target, or without object storage.
+    assert(s.spawnOn(DecalTarget(2), Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 0) == uint.max);
+    auto worldOnly = DecalSystem.create(4);
+    assert(worldOnly.spawnOn(DecalTarget(1), Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 0) == uint.max);
+}
+
+unittest {
+    // Per-target limit and ring overwrite keep the counts right; records come
+    // out grouped by target, newest first, at `base`.
+    auto s = DecalSystem.create(4, 6, 3);
+    s.perTargetLimit = 2;
+    immutable t1 = s.createTargets(), t2 = s.createTargets();
+    void put(DecalTarget t, uint layer) { s.spawnOn(t, Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, layer); }
+    put(t1, 10);
+    put(t1, 11);
+    put(t1, 12); // over the limit: layer 10 goes
+    put(t2, 20);
+    assert(s.countOn(t1) == 2 && s.countOn(t2) == 1 && s.objectLiveCount == 3);
+    assert(s.gatherObjects(100));
+    assert(!s.gatherObjects(100)); // unchanged
+    assert(s.targetRanges[t1.id] == [100, 2] && s.targetRanges[t2.id] == [102, 1]);
+    assert(s.objectRecords[0].params[0] == 12 && s.objectRecords[1].params[0] == 11);
+    assert(s.objectRecords[2].params[0] == 20);
+    // Ring of 6: three more spawns overwrite the oldest live slots.
+    put(t2, 21);
+    put(t2, 22); // limit: 20 goes
+    put(t1, 13); // limit: 11 goes
+    put(t2, 23); // limit: 21 goes
+    assert(s.countOn(t1) == 2 && s.countOn(t2) == 2 && s.objectLiveCount == 4);
+    assert(s.gatherObjects(0));
+    assert(s.objectRecords[0].params[0] == 13 && s.objectRecords[1].params[0] == 12);
+    assert(s.objectRecords[2].params[0] == 23 && s.objectRecords[3].params[0] == 22);
+    // Fading marks the list dirty; expiry and clearTarget update the counts.
+    s.clearTarget(t1);
+    assert(s.countOn(t1) == 0 && s.objectLiveCount == 2 && s.gatherObjects(0));
+    assert(s.targetRanges[t1.id][1] == 0 && s.targetRanges[t2.id] == [0, 2]);
+    DecalStyle st;
+    st.lifetime = 1;
+    st.fadeOut = 1;
+    s.spawnOn(t1, Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, 30, st);
+    assert(s.gatherObjects(0));
+    s.update(0.5f);
+    assert(!s.gatherObjects(0));
+    s.update(1.0f);
+    assert(s.gatherObjects(0) && s.countOn(t1) == 1);
+    s.update(1.0f);
+    assert(s.countOn(t1) == 0 && s.objectLiveCount == 2);
+    s.clear();
+    assert(s.objectLiveCount == 0 && s.countOn(t2) == 0);
+}
+
+unittest {
+    // spawnOnWorld stores the decal in the target's space: the hit point maps
+    // to the decal centre wherever the target is drawn later.
+    import engine.math.vec : Vec4;
+    auto s = DecalSystem.create(4, 4, 1);
+    immutable t = s.createTargets();
+    immutable atHit = Mat4.translation(3, 1, -2) * Mat4.rotationY(0.7f) * Mat4.scaling(2, 2, 2);
+    immutable slot = s.spawnOnWorld(t, atHit, Vec3(3.5f, 1, -2), Vec3(0, 1, 0), Vec2(1, 1), 0.5f, 0, 0);
+    Mat4 inv;
+    inv.m = s.objects[slot].gpu.invModel;
+    immutable hitLocal = atHit.inverse() * Vec4(3.5f, 1, -2, 1);
+    immutable centre = inv * hitLocal;
+    assert(abs(centre.x) < 1e-4f && abs(centre.y) < 1e-4f && abs(centre.z) < 1e-4f);
+    // model * inv is the identity.
+    Mat4 model;
+    model.m = s.objects[slot].gpu.model;
+    immutable id = model * inv;
+    foreach (i; 0 .. 16) assert(abs(id.m[i] - Mat4.identity().m[i]) < 1e-4f);
 }

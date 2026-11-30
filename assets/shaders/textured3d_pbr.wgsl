@@ -782,6 +782,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let uvDy = dpdy(in.uv);
     let posDx = dpdx(in.worldPos);
     let posDy = dpdy(in.worldPos);
+    let localDx = dpdx(in.localPos);
+    let localDy = dpdy(in.localPos);
     var ht: HexTiles;
     var hw = vec3<f32>(1.0, 0.0, 0.0);
     var book: Flipbook;
@@ -960,10 +962,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Rain response left after the decals.
     var decalWet = 1.0;
     if (DECALS) {
-        let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
-                                         surfaceOpacity, 1.0),
-                            in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy,
-                            mat.decalChannels & in.decal.y);
+        let d = applyDecalsEx(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
+                                           surfaceOpacity, 1.0),
+                              in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy,
+                              mat.decalChannels & in.decal.y,
+                              ObjectDecalInput(in.decal.x, in.localPos, in.localNormal, localDx, localDy));
         baseColor = d.albedo;
         N = d.normal;
         T = normalize(T - N * dot(N, T));

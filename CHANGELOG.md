@@ -15,6 +15,13 @@
   decal post-opaque draw are gone. Decals look different (full surface lighting). Custom hook geometry no longer
   receives them unless it includes `common/decals.wgsl`. `MaterialParams._pad15` is now `decalChannels`.
 - `render-check` gains `decals`.
+- **Object decals**: `DecalSystem.spawnOn` / `spawnOnWorld` bind a decal to a `DecalTarget` (`createTargets`),
+  in the mesh-local space of the instances drawn with it (bind pose when skinned). Marks follow rigid motion,
+  moving pieces and animation with no per-frame update and never paint a neighbour. `clearTarget`,
+  `releaseTargets`, `perTargetLimit` (64). `DecalSystem.create` and `DecalRenderer.create` take the object
+  decal capacity and the target count; `DecalSystem.clear` now also removes object decals. Frame binding 21
+  holds the per-target ranges. WGSL: `applyDecalsEx` (object and world decals); `applyDecals` keeps its
+  signature and handles world decals only.
 - **Per-instance receiver mask:** `DecalReceiver.channels`, ANDed with `MaterialParams.decalChannels`. It is the
   last argument of `drawMatrix` (after `lod`), `drawSkinned`, `drawSkinnedCharacter` and `drawSubMesh`, and is
   set by `ModelInstance.decalChannels` and `StaticInstanceDesc.decals`. Draw characters and cars without the

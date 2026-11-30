@@ -724,11 +724,44 @@ the surface.
 - Per frame, before `scene.end`: `decals.update(dt); dr.update(decals, camera)`.
 - A newer decal covers an older one, in any view. A decal fades by the box edges and by angle
   (`DecalStyle.angleFade`, against the surface's vertex normal), which prevents stretching on steep faces.
-- Decals live in world space. To carry one on a moving body, rebuild its matrices every frame
-  (`buildMatrices(..., ring[slot].gpu.model, ring[slot].gpu.invModel)`) and set `ring[slot].center`.
+- `spawn` places a **world decal**: right for marks on the environment (skid, mud, oil). A world decal
+  paints whatever is inside its box, including a car or character passing through it.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.
 - `openworld-bench --decals=500` and `outdoor --decals=N` exercise the system.
 
+#### Object decals
+
+Marks that belong to an object (bullet holes, scrapes, blood) are bound to a **target** and live in the
+mesh-local space of the instances drawn with it (the bind pose of a skinned mesh). They follow rigid motion,
+moving pieces, animation and ragdolls with no per-frame update, and never paint a neighbour.
+
+- Storage: `DecalSystem.create(capacity, objectCapacity, maxTargets)` and the same two counts as the last
+  arguments of `DecalRenderer.create`. The object decals are a second ring: the oldest is overwritten when full.
+- Targets: `createTargets(n)` returns the first of `n` consecutive ids (null when none are free);
+  `releaseTargets(first, n)` frees them and removes their decals.
+- One target per mesh space:
+  - a rigid mesh: its own target;
+  - a skinned character: one target for all its sub-meshes (they share the bind pose);
+  - a multi-node model: one per node, `ModelInstance.decalTargets = createTargets(asset.nodes.length)`
+    (node `i` uses `id + i`), so a door or hood can move on its own.
+- Draw with the target: `DecalReceiver(target, channels)` as the last argument of `drawMatrix`, `drawSkinned`,
+  `drawSkinnedCharacter` and `drawSubMesh`, `ModelInstance.decalTargets` for `drawModel`, or
+  `StaticInstanceDesc.decals`. Every instance drawn with a target shows its decals.
+- Spawn:
+  - `spawnOn(target, pos, normal, size, depth, rotation, layer, style)` takes target-space values;
+  - `spawnOnWorld(target, targetWorld, ...)` takes a world hit, where `targetWorld` maps the target's mesh
+    space to the world at the time of the hit: the instance's model matrix, or `model * palette[joint]` of the
+    bone that was hit for a skinned mesh.
+- A target keeps its newest `perTargetLimit` decals (default 64): spawning past it removes the target's oldest.
+- `clearTarget(t)` / `clearTargets(first, n)` remove everything at once (repair, respawn, a window that shatters
+  when it is its own target). `killObject(slot)` removes one. `update(dt)` ages them like world decals.
+- They pass the same channel test as world decals, and composite over them: per pixel, the target's decals
+  (newest first), then the world decals of the cluster.
+- Cost: nothing for an instance without a target. With one, a pixel tests every decal of the target (up to
+  `perTargetLimit`); no cluster work. The records and ranges are uploaded only when a decal changes (a spawn,
+  a removal, a fade). Their normal frame comes from the screen derivatives of the position.
+- Known limits: morph target deltas are not applied to the decal space; `displace` surface shaders place the
+  decal on the undisplaced surface.
 **Who receives decals:** every lit surface that writes depth: dynamic, static, GPU-culled and skinned
 meshes, surface shaders, terrain, SSR materials and glass (each pane). Unlit materials get the decal
 color. Not painted: blended materials without depth write (puddle films, particles, sprites), water,

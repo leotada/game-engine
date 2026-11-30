@@ -399,8 +399,11 @@ enum FRAME_UNIFORMS_SIZE = 1024;
 /// 7 shadow maps, point lights (9), shared water data (10),
 /// opaque scene color pyramid (11), opaque scene depth (12),
 /// spot lights (13), cluster grid (14), cluster light indices (15), and the
-/// decal records (16), albedo and normal arrays (17, 18), sampler (19) and ORM array (20).
-enum uint FRAME_BINDING_COUNT = 21;
+/// decal records (16), albedo and normal arrays (17, 18), sampler (19), ORM array (20) and
+/// object decal ranges per target (21).
+enum uint FRAME_BINDING_COUNT = 22;
+/// One object decal range (WGSL `vec2<u32>`: first record, count).
+enum uint DECAL_RANGE_BYTES = 8;
 /// MaterialParams UBO size (OpenPBR v1.1 + OPBR-6/7/8 block + surface options + hex-tiling, 16 × vec4<f32> = 256 bytes).
 enum MATERIAL_PARAMS_SIZE = 256;
 /// Entries in the material bind group (@group(1)): params UBO, sampler,
@@ -584,6 +587,11 @@ Pipeline3D createTexturedPipeline3D(WGPUDevice device, WGPUTextureFormat surface
     frameEntries[19].binding = 19;
     frameEntries[19].visibility = WGPUShaderStage.fragment;
     frameEntries[19].sampler.type = WGPUSamplerBindingType.filtering;
+
+    frameEntries[21].binding = 21;
+    frameEntries[21].visibility = WGPUShaderStage.fragment;
+    frameEntries[21].buffer.type = WGPUBufferBindingType.readOnlyStorage;
+    frameEntries[21].buffer.minBindingSize = DECAL_RANGE_BYTES;
 
     WGPUBindGroupLayoutDescriptor frameBglDesc;
     frameBglDesc.entryCount = FRAME_BINDING_COUNT;
