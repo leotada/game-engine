@@ -5,17 +5,24 @@
 /// tables. Only explicit-gradient sampling: safe in non-uniform control flow.
 
 struct DecalData {
+    /// Affine; `model[3].w` holds the bounding radius for the cluster cull.
     model: mat4x4<f32>,
     invModel: mat4x4<f32>,
     tint: vec4<f32>,
     /// x = layer, y = opacity (with fades), z = angle fade start (cos), w = normal strength.
     params: vec4<f32>,
-    /// x = roughness, y = metalness, z = wetness response, w = bounding radius.
+    /// x = roughness, y = metalness, z = wetness response, w unused.
     params2: vec4<f32>,
     /// x = clear coat removal, y = transmission blocking, z = normal blend.
     params3: vec3<f32>,
     /// Paints surfaces whose channel mask shares a bit.
     channels: u32,
+    /// UV scale (xy) and offset (zw).
+    uvXform: vec4<f32>,
+    /// xy = parallax depth in UV units, zw = box edge fade width along X and Y.
+    params5: vec4<f32>,
+    /// x = trail half length, y / z = miter slope at the start / end, w = cutout threshold.
+    params6: vec4<f32>,
 };
 
 @group(0) @binding(16) var<storage, read> decalData: array<DecalData>;

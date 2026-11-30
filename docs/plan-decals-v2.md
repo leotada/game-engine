@@ -43,11 +43,11 @@ tangent-space `y` along local +Y. A normal tilts away from the higher side, so `
 
 ```wgsl
 struct DecalData {
-    model: mat4x4<f32>,
+    model: mat4x4<f32>,  // affine; model[3].w = bounding radius (was params2.w)
     invModel: mat4x4<f32>,
     tint: vec4<f32>,
     params: vec4<f32>,   // layer, opacity, angle fade start, normal strength
-    params2: vec4<f32>,  // roughness, metalness, wetness, bounding radius
+    params2: vec4<f32>,  // roughness, metalness, wetness, unused
     params3: vec3<f32>,  // coat removal, transmission blocking, normal blend
     channels: u32,
     uvXform: vec4<f32>,  // NEW: uv scale (xy), uv offset (zw)           default (1, 1, 0, 0)
@@ -75,6 +75,10 @@ Updated together: `DecalInstanceGpu`, `DECAL_RECORD_SIZE` (`engine/gpu/clustered
 
 - New fields at their defaults, no behaviour change. `render-check` decal checks unchanged.
 - Measure `render-check` decal benchmark (`none`, `street (320)`, `burnout (2048)`, `stack of 128`) before and after.
+- **Done (deviation):** growing the stride alone made the cluster cull 36% slower at 2048 decals (0.306 → 0.417 ms;
+  256 bytes was worse, 0.56 ms): the sphere pretest read the centre (`model[3]`) and the radius (`params2.w`) from two
+  cache lines. The radius moved to `model[3].w`; the cull now reads one line per decal: 0.174 ms (−43% vs 192 bytes),
+  `gpu.frame` 0.946 → 0.787 ms. Benchmark images pixel-identical.
 
 ### C3 — `feat(decals)`: parallax occlusion mapping
 

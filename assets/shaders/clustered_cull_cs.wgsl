@@ -21,7 +21,7 @@ struct ClusterCullUniforms {
     _pad2: u32,
 };
 
-/// Culling reads `model` and `params2.w` (see `common/decals.wgsl`).
+/// Culling reads `model`; `model[3].w` is the bounding radius (see `common/decals.wgsl`).
 struct DecalData {
     model: mat4x4<f32>,
     invModel: mat4x4<f32>,
@@ -30,6 +30,9 @@ struct DecalData {
     params2: vec4<f32>,
     params3: vec3<f32>,
     channels: u32,
+    uvXform: vec4<f32>,
+    params5: vec4<f32>,
+    params6: vec4<f32>,
 };
 
 struct ClusterState {
@@ -223,8 +226,8 @@ fn cs_cull(
     }
     for (var d = lidx; d < maxD; d += WORKGROUP_THREADS) {
         let c = (U.viewMatrix * vec4<f32>(decalData[d].model[3].xyz, 1.0)).xyz;
-        // Bounding sphere first (`params2.w`): most decals end here.
-        if (!sphereIntersectsAabb(c, decalData[d].params2.w, aabbMin, aabbMax)) {
+        // Bounding sphere first (`model[3].w`, same cache line): most decals end here.
+        if (!sphereIntersectsAabb(c, decalData[d].model[3].w, aabbMin, aabbMax)) {
             continue;
         }
         let m = decalData[d].model;

@@ -768,7 +768,7 @@ moving pieces, animation and ragdolls with no per-frame update, and never paint 
   - `displace` surface shaders place the decal on the undisplaced surface;
   - scene files, asset files and the editor inspector store neither `MaterialParams.decalChannels` nor a
     receiver: set them from code.
-- Sizing: one target of `perTargetLimit` decals costs `perTargetLimit × 192` bytes of GPU records at most; the
+- Sizing: one target of `perTargetLimit` decals costs `perTargetLimit × 240` bytes of GPU records at most; the
   ranges are 8 bytes per target. `objectCapacity` bounds the total.
 
 **Design notes.** Why the engine works this way, and what was rejected:

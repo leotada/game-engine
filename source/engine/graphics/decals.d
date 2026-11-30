@@ -37,18 +37,28 @@ import engine.scene.scene3d_textured : Scene3DTextured;
 
 @safe:
 
-/// GPU record of one decal (192 bytes, WGSL `DecalData`).
+/// GPU record of one decal (240 bytes, WGSL `DecalData`).
 struct DecalInstanceGpu {
+    /// Affine: `gather` stores the bounding radius in `model[15]` (WGSL
+    /// `model[3].w`), next to the centre, so the cluster cull's sphere test
+    /// reads one cache line per decal.
     float[16] model;
     float[16] invModel;
     float[4] tint = [1, 1, 1, 1];
     /// layer, opacity (after fades), angle-fade start (cos), normal strength.
     float[4] params = [0, 1, 0.3f, 1];
-    /// roughness, metallic, wetness response, bounding radius (set by `gather`).
+    /// roughness, metallic, wetness response, unused.
     float[4] params2 = [0.8f, 0, 1, 0];
     /// clear coat removal, transmission blocking, normal blend.
     float[3] params3 = [1, 1, 0];
     uint channels = uint.max;
+    /// UV scale (xy) and offset (zw).
+    float[4] uvXform = [1, 1, 0, 0];
+    /// Parallax depth in UV units (xy), box edge fade width along X and Y (zw).
+    float[4] params5 = [0, 0, 0.08f, 0.08f];
+    /// Trail half length and miter slopes at its start and end (local units),
+    /// cutout threshold (0 = off).
+    float[4] params6 = [0.5f, 0, 0, 0];
 }
 
 static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == DECAL_RECORD_SIZE);
@@ -393,7 +403,7 @@ struct DecalSystem {
             auto d = &ring[(head + i) % ring.length];
             if (!d.alive || !view.intersectsSphere(d.center, d.radius)) continue;
             visible[n] = d.gpu;
-            visible[n++].params2[3] = d.radius; // cluster culling pretest
+            visible[n++].model[15] = d.radius; // cluster culling pretest
         }
         visibleCount = n;
         return n;
@@ -729,7 +739,7 @@ unittest {
     foreach (layer; 0 .. 5) s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, layer);
     assert(s.gather(f) == 3);
     foreach (i; 0 .. 3) assert(s.visible[i].params[0] == i + 2);
-    assert(s.visible[0].params2[3] > 0);
+    assert(s.visible[0].model[15] > 0);
     s.kill(0); // layer 3
     assert(s.gather(f) == 2);
     assert(s.visible[0].params[0] == 2 && s.visible[1].params[0] == 4);

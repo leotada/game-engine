@@ -35,6 +35,10 @@
   now rewrites only the transform and tint; `custom` keeps its build value instead of resetting.
 - **Fix:** `proceduralDecalLayers` wrote the normal map Y flipped (bumps lit as dents along the texture's V axis).
   New `decalNormalFromHeight` builds a decal normal map from a height field, with the height in alpha.
+- **Decal record is 240 bytes** (was 192): `uvXform`, `params5`, `params6` for the coming parallax, trails and cutout
+  (defaults change nothing). The bounding radius moved from `params2.w` to `model[3].w`, next to the centre, so the
+  cluster cull's sphere test reads one cache line per decal: 0.306 → 0.174 ms at 2048 decals (`render-check --bench`,
+  RX 6600).
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 
