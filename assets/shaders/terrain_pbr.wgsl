@@ -10,6 +10,7 @@
 
 #include "common/pbr_brdf.wgsl"
 #include "common/shadows.wgsl"
+#include "common/decals.wgsl"
 #include "common/atmosphere.wgsl"
 #include "common/simple_pbr.wgsl"
 #include "common/terrain_common.wgsl"
@@ -199,8 +200,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = max(mix(vec3<f32>(lum), albedo, 1.0 + ms * 2.0 * tp.macroVar.w), vec3<f32>(0.0));
         roughness = clamp(roughness - m * 2.0 * tp.macroVar.y, 0.04, 1.0);
     }
-    let metallic = clamp(orm.b, 0.0, 1.0);
+    var metallic = clamp(orm.b, 0.0, 1.0);
     let ao = orm.r;
+
+    // Before rain wetness, so decals get wet with the ground.
+    if (DECALS) {
+        let d = applyDecals(DecalSurface(albedo, N, roughness, metallic), P, Ng, in.pos.xy, dPx, dPy);
+        albedo = d.albedo;
+        N = d.normal;
+        roughness = d.roughness;
+        metallic = d.metalness;
+    }
 
     // Rain wetness: darker, glossier, flatter normals on rain-facing ground.
     let wet = clamp(frame.globalWetness, 0.0, 1.0) * smoothstep(0.3, 0.8, Ng.y);

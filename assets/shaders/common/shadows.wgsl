@@ -47,7 +47,7 @@ struct FrameUniforms {
     ssrParams: vec4<f32>,
     probeCount: u32,
     clusteredFlags: u32,
-    _probePad1: u32,
+    decalCount: u32,
     _probePad2: u32,
     probes: array<ReflectionProbeData, 4>,
     viewportRect: vec4<f32>,

@@ -1,4 +1,5 @@
 #include "common/shadows.wgsl"
+#include "common/decals.wgsl"
 #include "common/atmosphere.wgsl"
 #include "common/waves.wgsl"
 #include "common/caustics.wgsl"
@@ -775,6 +776,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let hexOn = !flipbook && (mat.flags & FLAG_ANTI_TILING) != 0u;
     let uvDx = dpdx(in.uv);
     let uvDy = dpdy(in.uv);
+    let posDx = dpdx(in.worldPos);
+    let posDy = dpdy(in.worldPos);
     var ht: HexTiles;
     var hw = vec3<f32>(1.0, 0.0, 0.0);
     var book: Flipbook;
@@ -949,6 +952,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     T = normalize(T - N * dot(N, T));
     B = cross(N, T);
 #endif
+
+    if (DECALS) {
+        let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness), in.worldPos,
+                            normalize(in.worldNormal), in.clipPos.xy, posDx, posDy);
+        baseColor = d.albedo;
+        N = d.normal;
+        T = normalize(T - N * dot(N, T));
+        B = cross(N, T);
+        roughness = d.roughness;
+        metalness = d.metalness;
+    }
 
     if (!hasCoatNormal) {
         coatN = N;

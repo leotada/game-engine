@@ -314,7 +314,7 @@ void main(string[] args) @trusted {
         proceduralDecalLayers(256, dAlb, dNrm);
         const(ubyte)[][4] da = dAlb, dn = dNrm;
         decalRenderer = DecalRenderer.create(app.gpu, scene, da[], dn[], 256, decalCap);
-        decalRenderer.attach(scene, app.renderer, decals);
+        decalRenderer.attach(scene);
         foreach (i; 0 .. opts.decals) {
             immutable ang = rng.range(0, 2 * PI);
             immutable rr = PATH_RADIUS + rng.range(-60, 60);

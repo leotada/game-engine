@@ -238,7 +238,7 @@ void main(string[] args) @trusted {
     proceduralDecalLayers(256, decalAlb, decalNrm);
     const(ubyte)[][4] da = decalAlb, dn = decalNrm;
     auto decalRenderer = DecalRenderer.create(app.gpu, scene, da[], dn[], 256, decalCap);
-    decalRenderer.attach(scene, app.renderer, decals);
+    decalRenderer.attach(scene);
     scope(exit) decalRenderer.destroy();
     {
         immutable c = terrain.center();

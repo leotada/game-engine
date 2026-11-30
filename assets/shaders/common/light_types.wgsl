@@ -37,7 +37,8 @@ struct ClusterRecord {
     offset: u32,
     pointCount: u32,
     spotCount: u32,
-    _pad: u32,
+    /// Decal indices follow the spot indices.
+    decalCount: u32,
 };
 
 const CLUSTER_GRID_X: u32 = 16u;

@@ -252,6 +252,8 @@ string getEmbeddedShaderSource(string virtualPath) nothrow @trusted {
             return import("common/pbr_brdf.wgsl");
         case "common/light_types.wgsl":
             return import("common/light_types.wgsl");
+        case "common/decals.wgsl":
+            return import("common/decals.wgsl");
         case "common/shadows.wgsl":
             return import("common/shadows.wgsl");
         case "common/atmosphere.wgsl":
@@ -266,8 +268,6 @@ string getEmbeddedShaderSource(string virtualPath) nothrow @trusted {
             return import("ibl_sky_cs.wgsl");
         case "common/simple_pbr.wgsl":
             return import("common/simple_pbr.wgsl");
-        case "decal_pbr.wgsl":
-            return import("decal_pbr.wgsl");
         case "common/terrain_common.wgsl":
             return import("common/terrain_common.wgsl");
         case "common/hex_tiling.wgsl":

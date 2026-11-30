@@ -31,12 +31,13 @@ struct ClusterRecord {
     uint offset = 0;
     uint pointCount = 0;
     uint spotCount = 0;
-    uint _pad = 0;
+    /// Decal indices follow the spot indices.
+    uint decalCount = 0;
 }
 static assert(ClusterRecord.sizeof == 16);
 static assert(isPod!ClusterRecord);
 
-/// GPU mirror of WGSL `ClusterCullUniforms` (160 bytes).
+/// GPU mirror of WGSL `ClusterCullUniforms` (176 bytes).
 struct ClusterCullUniforms {
     float[16] viewMatrix;
     float[16] invProj;
@@ -48,8 +49,10 @@ struct ClusterCullUniforms {
     uint gridY = CLUSTER_GRID_Y;
     uint gridZ = CLUSTER_GRID_Z;
     uint indexCapacity = CLUSTER_INDEX_CAPACITY;
+    uint decalCount = 0;
+    uint[3] _pad;
 }
-static assert(ClusterCullUniforms.sizeof == 160);
+static assert(ClusterCullUniforms.sizeof == 176);
 static assert(isValidUniformStruct!ClusterCullUniforms);
 
 /// GPU mirror of WGSL `ClusterState` (16 bytes).
@@ -222,6 +225,7 @@ struct ClusteredLightCuller {
     private ulong boundPointSize;
     private WGPUBuffer boundSpotBuf;
     private ulong boundSpotSize;
+    private WGPUBuffer boundDecalBuf;
     private uint boundBufGen = uint.max;
 
     @disable this(this);
@@ -249,7 +253,7 @@ struct ClusteredLightCuller {
         if (c.csModule is null) fatal("ClusteredLightCuller: compute shader compilation failed");
 
         enum cs = WGPUShaderStage.compute;
-        WGPUBindGroupLayoutEntry[6] le;
+        WGPUBindGroupLayoutEntry[7] le;
         le[0].binding = 0;
         le[0].visibility = cs;
         le[0].buffer.type = WGPUBufferBindingType.uniform;
@@ -279,6 +283,11 @@ struct ClusteredLightCuller {
         le[5].visibility = cs;
         le[5].buffer.type = WGPUBufferBindingType.storage;
         le[5].buffer.minBindingSize = ClusterState.sizeof;
+
+        le[6].binding = 6;
+        le[6].visibility = cs;
+        le[6].buffer.type = WGPUBufferBindingType.readOnlyStorage;
+        le[6].buffer.minBindingSize = 176; // sizeof(DecalData)
 
         WGPUBindGroupLayoutDescriptor bld;
         bld.entryCount = le.length;
@@ -317,11 +326,12 @@ struct ClusteredLightCuller {
                 WGPUBuffer pointBuf, ulong pointBytes,
                 WGPUBuffer spotBuf, ulong spotBytes,
                 uint bufferGen,
-                ref const Camera camera, uint pointCount, uint spotCount) nothrow @nogc @trusted {
+                ref const Camera camera, uint pointCount, uint spotCount,
+                WGPUBuffer decalBuf, ulong decalBytes, uint decalCount) nothrow @nogc @trusted {
         if (encoder is null || resetPipe is null || cullPipe is null) return;
-        if (pointBuf is null || spotBuf is null) return;
+        if (pointBuf is null || spotBuf is null || decalBuf is null) return;
 
-        ensureBindGroup(pointBuf, pointBytes, spotBuf, spotBytes, bufferGen);
+        ensureBindGroup(pointBuf, pointBytes, spotBuf, spotBytes, decalBuf, decalBytes, bufferGen);
 
         ClusterCullUniforms u;
         u.viewMatrix = Mat4.lookAt(camera.position, camera.target, camera.up).m;
@@ -334,6 +344,7 @@ struct ClusteredLightCuller {
         u.gridY = CLUSTER_GRID_Y;
         u.gridZ = CLUSTER_GRID_Z;
         u.indexCapacity = CLUSTER_INDEX_CAPACITY;
+        u.decalCount = decalCount;
         updateBuffer(queue, uniformBuf, &u, ClusterCullUniforms.sizeof);
 
         // Pass 1: reset atomic global index counter on the GPU timeline.
@@ -361,16 +372,19 @@ struct ClusteredLightCuller {
 
     private void ensureBindGroup(WGPUBuffer pointBuf, ulong pointBytes,
                                  WGPUBuffer spotBuf, ulong spotBytes,
+                                 WGPUBuffer decalBuf, ulong decalBytes,
                                  uint bufferGen) nothrow @nogc @trusted {
         if (cachedBg !is null && bufferGen == boundBufGen
                 && pointBuf is boundPointBuf && pointBytes == boundPointSize
-                && spotBuf is boundSpotBuf && spotBytes == boundSpotSize) {
+                && spotBuf is boundSpotBuf && spotBytes == boundSpotSize
+                && decalBuf is boundDecalBuf) {
             return;
         }
         releaseBindGroup(cachedBg);
         cachedBg = null;
 
-        WGPUBindGroupEntry[6] e;
+        WGPUBindGroupEntry[7] e;
+        e[6].binding = 6; e[6].buffer = decalBuf;         e[6].offset = 0; e[6].size = decalBytes;
         e[0].binding = 0; e[0].buffer = uniformBuf;       e[0].offset = 0; e[0].size = ClusterCullUniforms.sizeof;
         e[1].binding = 1; e[1].buffer = pointBuf;         e[1].offset = 0; e[1].size = pointBytes;
         e[2].binding = 2; e[2].buffer = spotBuf;          e[2].offset = 0; e[2].size = spotBytes;
@@ -388,6 +402,7 @@ struct ClusteredLightCuller {
         boundPointSize = pointBytes;
         boundSpotBuf = spotBuf;
         boundSpotSize = spotBytes;
+        boundDecalBuf = decalBuf;
         boundBufGen = bufferGen;
     }
 
@@ -396,6 +411,7 @@ struct ClusteredLightCuller {
         cachedBg = null;
         boundPointBuf = null;
         boundSpotBuf = null;
+        boundDecalBuf = null;
         if (resetPipe !is null) { wgpuComputePipelineRelease(resetPipe); resetPipe = null; }
         if (cullPipe !is null)  { wgpuComputePipelineRelease(cullPipe); cullPipe = null; }
         if (pipeLayout !is null) { wgpuPipelineLayoutRelease(pipeLayout); pipeLayout = null; }
