@@ -1317,6 +1317,7 @@ private bool checkDecals(ref App app) {
     ok &= checkDecalMaterials(app);
     ok &= checkDecalOcclusion(app);
     ok &= checkDecalTerrain(app);
+    ok &= checkObjectDecals(app);
     return ok;
 }
 
@@ -1720,6 +1721,188 @@ fn surface(in: SurfaceIn, base: SurfaceOut) -> SurfaceOut { return base; }
     bool ok = run(cases[], 0);
     ok &= run(channelCases[], 0);
     ok &= run(rainCases[], 1);
+    return ok;
+}
+
+/// Object decals: bound to a target, they follow its instances through rigid
+/// motion and skinning, paint nothing else, and equal the authored surface.
+private bool checkObjectDecals(ref App app) {
+    import engine.graphics.decals : DecalReceiver, DecalRenderer, DecalStyle, DecalSystem, DecalTarget;
+    import engine.math.vec : Vec2, Vec4;
+    import engine.scene.scene3d_textured : LOD_AUTO;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    app.renderer.postSettings() = neutralPost();
+    Material make(bool red, uint flags, float transmission = 0) {
+        MaterialParams mp;
+        mp.baseColor = red ? [1.0f, 0.0f, 0.0f] : [0.5f, 0.5f, 0.5f];
+        mp.specularRoughness = 0.4f;
+        mp.flags = flags;
+        mp.transmissionWeight = transmission;
+        return Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+    }
+    enum { grey, red, glass, blocked }
+    Material[4] mats = [make(false, 0), make(true, 0), make(false, MaterialFlags.ssr, 0.8f),
+                        make(true, MaterialFlags.ssr | MaterialFlags.transmission)];
+    scope(exit) foreach (ref m; mats) m.destroy();
+
+    auto sv = new SkinnedVertex[4];
+    foreach (i, ref v; sv) {
+        immutable float u = (i == 1 || i == 2) ? 1 : 0, w = i >= 2 ? 1 : 0;
+        v.position = [u - 0.5f, 0, w - 0.5f];
+        v.normal = [0, 1, 0];
+        v.uv = [u, w];
+        v.tangent = [1, 0, 0, 1];
+        v.joints = [0, 0, 0, 0];
+        v.weights = [1, 0, 0, 0];
+    }
+    auto si = [0u, 2, 1, 0, 3, 2];
+    auto skinned = SkinnedMesh.fromData(app.gpu, sv, si);
+    scope(exit) skinned.destroy();
+
+    ubyte[][2] colors = [new ubyte[16 * 16 * 4], new ubyte[16 * 16 * 4]];
+    auto flat = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) {
+        colors[0][i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+        colors[1][i * 4 .. i * 4 + 4] = [0, 255, 0, 255];
+        flat[i * 4 .. i * 4 + 4] = [128, 128, 255, 255];
+    }
+    const(ubyte)[][2] alb = [colors[0], colors[1]], nrm = [flat, flat];
+    auto decals = DecalSystem.create(16, 64, 8);
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 16, false, null, 64, 8);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+    immutable door = decals.createTargets(), body = decals.createTargets(), skin = decals.createTargets(),
+              pane = decals.createTargets(), tile = decals.createTargets();
+    if (tile.isNull()) return expect(false, "targets allocated");
+
+    // A door next to a body, a skinned quad, a glass pane and an opaque tile, seen from above.
+    static Mat4 tilePose(float x, float z, float yaw = 0) {
+        return Mat4.translation(x, 0, z) * Mat4.rotationY(yaw) * Mat4.scaling(1.8f, 1, 1.8f);
+    }
+    immutable doorRest = tilePose(-4, -2), doorMoved = tilePose(-4, 2, 0.6f), bodyPose = tilePose(-2.2f, -2);
+    immutable skinPose = tilePose(1, -2), panePose = tilePose(4.5f, -2), opaquePose = tilePose(4.5f, 2);
+    immutable Mat4 boneMoved = Mat4.translation(0, 0, 1.2f) * Mat4.rotationY(0.5f);
+    bool moved, useTargets = true, authored;
+    Mat4[1] palette = [Mat4.identity()];
+    static immutable float[4] plain = [1.0f, 0.0f, 0.0f, 0.0f];
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+
+    Shot shoot(string name) {
+        return capture(app, name, (ref FrameContext f) {
+            DecalReceiver on(DecalTarget t) {
+                DecalReceiver r;
+                if (useTargets && !authored) r.target = t;
+                return r;
+            }
+            lights.clear();
+            lights.dirEnabled = true;
+            lights.dir.direction = Vec3(0.2f, 1, 0.1f).normalized();
+            lights.dir.intensity = 1.5f;
+            lights.dir.castShadows = false;
+            GpuPointLight p;
+            p.position = Vec3(0, 3, 1);
+            p.range = 20;
+            p.intensity = 12;
+            lights.addPoint(p);
+            dr.update(decals, cam);
+            scene.begin(cam);
+            scene.draw(quad, mats[grey], Vec3(0, -1, 0), Vec3(14, 1, 10));
+            scene.drawMatrix(quad, mats[grey], moved ? doorMoved : doorRest, Color4.white, plain, LOD_AUTO, on(door));
+            scene.drawMatrix(quad, mats[grey], bodyPose, Color4.white, plain, LOD_AUTO, on(body));
+            scene.drawSkinned(skinned, mats[grey], skinPose, Color4.white, palette[], plain, on(skin));
+            scene.drawMatrix(quad, mats[authored ? blocked : glass], panePose, Color4.white, plain, LOD_AUTO, on(pane));
+            scene.drawMatrix(quad, mats[authored ? red : grey], opaquePose, Color4.white, plain, LOD_AUTO, on(tile));
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    static uint[2] pixelOf(Mat4 m, Vec3 local) {
+        immutable w = m * Vec4(local.x, local.y, local.z, 1);
+        return decalPixel(w.x, w.y, w.z);
+    }
+
+    DecalStyle style;
+    style.roughness = 0.4f;
+    style.normalStrength = 0;
+    style.wetness = 0;
+    void spawnAt(DecalTarget t, Mat4 world, Vec3 at, uint layer = 0) {
+        decals.spawnOnWorld(t, world, at, Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, layer, style);
+    }
+
+    auto base = shoot("object_decals_base");
+    if (!base.valid) return expect(false, "frame captured");
+    // Half over the door's right edge, half over the body.
+    spawnAt(door, doorRest, Vec3(-3.1f, 0, -2));
+    spawnAt(skin, skinPose, Vec3(1, 0, -2));
+    spawnAt(pane, panePose, Vec3(4.5f, 0, -2));
+    spawnAt(tile, opaquePose, Vec3(4.5f, 0, 2));
+
+    bool ok = true;
+    useTargets = false;
+    auto untargeted = shoot("object_decals_untargeted");
+    ok &= expect(pixelsDiffering(base, untargeted) == 0, "object decals paint nothing without their target");
+    useTargets = true;
+    auto marked = shoot("object_decals_marked");
+    authored = true;
+    auto reference = shoot("object_decals_authored");
+    authored = false;
+
+    // 0.3 m inside the door, and 0.3 m inside the body, both under the decal.
+    immutable Vec3 onDoor = Vec3(0.5f - 0.3f / 1.8f, 0, 0);
+    immutable doorPx = pixelOf(doorRest, onDoor), bodyPx = decalPixel(-2.8f, 0, -2);
+    writefln("    door: redness %s; body: max %s from no decal", rednessAt(marked, doorPx[0], doorPx[1]),
+             windowDiff(marked, base, bodyPx[0], bodyPx[1]));
+    ok &= expect(rednessAt(marked, doorPx[0], doorPx[1]) > 40, "object decal on its target");
+    ok &= expect(windowDiff(marked, base, bodyPx[0], bodyPx[1]) == 0, "neighbour inside the decal box not painted");
+    immutable skinPx = decalPixel(1, 0, -2);
+    ok &= expect(rednessAt(marked, skinPx[0], skinPx[1]) > 40, "object decal on a skinned mesh");
+    foreach (i, at; [Vec3(4.5f, 0, -2), Vec3(4.5f, 0, 2)]) {
+        immutable px = decalPixel(at.x, at.y, at.z);
+        immutable d = windowDiff(marked, reference, px[0], px[1]);
+        writefln("    %s: max %s from the authored surface", i == 0 ? "glass" : "opaque", d);
+        ok &= expect(d <= 2, i == 0 ? "glass: object decal blocks transmission like the authored pane"
+                                    : "opaque: object decal equals the authored surface");
+    }
+
+    // The door swings away and the bone moves: the marks go with them.
+    moved = true;
+    palette[0] = boneMoved;
+    useTargets = false;
+    auto movedPlain = shoot("object_decals_moved_plain");
+    useTargets = true;
+    auto movedMarked = shoot("object_decals_moved");
+    immutable doorNow = pixelOf(doorMoved, onDoor), doorThen = decalPixel(-3.4f, 0, -2);
+    writefln("    moved door: redness %s; old place: max %s", rednessAt(movedMarked, doorNow[0], doorNow[1]),
+             windowDiff(movedMarked, movedPlain, doorThen[0], doorThen[1]));
+    ok &= expect(rednessAt(movedMarked, doorNow[0], doorNow[1]) > 40, "mark follows the moved piece");
+    ok &= expect(windowDiff(movedMarked, movedPlain, doorThen[0], doorThen[1]) == 0, "nothing left where the piece was");
+    immutable boneNow = pixelOf(skinPose * boneMoved, Vec3(0, 0, 0));
+    writefln("    moved bone: redness %s; old place: max %s", rednessAt(movedMarked, boneNow[0], boneNow[1]),
+             windowDiff(movedMarked, movedPlain, skinPx[0], skinPx[1]));
+    ok &= expect(rednessAt(movedMarked, boneNow[0], boneNow[1]) > 40, "mark follows the bone");
+    ok &= expect(windowDiff(movedMarked, movedPlain, skinPx[0], skinPx[1]) == 0, "nothing left where the bone was");
+
+    // Newest on top, then clearing every target restores the image.
+    spawnAt(tile, opaquePose, Vec3(4.5f, 0, 2), 1);
+    auto newer = shoot("object_decals_newer");
+    immutable tilePx = decalPixel(4.5f, 0, 2);
+    ok &= expect(rednessAt(newer, tilePx[0], tilePx[1]) < -40, "newest object decal (green) on top");
+    foreach (t; [door, body, skin, pane, tile]) decals.clearTarget(t);
+    auto cleared = shoot("object_decals_cleared");
+    ok &= expect(decals.objectLiveCount == 0, "clearTarget removes the decals");
+    ok &= expect(pixelsDiffering(movedPlain, cleared) == 0, "cleared targets: same image as without decals");
     return ok;
 }
 
