@@ -276,7 +276,7 @@ scene.setSkyEnabled(true);
 auto ibl = DynamicIbl.create(app.gpu, scene.iblLayout());
 auto decals = DecalSystem.create(1024);
 auto dr = DecalRenderer.create(app.gpu, scene, decalAlbedo[], decalNormal[], 256, 1024);
-dr.attach(scene, app.renderer, decals);
+dr.attach(scene);
 
 // Frame loop (zero GC)
 tod.advance(dt); weather.update(dt);                // TimeOfDay / Weather (weather.setTarget(0.9, 1) = storm)
@@ -313,7 +313,11 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
   - Synthesize custom tileable PBR layers with `ProcLayerDesc` (`ProcNoiseBasis.fbm`, `ridged`, `voronoi`, `brick`) + `generateLayerTextures`, or bake custom heightfields via `bakePbrMapsFromHeightField` and `engine.math.noise` tiled primitives.
   - At most 5 draws per frame.
   - `TerrainRenderer.stats()` reports per-frame counts.
-- **Decals:** `DecalStyle` sets tint, opacity, angle fade, roughness, metallic, wetness response, lifetime and fade-out.
+- **Decals:** applied before lighting on every lit surface that writes depth (SSR, glass, skinned, terrain).
+  - `DecalStyle`: tint, opacity, angle fade, roughness, metallic, wetness response, lifetime, fade-out,
+    `normalBlend`, `coatRemoval`, `transmissionBlock` and `channels`.
+  - Keep marks off a surface with `MaterialParams.decalChannels` (terrain: `TerrainRenderSettings.decalChannels`).
+  - Details: [graphics.md § Material decals](graphics.md#material-decals-enginegraphicsdecals).
 
 Deep dives: [terrain-guide.md](terrain-guide.md) · [graphics.md § Outdoor Rendering](graphics.md#outdoor-rendering-ow-3) · demo: `dub run --config=outdoor` (`--tod=18.5 --rain --debug-cascades --decals=500 --view=1`).
 
