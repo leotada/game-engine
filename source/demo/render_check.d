@@ -1318,6 +1318,7 @@ private bool checkDecals(ref App app) {
     ok &= checkDecalOcclusion(app);
     ok &= checkDecalTerrain(app);
     ok &= checkObjectDecals(app);
+    ok &= checkDecalNormalFrame(app);
     return ok;
 }
 
@@ -1903,6 +1904,126 @@ private bool checkObjectDecals(ref App app) {
     auto cleared = shoot("object_decals_cleared");
     ok &= expect(decals.objectLiveCount == 0, "clearTarget removes the decals");
     ok &= expect(pixelsDiffering(movedPlain, cleared) == 0, "cleared targets: same image as without decals");
+    return ok;
+}
+
+/// A decal normal map is oriented along the decal's axes: rotated world and
+/// object decals with a tilted normal map light like a surface authored with
+/// the same normal along the same tangent.
+private bool checkDecalNormalFrame(ref App app) {
+    import engine.graphics.decals : DecalReceiver, DecalRenderer, DecalStyle, DecalSystem, DecalTarget;
+    import engine.math.vec : Vec2;
+    import engine.scene.scene3d_textured : LOD_AUTO;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    // The decal adds its tangent-space X and Y to the flat surface normal:
+    // (0.569, 0.176) over (0, 0, 1). The authored texel holds that normal.
+    auto bumped = Texture.solid(app.gpu, 190, 147, 237);
+    scope(exit) bumped.destroy();
+    app.renderer.postSettings() = neutralPost();
+    Material make(bool bumpy) {
+        MaterialParams mp;
+        mp.baseColor = [0.5f, 0.5f, 0.5f];
+        mp.specularRoughness = 0.4f;
+        mp.flags = bumpy ? MaterialFlags.normal : 0;
+        return Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null,
+                               bumpy ? &bumped : null, null, null);
+    }
+    auto flatMat = make(false), bumpyMat = make(true);
+    scope(exit) { flatMat.destroy(); bumpyMat.destroy(); }
+
+    auto alb = new ubyte[16 * 16 * 4], nrm = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) {
+        alb[i * 4 .. i * 4 + 4] = [255, 255, 255, 255];
+        nrm[i * 4 .. i * 4 + 4] = [200, 150, 230, 255];
+    }
+    const(ubyte)[][1] albs = [alb], nrms = [nrm];
+    auto decals = DecalSystem.create(8, 8, 4);
+    auto dr = DecalRenderer.create(app.gpu, scene, albs[], nrms[], 16, 8, false, null, 8, 4);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    // World decals on the top row, object decals on the bottom row, at two rotations each.
+    static immutable float[2] angles = [0.7f, 2.3f];
+    static Vec3 at(size_t i) { return Vec3(i % 2 == 0 ? -2.5f : 2.5f, 0, i < 2 ? -1.8f : 1.8f); }
+    DecalTarget[2] targets = [decals.createTargets(), decals.createTargets()];
+    static Mat4 tile(Vec3 p) { return Mat4.translation(p.x, p.y, p.z) * Mat4.scaling(2.4f, 1, 2.4f); }
+    DecalStyle style;
+    style.tint = [0.5f, 0.5f, 0.5f, 1];
+    style.roughness = 0.4f;
+    style.normalBlend = 1;
+    style.wetness = 0;
+    // `turnedPose`: the same tile with its tangent a quarter turn off, which the check must tell apart.
+    Mat4[4] authoredPose, turnedPose;
+    foreach (i; 0 .. 4) {
+        immutable slot = i < 2
+            ? decals.spawn(at(i), Vec3(0, 1, 0), Vec2(1.6f, 1.6f), 0.4f, angles[i % 2], 0, style)
+            : decals.spawnOnWorld(targets[i - 2], tile(at(i)), at(i), Vec3(0, 1, 0), Vec2(1.6f, 1.6f), 0.4f,
+                                  angles[i % 2], 0, style);
+        // The authored tile's tangent (its local X) is the decal's X axis.
+        Mat4 m;
+        if (i < 2) m.m = decals.ring[slot].gpu.model;
+        else m = tile(at(i)) * () @trusted { Mat4 l; l.m = decals.objects[slot].gpu.model; return l; }();
+        immutable x = Vec3(m.m[0], m.m[1], m.m[2]).normalized(), up = Vec3(0, 1, 0), z = x.cross(up);
+        immutable p = at(i);
+        authoredPose[i].m = [x.x * 2.4f, x.y * 2.4f, x.z * 2.4f, 0, 0, 1, 0, 0,
+                             z.x * 2.4f, z.y * 2.4f, z.z * 2.4f, 0, p.x, p.y, p.z, 1];
+        turnedPose[i].m = [z.x * 2.4f, z.y * 2.4f, z.z * 2.4f, 0, 0, 1, 0, 0,
+                           -x.x * 2.4f, -x.y * 2.4f, -x.z * 2.4f, 0, p.x, p.y, p.z, 1];
+    }
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+    bool authored, turned;
+    Shot shoot(string name) {
+        return capture(app, name, (ref FrameContext f) {
+            lights.clear();
+            lights.dirEnabled = true;
+            // Low and from the side: the tilt of the normal shows.
+            lights.dir.direction = Vec3(1.0f, 0.35f, -0.5f).normalized();
+            lights.dir.intensity = 2.0f;
+            lights.dir.castShadows = false;
+            dr.update(decals, cam);
+            scene.begin(cam);
+            static immutable float[4] plain = [1.0f, 0.0f, 0.0f, 0.0f];
+            foreach (i; 0 .. 4) {
+                DecalReceiver r;
+                if (i >= 2 && !authored) r.target = targets[i - 2];
+                if (authored)
+                    scene.drawMatrix(quad, bumpyMat, turned ? turnedPose[i] : authoredPose[i], Color4.white, plain,
+                                     LOD_AUTO, DecalReceiver(DecalTarget.init, 0));
+                else
+                    scene.drawMatrix(quad, flatMat, tile(at(i)), Color4.white, plain, LOD_AUTO, r);
+            }
+            scene.renderShadows(f, lights);
+            scene.end(f);
+        });
+    }
+    auto marked = shoot("decal_frame_marked");
+    authored = true;
+    auto reference = shoot("decal_frame_authored");
+    turned = true;
+    auto wrong = shoot("decal_frame_turned");
+    if (!marked.valid || !reference.valid || !wrong.valid) return expect(false, "frame captured");
+    bool ok = true;
+    foreach (i; 0 .. 4) {
+        immutable px = decalPixel(at(i).x, 0, at(i).z);
+        immutable d = windowDiff(marked, reference, px[0], px[1]);
+        immutable what = (i < 2 ? "world" : "object") ~ " decal normal at " ~ (i % 2 ? "2.3" : "0.7") ~ " rad";
+        immutable off = windowDiff(marked, wrong, px[0], px[1]);
+        writefln("    %s: max %s from the authored surface, %s from a quarter-turned tangent", what, d, off);
+        ok &= expect(d <= 3, what ~ " follows the decal axes");
+        ok &= expect(off > 8, what ~ ": a turned frame would show");
+    }
     return ok;
 }
 
