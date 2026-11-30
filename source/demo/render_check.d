@@ -1577,8 +1577,9 @@ private bool checkDecalMaterials(ref App app) {
         float roughness = 0.4f, metallic = 0;
         bool dryExpected;
         uint channels = uint.max, receiver = uint.max;
+        bool shaded; // surface shader material
     }
-    Case[6] cases = [
+    Case[7] cases = [
         Case("coat removed", Look(false, 0.4f, 0, 1), Look(true)),
         Case("coat kept", Look(false, 0.4f, 0, 1), Look(true, 0.4f, 0, 1), 0),
         Case("transmission kept", Look(false, 0.4f, 0, 0, 0.8f, false, true),
@@ -1586,7 +1587,13 @@ private bool checkDecalMaterials(ref App app) {
         Case("ORM texels", Look(false, 0.9f), Look(true, 0.4f, 1)),
         Case("normal replaced", Look(false, 0.4f, 0, 0, 0, true), Look(true), 1, 1, 1),
         Case("normal kept", Look(false, 0.4f, 0, 0, 0, true), Look(true, 0.4f, 0, 0, 0, true)),
+        Case("surface shader", Look(false), Look(true)),
     ];
+    cases[6].shaded = true;
+    immutable passThrough = scene.createSurfaceShader(`
+fn surface(in: SurfaceIn, base: SurfaceOut) -> SurfaceOut { return base; }
+`);
+    if (passThrough == 0) return expect(false, "surface shader compiles");
     // The ORM layer takes the style values times its texels.
     cases[3].layer = 1;
     cases[3].roughness = 1;
@@ -1637,9 +1644,10 @@ private bool checkDecalMaterials(ref App app) {
         foreach (i, ref c; set) {
             before[i] = make(c.surface, c.receiver);
             after[i] = make(c.expected);
+            if (c.shaded) before[i].surfaceShader = after[i].surfaceShader = passThrough;
         }
         scope(exit) foreach (i; 0 .. set.length) { before[i].destroy(); after[i].destroy(); }
-        static float xOf(size_t i) { return -5.0f + 2 * cast(float) i; }
+        static float xOf(size_t i) { return -5.4f + 1.8f * cast(float) i; }
 
         Shot shoot(string name, bool expected) {
             return capture(app, name, (ref FrameContext f) {
@@ -1659,7 +1667,7 @@ private bool checkDecalMaterials(ref App app) {
                 foreach (i, ref c; set) {
                     immutable float shelter = expected && c.dryExpected ? 1 : 0;
                     scene.drawMatrix(quad, expected ? after[i] : before[i],
-                                     Mat4.translation(xOf(i), 0, 0) * Mat4.scaling(1.8f, 1, 4),
+                                     Mat4.translation(xOf(i), 0, 0) * Mat4.scaling(1.6f, 1, 4),
                                      Color4.white, [1.0f, 0.0f, 0.0f, shelter]);
                 }
                 scene.renderShadows(f, lights);
