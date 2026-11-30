@@ -25,6 +25,7 @@ import engine.core.log;
 import engine.core.pod : isPod, Pod;
 import engine.core.strings : StringId, StringTable;
 import engine.gpu.context : GpuContext;
+import engine.gpu.pipeline : DecalReceiver, DecalTarget;
 import engine.graphics.material : Material, MaterialFlags, MaterialParams;
 import engine.graphics.material_pool : MaterialHandle, MaterialPool;
 import engine.graphics.texmesh : TexMesh;
@@ -164,8 +165,22 @@ struct ModelInstance {
     ubyte materialOverrideCount;
     NodeTransformOverride[MAX_MODEL_OVERRIDES] transformOverrides;
     ubyte transformOverrideCount;
+    /// First object decal target of this model; node `i` uses `id + i`, since
+    /// every node has its own mesh space (`DecalSystem.createTargets(asset.nodes.length)`).
+    /// Null = no object decals.
+    DecalTarget decalTargets;
+    /// World decal channels of every node (`DecalReceiver.channels`).
+    uint decalChannels = uint.max;
 
 pure nothrow @nogc:
+
+    /// Decal receiver of node `node`.
+    DecalReceiver decalReceiver(size_t node) const {
+        DecalReceiver r;
+        r.channels = decalChannels;
+        if (!decalTargets.isNull()) r.target = DecalTarget(decalTargets.id + cast(uint) node);
+        return r;
+    }
 
     void setNodeVisible(size_t node, bool visible) {
         if (node >= MAX_MODEL_NODES) return;
@@ -350,7 +365,8 @@ void drawModel(ref Scene3DTextured scene, ref GltfAsset asset, ref const ModelIn
             immutable o = inst.findMaterialOverride(sm);
             if (o >= 0) mat = pool.get(inst.materialOverrides[o].material);
             if (mat is null) mat = asset.materialPtr(sm);
-            scene.drawMatrix(asset.subMeshes[sm], *mat, worlds[i], tint, [1.0f, 0.0f, 0.0f, 0.0f], lod);
+            scene.drawMatrix(asset.subMeshes[sm], *mat, worlds[i], tint, [1.0f, 0.0f, 0.0f, 0.0f], lod,
+                             inst.decalReceiver(i));
         }
     }
 }
@@ -364,15 +380,17 @@ void drawModel(ref Scene3DTextured scene, ref GltfAsset asset, ref const ModelIn
 
 /// Draw one sub-mesh on its own (a detached part) with an explicit material.
 void drawSubMesh(ref Scene3DTextured scene, ref GltfAsset asset, size_t subMesh, Mat4 world,
-                 ref Material material, Color4 tint = Color4.white, ubyte lod = LOD_AUTO) nothrow @nogc {
-    scene.drawMatrix(asset.subMeshes[subMesh], material, world, tint, [1.0f, 0.0f, 0.0f, 0.0f], lod);
+                 ref Material material, Color4 tint = Color4.white, ubyte lod = LOD_AUTO,
+                 DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
+    scene.drawMatrix(asset.subMeshes[subMesh], material, world, tint, [1.0f, 0.0f, 0.0f, 0.0f], lod, decals);
 }
 
 /// Draw one sub-mesh with its asset material.
 void drawSubMesh(ref Scene3DTextured scene, ref GltfAsset asset, size_t subMesh, Mat4 world,
-                 Color4 tint = Color4.white, ubyte lod = LOD_AUTO) nothrow @nogc {
+                 Color4 tint = Color4.white, ubyte lod = LOD_AUTO,
+                 DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
     scene.drawMatrix(asset.subMeshes[subMesh], *asset.materialPtr(subMesh), world, tint,
-                     [1.0f, 0.0f, 0.0f, 0.0f], lod);
+                     [1.0f, 0.0f, 0.0f, 0.0f], lod, decals);
 }
 
 // ---------------------------------------------------------------------------
@@ -680,4 +698,14 @@ version (unittest) {
     assert(findMaterialIn(matNames, names, "glass") == 1);
     assert(findMaterialIn(matNames, names, "missing") == -1);
     assert(findMaterialIn(matNames, names, "") == -1);
+}
+
+unittest {
+    // Node `i` of a model uses its own target, `decalTargets.id + i`.
+    ModelInstance inst;
+    assert(inst.decalReceiver(3).target.isNull() && inst.decalReceiver(3).channels == uint.max);
+    inst.decalTargets = DecalTarget(10);
+    inst.decalChannels = 2;
+    assert(inst.decalReceiver(0).target.id == 10 && inst.decalReceiver(3).target.id == 13);
+    assert(inst.decalReceiver(3).channels == 2);
 }

@@ -28,7 +28,7 @@ import engine.core.log;
 import engine.core.pod : isPod, Pod;
 import engine.gpu.buffer : createBufferWithUsage, createVertexBuffer, destroyBuffer, updateBuffer;
 import engine.gpu.context : GpuContext;
-import engine.gpu.pipeline : TexInstanceData;
+import engine.gpu.pipeline : DecalReceiver, TexInstanceData;
 import engine.graphics.lod : LOD_NONE, projectedPixels, selectLod;
 import engine.graphics.material : Material;
 import engine.graphics.texmesh : TexMesh;
@@ -59,6 +59,8 @@ struct StaticInstanceDesc {
      * 0 = an object of its own.
      */
     uint objectId;
+    /// Decals that paint this instance (`Scene3DTextured.drawMatrix`'s `decals`).
+    DecalReceiver decals;
 }
 
 /// Build options.
@@ -212,7 +214,7 @@ StaticLayout buildStaticLayout(scope const(StaticInstanceDesc)[] descs,
     layout.spheres = new BoundingSphere[descs.length];
     foreach (slot, src; order) {
         auto d = &descs[src];
-        layout.instances[slot] = TexInstanceData(d.model.m, d.tint.toArray(), d.custom);
+        layout.instances[slot] = TexInstanceData(d.model.m, d.tint.toArray(), d.custom, d.decals);
         layout.slotOf[src] = cast(uint) slot;
         layout.spheres[slot] = spheres[src];
         if (d.objectId != 0) {
@@ -505,16 +507,18 @@ struct StaticInstanceBuffer {
 
     /**
      * Slow path for rare edits (a destroyed fence): rewrite one instance's
-     * transform in place. Range bounds are not recomputed, so keep the new
-     * position inside the original cell.
+     * transform and tint in place; `custom` and `decals` keep their build
+     * values. Range bounds are not recomputed, so keep the new position
+     * inside the original cell.
      */
     void updateInstance(size_t descIndex, Mat4 model, Color4 tint = Color4.white) nothrow @nogc @trusted {
         if (descIndex >= slotOf.length || instanceBuf is null) return;
         auto data = TexInstanceData(model.m, tint.toArray(), [1.0f, 0.0f, 0.0f, 0.0f]);
         import engine.gpu.buffer : updateBuffer;
         import bindings.wgpu : wgpuQueueWriteBuffer;
-        wgpuQueueWriteBuffer(queue, instanceBuf, slotOf[descIndex] * TexInstanceData.sizeof,
-                             &data, TexInstanceData.sizeof);
+        // Model matrix and tint only.
+        enum ulong bytes = TexInstanceData.custom.offsetof;
+        wgpuQueueWriteBuffer(queue, instanceBuf, slotOf[descIndex] * TexInstanceData.sizeof, &data, bytes);
         if (gpuData.active && !rangeParity) {
             foreach (ref r; ranges)
                 if (slotOf[descIndex] >= r.firstInstance && slotOf[descIndex] < r.firstInstance + r.count) {

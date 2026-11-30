@@ -316,7 +316,18 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
 - **Decals:** applied before lighting on every lit surface that writes depth (SSR, glass, skinned, terrain).
   - `DecalStyle`: tint, opacity, angle fade, roughness, metallic, wetness response, lifetime, fade-out,
     `normalBlend`, `coatRemoval`, `transmissionBlock` and `channels`.
-  - Keep marks off a surface with `MaterialParams.decalChannels` (terrain: `TerrainRenderSettings.decalChannels`).
+  - Keep marks off a surface with `MaterialParams.decalChannels` (terrain: `TerrainRenderSettings.decalChannels`),
+    or off one object with the instance's `DecalReceiver.channels` (characters and cars without the ground channel).
+  - **Object decals** stick to a moving or animated object and paint nothing else (bullet holes, scrapes, blood):
+    ```d
+    auto decals = DecalSystem.create(1024, 4096, 512);  // world, object decals, targets
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 256, 1024, false, null, 4096, 512);
+    auto car = decals.createTargets(asset.nodes.length); // one per node; ModelInstance.decalTargets = car
+    auto npc = decals.createTargets();                   // a skinned character: one target
+    scene.drawSkinned(mesh, mat, world, tint, palette, custom, DecalReceiver(npc, ~SKID_CHANNEL));
+    decals.spawnOnWorld(npc, world * palette[hitBone], hit.point, hit.normal, Vec2(0.1f, 0.1f), 0.1f, 0, holeLayer);
+    decals.clearTarget(npc);                             // all at once (respawn, repair)
+    ```
   - Details: [graphics.md § Material decals](graphics.md#material-decals-enginegraphicsdecals).
 
 Deep dives: [terrain-guide.md](terrain-guide.md) · [graphics.md § Outdoor Rendering](graphics.md#outdoor-rendering-ow-3) · demo: `dub run --config=outdoor` (`--tod=18.5 --rain --debug-cascades --decals=500 --view=1`).

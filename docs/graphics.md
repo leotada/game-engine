@@ -164,9 +164,9 @@ Pipeline for batched, sorted 2D sprites (`engine/graphics/sprite.d`):
 Variant of Pipeline3D implementing the single-pass **OpenPBR Surface v1.1** shading model, PCF shadows, and IBL:
 
 - **Vertex buffer 0** — geometry: `float32x3 position + float32x3 normal + float32x2 uv` (stride=32), tangent-extended (`MESH_TANGENT`, stride=48, `vec4f tangent`), or GPU-skinned (`MESH_TANGENT` + `SKINNED`, stride=80, `SkinnedVertex`: `pos + normal + uv + tangent + vec4u joints + vec4f weights`)
-- **Vertex buffer 1** — instances: `TexInstanceData` (4×`float32x4` model + `vec4f` tint + `vec4f` custom, stride=96); vertex shaders transform normals with the $3 \times 3$ adjugate (cofactor transpose, `Mat4.transformNormal`) so non-uniform scaling preserves correct lighting
+- **Vertex buffer 1** — instances: `TexInstanceData` (4×`float32x4` model + `vec4f` tint + `vec4f` custom + `uint32x2` decal receiver at location 13 + 2 reserved words, stride=112); vertex shaders transform normals with the $3 \times 3$ adjugate (cofactor transpose, `Mat4.transformNormal`) so non-uniform scaling preserves correct lighting
 - **Bind groups:**
-  - `@group(0) Frame` (`FRAME_BINDING_COUNT` = 16 entries, one layout shared by every scene-space pipeline) — 1024-byte `FrameUniforms` (viewProj, dirLight, cascades, SSR params, `ReflectionProbeData[4]`, atmosphere/sky, `viewportRect`, `clusterZParams`) at 0, comparison sampler at 1, directional/point/spot shadow maps at 2–8, point-light storage at 9, shared water data at 10 (`GpuWaterData`, `common/waves.wgsl`; see [Water](#water-enginewater)), 5-mip opaque HDR scene pyramid (`opaqueSceneColorMap`) at 11, resolved opaque scene depth (`opaqueSceneDepthMap`) at 12, spot-light storage at 13, cluster grid records (`16 × 9 × 24` clusters) at 14, and compacted per-cluster light index pool at 15
+  - `@group(0) Frame` (`FRAME_BINDING_COUNT` = 22 entries, one layout shared by every scene-space pipeline) — 1024-byte `FrameUniforms` (viewProj, dirLight, cascades, SSR params, `ReflectionProbeData[4]`, atmosphere/sky, `viewportRect`, `clusterZParams`) at 0, comparison sampler at 1, directional/point/spot shadow maps at 2–8, point-light storage at 9, shared water data at 10 (`GpuWaterData`, `common/waves.wgsl`; see [Water](#water-enginewater)), 5-mip opaque HDR scene pyramid (`opaqueSceneColorMap`) at 11, resolved opaque scene depth (`opaqueSceneDepthMap`) at 12, spot-light storage at 13, cluster grid records (`16 × 9 × 24` clusters) at 14, compacted per-cluster light and decal index pool at 15, decal records (world, then object) at 16, decal albedo and normal arrays at 17 and 18, decal sampler at 19, decal ORM array at 20, and object decal ranges per target at 21 ([Material decals](#material-decals-enginegraphicsdecals))
   - `@group(1) Material` (`MATERIAL_BINDING_COUNT` = 13 entries) — 240-byte `MaterialParams` UBO (`15 × vec4f`: Base, Specular/IOR/Anisotropy, `anisotropyRotation`, Coat, Fuzz, Thin-Film min/max thickness, Emission, Geometry Opacity, Transmission color/weight/depth/dispersion/thickness, Subsurface weight/color/radius/radiusScale/anisotropy, and the surface options `alphaCutoff`, `softDistance`, `thinRadius`, `thinPixels`, `lightWrap`, `flipbookGrid`, `flipbookBlend`), filtering sampler, albedo + MR/normal/occlusion/emissive maps (`2..6`), surface params UBO (`7`), and optional `MaterialLayerMaps` (`8..12`: `coat`, `coatNormal`, `fuzz`, `anisoFilm`, `transmission`, bound with 1×1 defaults when omitted)
   - `@group(2) IBL` — irradiance cubemap, prefiltered specular (mips), 3-channel BRDF LUT (`R`: GGX scale, `G`: GGX bias, `B`: Charlie sheen directional albedo), sampler
   - `@group(3) Skin` *(skinned variant only)* — read-only storage buffer of concatenated `mat4x4<f32>` joint palettes (`Scene3DTextured.drawSkinned`)
@@ -192,7 +192,7 @@ Variant of Pipeline3D implementing the single-pass **OpenPBR Surface v1.1** shad
 | `displaceEx` (extended) | `fn displaceEx(d: DisplaceIn) -> vec3<f32>` | `d.localPos`, `d.localNormal`, `d.uv`, `d.custom` (per-instance vec4), `d.instancePos` (model translation), `d.objectScale` (model column lengths) |
 
 - **Compatibility:** `displace` keeps compiling and behaving as before. When both are defined, `displaceEx` wins. Detection is textual (`fn displaceEx(` / `fn displace(`) in `composeSurfaceShader`, which emits an `engineDisplace(...)` wrapper that both the main vertex stage and the shadow stage call. Existing shaders need no change; a new hook is purely additive (no new binding, no pipeline-layout change), which is why it was chosen over a changed `displace` signature or an extra bind group.
-- **Per-instance vec4:** `d.custom` is the instance `custom` vec4 that already rides in the 96-byte `TexInstanceData` (`StaticInstanceDesc.custom`, `drawMatrix(..., custom)`). Stock meaning is `x` emission multiplier, `y` white flash, `z` dissolve, `w` shelter; a surface shader may reinterpret the channels it does not use (zero emission makes `x` free; keep `z` out of reach of dissolve). Use it for a per-instance phase, e.g. `sin(frame.time * speed + d.custom.x)`. `d.instancePos` also differs per instance for a free phase seed.
+- **Per-instance vec4:** `d.custom` is the instance `custom` vec4 that already rides in the 112-byte `TexInstanceData` (`StaticInstanceDesc.custom`, `drawMatrix(..., custom)`). Stock meaning is `x` emission multiplier, `y` white flash, `z` dissolve, `w` shelter; a surface shader may reinterpret the channels it does not use (zero emission makes `x` free; keep `z` out of reach of dissolve). Use it for a per-instance phase, e.g. `sin(frame.time * speed + d.custom.x)`. `d.instancePos` also differs per instance for a free phase seed.
 - **Painted bend weight:** the mesh UV is exposed (`d.uv`), so a modeler can paint the weight into a UV channel (e.g. `uv.y`). Vertex color is **not** exposed to the vertex hook (it lives in an optional stream the shadow passes do not bind); `surface` reads it as `in.vertexColor`.
 - **Shadow passes:** materials with either hook get a depth-only `vs_shadow` pipeline (cascades, point cube faces, spot maps; dynamic batches and `StaticInstanceBuffer`) built lazily from the same composed module, with the same `surfaceParams`, `frame.time` and instance data, so shadows follow the animation. Materials without a hook keep the stock shadow pipeline. Skinned meshes do not use surface shaders. Shadow group 0 holds the frame uniforms (binding 0) and the light matrix (binding 20, dynamic offset); group 1 is the material bind group.
 - **Batched shadow casters:** when a snippet's vertex hook reads only `surfaceParams`, `frame.time`, instance data and the vertex (no material textures or other material fields), static GPU-culled casters of every material with that shader share one draw per shadow view: the per-material `surfaceParams` are read from the shared parameter buffer by instance (`Scene3DTextured.batchShadowCasters`, on by default). See [Cheap trees and foliage](#cheap-trees-and-foliage).
@@ -724,11 +724,65 @@ the surface.
 - Per frame, before `scene.end`: `decals.update(dt); dr.update(decals, camera)`.
 - A newer decal covers an older one, in any view. A decal fades by the box edges and by angle
   (`DecalStyle.angleFade`, against the surface's vertex normal), which prevents stretching on steep faces.
-- Decals live in world space. To carry one on a moving body, rebuild its matrices every frame
-  (`buildMatrices(..., ring[slot].gpu.model, ring[slot].gpu.invModel)`) and set `ring[slot].center`.
+- `spawn` places a **world decal**: right for marks on the environment (skid, mud, oil). A world decal
+  paints whatever is inside its box, including a car or character passing through it.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.
 - `openworld-bench --decals=500` and `outdoor --decals=N` exercise the system.
 
+#### Object decals
+
+Marks that belong to an object (bullet holes, scrapes, blood) are bound to a **target** and live in the
+mesh-local space of the instances drawn with it (the bind pose of a skinned mesh). They follow rigid motion,
+moving pieces, animation and ragdolls with no per-frame update, and never paint a neighbour.
+
+- Storage: `DecalSystem.create(capacity, objectCapacity, maxTargets)` and the same two counts as the last
+  arguments of `DecalRenderer.create`. The object decals are a second ring: the oldest is overwritten when full.
+- Targets: `createTargets(n)` returns the first of `n` consecutive ids (null when none are free);
+  `releaseTargets(first, n)` frees them and removes their decals.
+- One target per mesh space:
+  - a rigid mesh: its own target;
+  - a skinned character: one target for all its sub-meshes (they share the bind pose);
+  - a multi-node model: one per node, `ModelInstance.decalTargets = createTargets(asset.nodes.length)`
+    (node `i` uses `id + i`), so a door or hood can move on its own.
+- Draw with the target: `DecalReceiver(target, channels)` as the last argument of `drawMatrix`, `drawSkinned`,
+  `drawSkinnedCharacter` and `drawSubMesh`, `ModelInstance.decalTargets` for `drawModel`, or
+  `StaticInstanceDesc.decals`. Every instance drawn with a target shows its decals.
+- Spawn:
+  - `spawnOn(target, pos, normal, size, depth, rotation, layer, style)` takes target-space values;
+  - `spawnOnWorld(target, targetWorld, ...)` takes a world hit, where `targetWorld` maps the target's mesh
+    space to the world at the time of the hit: the instance's model matrix, or `model * palette[joint]` of the
+    bone that was hit for a skinned mesh.
+- A target keeps its newest `perTargetLimit` decals (default 64): spawning past it removes the target's oldest.
+- `clearTarget(t)` / `clearTargets(first, n)` remove everything at once (repair, respawn, a window that shatters
+  when it is its own target). `killObject(slot)` removes one. `update(dt)` ages them like world decals.
+- They pass the same channel test as world decals, and composite over them: per pixel, the target's decals
+  (newest first), then the world decals of the cluster.
+- Cost: nothing for an instance without a target. With one, a pixel tests every decal of the target (up to
+  `perTargetLimit`); no cluster work. The records and ranges are uploaded only when a decal changes (a spawn,
+  a removal, a fade).
+- Known limits:
+  - morph target deltas are not applied to the decal space;
+  - `displace` surface shaders place the decal on the undisplaced surface;
+  - scene files, asset files and the editor inspector store neither `MaterialParams.decalChannels` nor a
+    receiver: set them from code.
+- Sizing: one target of `perTargetLimit` decals costs `perTargetLimit × 192` bytes of GPU records at most; the
+  ranges are 8 bytes per target. `objectCapacity` bounds the total.
+
+**Design notes.** Why the engine works this way, and what was rejected:
+
+- Receiving decals is a property of the drawn object, not of its material (the Unity HDRP decal layers and
+  Unreal "Receives Decals" model): NPCs share materials, and one material can be on a static and on a physics
+  prop. A glTF import option for the channels would have had the material's granularity.
+- Marks that belong to an object must live in its mesh space. World decals moved every frame by the game
+  slide on skinned limbs, paint a neighbour inside the box, and cost a matrix rebuild and a re-cull per frame.
+- Rejected:
+  - a world decal attached to a bone and followed by the engine (still slides near joints and leaks);
+  - mesh decals that clip triangles at spawn (CPU mesh data, a draw per target, and a layer on top of the
+    surface again instead of part of its material response);
+  - texture-space damage masks (unique UVs and memory per object; no instancing);
+  - packing the receiver into the free `w` lanes of the instance matrix (skinned instances have none: they
+    hold the palette offset and the culling sphere). The wider stride measured no GPU cost.
+- The normal frame of every decal comes from screen derivatives, so world and object decals share one path.
 **Who receives decals:** every lit surface that writes depth: dynamic, static, GPU-culled and skinned
 meshes, surface shaders, terrain, SSR materials and glass (each pane). Unlit materials get the decal
 color. Not painted: blended materials without depth write (puddle films, particles, sprites), water,
@@ -741,16 +795,24 @@ and custom hook pipelines.
 | `tint`, `opacity` | Base color and coverage (with the albedo layer's alpha) |
 | `roughness`, `metallic` | Replace the surface's; with an ORM array they multiply its G and B |
 | ORM red | Darkens the surface's ambient occlusion |
-| `normalStrength` | Strength of the decal normal map |
+| `normalStrength` | Strength of the decal normal map, oriented along the texture's X and Y as they lie on the surface (from screen derivatives, for world and object decals alike) |
 | `normalBlend` | 0 adds the decal normal over the surface detail, 1 replaces that detail |
 | `coatRemoval` (default 1) | Removes the clear coat: scratches and mud lose the glossy layer of paint |
 | `transmissionBlock` (default 1) | Makes glass opaque (holes, paint); 0 leaves it see-through, tinted by the decal |
 | `wetness` | Scales the surface's response to rain (0 = stays dry) |
 
-**Channels:** a decal paints a surface when `DecalStyle.channels` and the surface's mask share a bit:
-`MaterialParams.decalChannels`, or `TerrainRenderSettings.decalChannels` for terrain. Everything defaults
-to all channels. Example: skid marks on channel 1, cars with `decalChannels = 2`, so tires never paint
-cars, while bullet holes (all channels) hit both. A mask of 0 receives nothing.
+**Channels:** a decal paints a surface when `DecalStyle.channels` shares a bit with the surface's mask:
+`MaterialParams.decalChannels` ANDed with the instance's `DecalReceiver.channels`, or
+`TerrainRenderSettings.decalChannels` for terrain. Everything defaults to all channels. Example: skid marks
+on channel 1, cars and characters drawn with `DecalReceiver.channels = 2`, so tires never paint them, while
+bullet holes (all channels) hit everything. A mask of 0 receives nothing.
+
+- Receiving is a property of the drawn object: NPCs that share a material, or one material on a static
+  and on a physics prop, take different masks on the instance. Keep the material mask for surfaces that
+  must never receive decals.
+- Where the instance mask is set: the last argument of `drawMatrix` (after `lod`), `drawSkinned`,
+  `drawSkinnedCharacter` and `drawSubMesh`; `ModelInstance.decalChannels` for `drawModel`;
+  `StaticInstanceDesc.decals` for a `StaticInstanceBuffer`.
 
 **Limits and cost:**
 
@@ -901,6 +963,7 @@ dub run --config=openworld-bench
 dub run --config=openworld-bench -- --headless-frames=600 --assert-no-gc
 # Extra flags: --debug-cascades --fog --tod=H (sky + day/night + dynamic IBL) --rain
 #              --wetness=X --no-env-fog --decals=N --screenshot=PATH --props=N --no-cull
+#              --no-vsync --gpu-profile (uncapped; prints the GPU pass timings)
 
 # Visual editor (gizmos + debug overlay + shadows + docking)
 dub run --config=editor

@@ -72,7 +72,7 @@ Set `ENGINE_NO_GPU_TIMESTAMPS=1` to opt out (tests the fallback: GPU calls becom
 | `gpuScope!"gpu.x"(encoder)` | the command encoder | work between passes (no pass may be open) |
 | `gpuPassScope!"gpu.x"(pass)` / `gpuPassBegin` + `gpuPassEnd` | one render pass | segments of one pass; begin and end on the same pass object |
 | `gpuComputeScope!"gpu.x"(pass)` / `gpuComputeBegin` + `gpuComputeEnd` | one compute pass | dispatches |
-| `gpuFrameScope!"gpu.x"(frame)` | whatever is open on the `FrameContext` at each end (pass, else encoder) | scene code that may `suspendScenePass` / `resumeScenePass` in the middle (decals and water snapshot the opaque scene) |
+| `gpuFrameScope!"gpu.x"(frame)` | whatever is open on the `FrameContext` at each end (pass, else encoder) | scene code that may `suspendScenePass` / `resumeScenePass` in the middle (water snapshots the opaque scene) |
 
 Frame cycle (handled by `Renderer`):
 
@@ -101,7 +101,7 @@ that no scope covers (pass load/store, clears) is not in it.
 | Static GPU culling | `scene.staticCull` | `gpu.staticCull` |
 | Ambient occlusion | `scene.gtao` | `gpu.gtao` (`depth`, `ao`, `blur`, `composite`) |
 | Volumetric light | `scene.volumetric` | `gpu.volumetric` (`march`, `blur`, `composite`) |
-| Terrain / decals / water | `terrain.update`, `terrain.draw`, `decals.update`, `decals.draw`, `water.update`, `water.draw` | `gpu.terrain`, `gpu.decals`, `gpu.water`, `gpu.water.sim` |
+| Terrain / decals / water | `terrain.update`, `terrain.draw`, `decals.update` (culling and upload; decals are shaded inside the lit passes), `water.update`, `water.draw` | `gpu.terrain`, `gpu.water`, `gpu.water.sim` |
 | IBL | `ibl.bakeStep` | `gpu.ibl.bakeStep` |
 | UI | `ui.flush` | (inside `gpu.ui`) |
 | Physics | `physics.step` | `box3d.*` samples from `b3World_GetProfile` (`box3d.step` is Box3D's total; `constraints`, `integrate*`, `warmStart`, `solveImpulses`, ... nest inside `solve`) |

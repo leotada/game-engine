@@ -1,5 +1,6 @@
-/// Clustered material decals (`engine.graphics.decals`). Decals are culled into
-/// the light clusters and change the surface description before it is lit.
+/// Material decals (`engine.graphics.decals`). World decals are culled into the
+/// light clusters; object decals are listed per target and live in the
+/// target's mesh space. Both change the surface description before it is lit.
 /// Requires `common/shadows.wgsl` (frame, `clusterIndexAt`) and the cluster
 /// tables. Only explicit-gradient sampling: safe in non-uniform control flow.
 
@@ -22,6 +23,8 @@ struct DecalData {
 @group(0) @binding(18) var decalNormalMaps: texture_2d_array<f32>;
 @group(0) @binding(19) var decalMapSampler: sampler;
 @group(0) @binding(20) var decalOrmMaps: texture_2d_array<f32>;
+/// Object decals of each target (index = target id): first record in `decalData`, count. Newest first.
+@group(0) @binding(21) var<storage, read> objectDecalRanges: array<vec2<u32>>;
 
 /// Set by the engine on lit, depth-writing surfaces while decals are attached.
 override DECALS: bool = false;
@@ -41,92 +44,155 @@ struct DecalSurface {
     wetness: f32,
 };
 
-/// `Ng` is the geometric normal, `dPx` / `dPy` the screen derivatives of `P`,
-/// `receiver` the channel mask of the surface.
-/// The cluster lists decals newest first: composite front to back and stop
-/// once the surface is covered.
+/// The object decals a pixel can receive: those of its instance's target,
+/// evaluated in the mesh-local space (the bind pose of a skinned mesh).
+struct ObjectDecalInput {
+    /// `DecalReceiver.target.id` of the instance; 0 = none.
+    targetId: u32,
+    /// Mesh-local position, geometric normal, and screen derivatives of the position.
+    P: vec3<f32>,
+    Ng: vec3<f32>,
+    dPx: vec3<f32>,
+    dPy: vec3<f32>,
+};
+
+/// Running front-to-back composite of the decals over one pixel.
+struct DecalAccum {
+    cover: f32,
+    albedo: vec3<f32>,
+    normalAdd: vec3<f32>,
+    roughness: f32,
+    metalness: f32,
+    occlusion: f32,
+    coatCut: f32,
+    transCut: f32,
+    wetness: f32,
+    flatten: f32,
+};
+
+/// World tangent and bitangent of a decal's X and Y axes on the surface, from
+/// the screen derivatives of the world position (`wPx`, `wPy`) and of the
+/// decal's X and Y coordinates (`sx`, `sy`). Works for a decal in any space.
+fn decalSurfaceFrame(Ng: vec3<f32>, wPx: vec3<f32>, wPy: vec3<f32>, sx: vec2<f32>, sy: vec2<f32>) -> mat2x3<f32> {
+    // [dP/dX dP/dY] = [wPx wPy] * inverse([sx sy]); only the directions matter.
+    let flip = select(1.0, -1.0, sx.x * sy.y - sx.y * sy.x < 0.0);
+    let tw = (wPx * sy.y - wPy * sx.y) * flip;
+    let bw = (wPy * sx.x - wPx * sy.x) * flip;
+    var t = tw - Ng * dot(Ng, tw);
+    if (dot(t, t) < 1e-30) {
+        // Seen edge-on: any direction in the plane.
+        t = cross(Ng, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(Ng.y) > 0.9));
+    }
+    t = normalize(t);
+    let b = cross(Ng, t);
+    return mat2x3<f32>(t, select(b, -b, dot(b, bw) < 0.0));
+}
+
+/// Add record `i` under what is already covered. `P`, `Ng`, `dPx`, `dPy` are
+/// in the record's space (world, or mesh-local for an object decal); `wNg`,
+/// `wPx`, `wPy` are the world normal and position derivatives. True once the
+/// pixel is covered.
+fn accumulateDecal(acc: ptr<function, DecalAccum>, i: u32, P: vec3<f32>, Ng: vec3<f32>,
+                   dPx: vec3<f32>, dPy: vec3<f32>, wNg: vec3<f32>, wPx: vec3<f32>, wPy: vec3<f32>,
+                   receiver: u32) -> bool {
+    if ((decalData[i].channels & receiver) == 0u) {
+        return false;
+    }
+    let inv = decalData[i].invModel;
+    let local = (inv * vec4<f32>(P, 1.0)).xyz;
+    let a = abs(local);
+    if (a.x > 0.5 || a.y > 0.5 || a.z > 0.5) {
+        return false;
+    }
+    let params = decalData[i].params;
+    let axisZ = normalize(decalData[i].model[2].xyz);
+    let facing = dot(Ng, axisZ);
+    let angleFade = smoothstep(params.z, min(params.z + 0.25, 1.0), facing);
+    let edge = (1.0 - smoothstep(0.42, 0.5, max(a.x, a.y))) * (1.0 - smoothstep(0.3, 0.5, a.z));
+    let tint = decalData[i].tint;
+    let uv = vec2<f32>(local.x + 0.5, 0.5 - local.y);
+    let sx = (inv * vec4<f32>(dPx, 0.0)).xy;
+    let sy = (inv * vec4<f32>(dPy, 0.0)).xy;
+    let gx = sx * vec2<f32>(1.0, -1.0);
+    let gy = sy * vec2<f32>(1.0, -1.0);
+    let layer = i32(params.x);
+    let alb = textureSampleGrad(decalAlbedoMaps, decalMapSampler, uv, layer, gx, gy);
+    let alpha = clamp(alb.a * tint.a * params.y * angleFade * edge, 0.0, 1.0);
+    if (alpha < 0.002) {
+        return false;
+    }
+    let w = alpha * (1.0 - (*acc).cover);
+    let tn = textureSampleGrad(decalNormalMaps, decalMapSampler, uv, layer, gx, gy).xyz * 2.0 - 1.0;
+    let orm = textureSampleGrad(decalOrmMaps, decalMapSampler, uv, layer, gx, gy).rgb;
+    // The texture's X and Y directions as they lie on the surface.
+    let tb = decalSurfaceFrame(wNg, wPx, wPy, sx, sy);
+    (*acc).normalAdd += (tb[0] * tn.x + tb[1] * tn.y) * (params.w * w);
+    let params2 = decalData[i].params2;
+    let params3 = decalData[i].params3;
+    (*acc).albedo += alb.rgb * tint.rgb * w;
+    (*acc).roughness += clamp(params2.x * orm.g, 0.04, 1.0) * w;
+    (*acc).metalness += clamp(params2.y * orm.b, 0.0, 1.0) * w;
+    (*acc).occlusion += orm.r * w;
+    (*acc).coatCut += clamp(params3.x, 0.0, 1.0) * w;
+    (*acc).transCut += clamp(params3.y, 0.0, 1.0) * w;
+    (*acc).wetness += clamp(params2.z, 0.0, 1.0) * w;
+    (*acc).flatten += clamp(params3.z, 0.0, 1.0) * w;
+    (*acc).cover += w;
+    return (*acc).cover > 0.995;
+}
+
+/// `P` is the world position, `Ng` the world geometric normal, `dPx` / `dPy`
+/// the screen derivatives of `P`, `receiver` the channel mask of the surface.
+/// The object decals of `obj.targetId` composite first, then the world decals
+/// of the cluster; each list runs newest first, front to back, and stops once
+/// the surface is covered.
+fn applyDecalsEx(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f32>,
+                 dPx: vec3<f32>, dPy: vec3<f32>, receiver: u32, obj: ObjectDecalInput) -> DecalSurface {
+    if (receiver == 0u) {
+        return base;
+    }
+    var acc: DecalAccum;
+    var covered = false;
+    if (obj.targetId != 0u && obj.targetId < arrayLength(&objectDecalRanges)) {
+        let range = objectDecalRanges[obj.targetId];
+        let objNg = normalize(obj.Ng);
+        for (var k = 0u; k < range.y; k++) {
+            if (accumulateDecal(&acc, range.x + k, obj.P, objNg, obj.dPx, obj.dPy, Ng, dPx, dPy, receiver)) {
+                covered = true;
+                break;
+            }
+        }
+    }
+    if (!covered && frame.decalCount != 0u) {
+        let rec = clusterGrid[clusterIndexAt(P, screenXY)];
+        let first = rec.offset + rec.pointCount + rec.spotCount;
+        for (var k = 0u; k < rec.decalCount; k++) {
+            if (accumulateDecal(&acc, clusterLightIndices[first + k], P, Ng, dPx, dPy, Ng, dPx, dPy, receiver)) {
+                break;
+            }
+        }
+    }
+    if (acc.cover <= 0.0) {
+        return base;
+    }
+    let keep = 1.0 - acc.cover;
+    var out: DecalSurface;
+    out.albedo = base.albedo * keep + acc.albedo;
+    out.normal = normalize(mix(base.normal, Ng, acc.flatten) + acc.normalAdd);
+    out.roughness = base.roughness * keep + acc.roughness;
+    out.metalness = base.metalness * keep + acc.metalness;
+    // The cavity stays: a decal only darkens it further.
+    out.occlusion = base.occlusion * (keep + acc.occlusion);
+    out.coat = base.coat * (1.0 - acc.coatCut);
+    out.transmission = base.transmission * (1.0 - acc.transCut);
+    out.opacity = mix(base.opacity, 1.0, acc.transCut);
+    out.wetness = base.wetness * (keep + acc.wetness);
+    return out;
+}
+
+/// World decals only (terrain, custom hook pipelines): `applyDecalsEx` with no target.
 fn applyDecals(base: DecalSurface, P: vec3<f32>, Ng: vec3<f32>, screenXY: vec2<f32>,
                dPx: vec3<f32>, dPy: vec3<f32>, receiver: u32) -> DecalSurface {
-    if (frame.decalCount == 0u || receiver == 0u) {
-        return base;
-    }
-    let rec = clusterGrid[clusterIndexAt(P, screenXY)];
-    if (rec.decalCount == 0u) {
-        return base;
-    }
-    let first = rec.offset + rec.pointCount + rec.spotCount;
-    var cover = 0.0;
-    var albedo = vec3<f32>(0.0);
-    var normalAdd = vec3<f32>(0.0);
-    var roughness = 0.0;
-    var metalness = 0.0;
-    var occlusion = 0.0;
-    var coatCut = 0.0;
-    var transCut = 0.0;
-    var wetness = 0.0;
-    var flatten = 0.0;
-    for (var k = 0u; k < rec.decalCount; k++) {
-        let i = clusterLightIndices[first + k];
-        if ((decalData[i].channels & receiver) == 0u) {
-            continue;
-        }
-        let inv = decalData[i].invModel;
-        let local = (inv * vec4<f32>(P, 1.0)).xyz;
-        let a = abs(local);
-        if (a.x > 0.5 || a.y > 0.5 || a.z > 0.5) {
-            continue;
-        }
-        let params = decalData[i].params;
-        let axisZ = normalize(decalData[i].model[2].xyz);
-        let facing = dot(Ng, axisZ);
-        let angleFade = smoothstep(params.z, min(params.z + 0.25, 1.0), facing);
-        let edge = (1.0 - smoothstep(0.42, 0.5, max(a.x, a.y))) * (1.0 - smoothstep(0.3, 0.5, a.z));
-        let tint = decalData[i].tint;
-        let uv = vec2<f32>(local.x + 0.5, 0.5 - local.y);
-        let gx = (inv * vec4<f32>(dPx, 0.0)).xy * vec2<f32>(1.0, -1.0);
-        let gy = (inv * vec4<f32>(dPy, 0.0)).xy * vec2<f32>(1.0, -1.0);
-        let layer = i32(params.x);
-        let alb = textureSampleGrad(decalAlbedoMaps, decalMapSampler, uv, layer, gx, gy);
-        let alpha = clamp(alb.a * tint.a * params.y * angleFade * edge, 0.0, 1.0);
-        if (alpha < 0.002) {
-            continue;
-        }
-        let w = alpha * (1.0 - cover);
-        let tn = textureSampleGrad(decalNormalMaps, decalMapSampler, uv, layer, gx, gy).xyz * 2.0 - 1.0;
-        let orm = textureSampleGrad(decalOrmMaps, decalMapSampler, uv, layer, gx, gy).rgb;
-        let axisX = normalize(decalData[i].model[0].xyz);
-        let T = normalize(axisX - Ng * dot(axisX, Ng));
-        let B = cross(Ng, T);
-        normalAdd += (T * tn.x + B * tn.y) * (params.w * w);
-        let params2 = decalData[i].params2;
-        let params3 = decalData[i].params3;
-        albedo += alb.rgb * tint.rgb * w;
-        roughness += clamp(params2.x * orm.g, 0.04, 1.0) * w;
-        metalness += clamp(params2.y * orm.b, 0.0, 1.0) * w;
-        occlusion += orm.r * w;
-        coatCut += clamp(params3.x, 0.0, 1.0) * w;
-        transCut += clamp(params3.y, 0.0, 1.0) * w;
-        wetness += clamp(params2.z, 0.0, 1.0) * w;
-        flatten += clamp(params3.z, 0.0, 1.0) * w;
-        cover += w;
-        if (cover > 0.995) {
-            break;
-        }
-    }
-    if (cover <= 0.0) {
-        return base;
-    }
-    let keep = 1.0 - cover;
-    var out: DecalSurface;
-    out.albedo = base.albedo * keep + albedo;
-    out.normal = normalize(mix(base.normal, Ng, flatten) + normalAdd);
-    out.roughness = base.roughness * keep + roughness;
-    out.metalness = base.metalness * keep + metalness;
-    // The cavity stays: a decal only darkens it further.
-    out.occlusion = base.occlusion * (keep + occlusion);
-    out.coat = base.coat * (1.0 - coatCut);
-    out.transmission = base.transmission * (1.0 - transCut);
-    out.opacity = mix(base.opacity, 1.0, transCut);
-    out.wetness = base.wetness * (keep + wetness);
-    return out;
+    var none: ObjectDecalInput;
+    return applyDecalsEx(base, P, Ng, screenXY, dPx, dPy, receiver, none);
 }

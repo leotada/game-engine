@@ -399,24 +399,59 @@ enum FRAME_UNIFORMS_SIZE = 1024;
 /// 7 shadow maps, point lights (9), shared water data (10),
 /// opaque scene color pyramid (11), opaque scene depth (12),
 /// spot lights (13), cluster grid (14), cluster light indices (15), and the
-/// decal records (16), albedo and normal arrays (17, 18), sampler (19) and ORM array (20).
-enum uint FRAME_BINDING_COUNT = 21;
+/// decal records (16), albedo and normal arrays (17, 18), sampler (19), ORM array (20) and
+/// object decal ranges per target (21).
+enum uint FRAME_BINDING_COUNT = 22;
+/// One object decal range (WGSL `vec2<u32>`: first record, count).
+enum uint DECAL_RANGE_BYTES = 8;
 /// MaterialParams UBO size (OpenPBR v1.1 + OPBR-6/7/8 block + surface options + hex-tiling, 16 × vec4<f32> = 256 bytes).
 enum MATERIAL_PARAMS_SIZE = 256;
 /// Entries in the material bind group (@group(1)): params UBO, sampler,
 /// albedo/MR/normal/AO/emissive maps (2..6), custom surfaceParams UBO (7),
 /// and OPBR-6/7 layer maps: coat, coatNormal, fuzz, anisoFilm, transmission (8..12).
 enum uint MATERIAL_BINDING_COUNT = 13;
-/// Per-instance data of the textured PBR pipeline (buffer 1, stride 96):
-/// model matrix, albedo tint and a free `custom` vec4. The stock shader reads
-/// `custom` as x = emission multiplier, y = white flash [0..1],
-/// z = dissolve threshold [0..1]; w is free for custom surface shaders.
+/// Object decal target (`engine.graphics.decals.DecalSystem.createTarget`):
+/// the object decals bound to it paint the instances drawn with it, in their
+/// mesh-local space. Zero is no target.
+struct DecalTarget {
+    uint id;
+    bool isNull() const pure nothrow @nogc { return id == 0; }
+}
+
+/// Which decals paint one drawn instance.
+struct DecalReceiver {
+    /// Object decals of this target (none by default).
+    DecalTarget target;
+    /// World decals paint the instance when their `DecalStyle.channels` share
+    /// a bit with this mask and with the material's `decalChannels`. Object
+    /// decals pass the same test.
+    uint channels = uint.max;
+}
+
+/// Per-instance data of the textured PBR pipeline (buffer 1, stride 112):
+/// model matrix, albedo tint, a free `custom` vec4 and the decal receiver.
+/// The stock shader reads `custom` as x = emission multiplier, y = white
+/// flash [0..1], z = dissolve threshold [0..1]; w is free for custom surface
+/// shaders.
 struct TexInstanceData {
     float[16] model;
     float[4] color = [1, 1, 1, 1];
     float[4] custom = [1, 0, 0, 0];
+    /// `DecalReceiver.target.id` and `DecalReceiver.channels` (location 13).
+    uint decalTarget = 0;
+    uint decalChannels = uint.max;
+    uint[2] reserved;
+
+    this(float[16] model, float[4] color, float[4] custom,
+         DecalReceiver decals = DecalReceiver.init) pure nothrow @nogc {
+        this.model = model;
+        this.color = color;
+        this.custom = custom;
+        decalTarget = decals.target.id;
+        decalChannels = decals.channels;
+    }
 }
-static assert(TexInstanceData.sizeof == 96);
+static assert(TexInstanceData.sizeof == 112);
 
 /// How a material is composited into the HDR target.
 enum BlendMode : ubyte {
@@ -553,6 +588,11 @@ Pipeline3D createTexturedPipeline3D(WGPUDevice device, WGPUTextureFormat surface
     frameEntries[19].visibility = WGPUShaderStage.fragment;
     frameEntries[19].sampler.type = WGPUSamplerBindingType.filtering;
 
+    frameEntries[21].binding = 21;
+    frameEntries[21].visibility = WGPUShaderStage.fragment;
+    frameEntries[21].buffer.type = WGPUBufferBindingType.readOnlyStorage;
+    frameEntries[21].buffer.minBindingSize = DECAL_RANGE_BYTES;
+
     WGPUBindGroupLayoutDescriptor frameBglDesc;
     frameBglDesc.entryCount = FRAME_BINDING_COUNT;
     frameBglDesc.entries = frameEntries.ptr;
@@ -680,7 +720,8 @@ Pipeline3D createTexturedPipeline3D(WGPUDevice device, WGPUTextureFormat surface
 }
 
 /// Vertex layout is stride 32 (`TexVert`) or 48 (`TexTanVert`, location 8);
-/// instances are `TexInstanceData` (stride 96, custom at location 9).
+/// instances are `TexInstanceData` (stride 112, custom at location 9, decal
+/// receiver at location 13).
 WGPURenderPipeline createTexturedDrawPipeline(WGPUDevice device, WGPUShaderModule shader, WGPUPipelineLayout layout, WGPUTextureFormat surfaceFormat, ulong stride, bool tangent, RenderState state = RenderState.init, bool colored = false) nothrow @nogc @trusted {
     WGPUVertexAttribute[4] vertexAttrs = [
         { format: WGPUVertexFormat.float32x3, offset: 0,  shaderLocation: 0 },
@@ -715,13 +756,14 @@ private WGPURenderPipeline createTexturedDrawPipelineWithAttrs(
     RenderState state, bool colored) nothrow @nogc @trusted
 {
     WGPUVertexAttribute colorAttr = { format: WGPUVertexFormat.unorm8x4, offset: 0, shaderLocation: 12 };
-    WGPUVertexAttribute[6] instanceAttrs = [
+    WGPUVertexAttribute[7] instanceAttrs = [
         { format: WGPUVertexFormat.float32x4, offset: 0,  shaderLocation: 3 },
         { format: WGPUVertexFormat.float32x4, offset: 16, shaderLocation: 4 },
         { format: WGPUVertexFormat.float32x4, offset: 32, shaderLocation: 5 },
         { format: WGPUVertexFormat.float32x4, offset: 48, shaderLocation: 6 },
         { format: WGPUVertexFormat.float32x4, offset: 64, shaderLocation: 7 },
         { format: WGPUVertexFormat.float32x4, offset: 80, shaderLocation: 9 },
+        { format: WGPUVertexFormat.uint32x2,  offset: 96, shaderLocation: 13 },
     ];
     WGPUVertexBufferLayout[3] bufferLayouts = [
         {
@@ -733,7 +775,7 @@ private WGPURenderPipeline createTexturedDrawPipelineWithAttrs(
         {
             arrayStride: TexInstanceData.sizeof,
             stepMode: WGPUVertexStepMode.instance_,
-            attributeCount: 6,
+            attributeCount: 7,
             attributes: instanceAttrs.ptr,
         },
         // Optional vertex color stream.
@@ -1026,3 +1068,13 @@ bool reloadPipelineText(ref PipelineText pipe, WGPUDevice device, WGPUTextureFor
     return true;
 }
 
+
+unittest {
+    // The receiver lands at location 13 (offset 96); defaults receive every world decal.
+    static assert(TexInstanceData.decalTarget.offsetof == 96);
+    TexInstanceData plain;
+    assert(plain.decalTarget == 0 && plain.decalChannels == uint.max);
+    float[16] m = 0;
+    auto d = TexInstanceData(m, [1, 1, 1, 1], [1, 0, 0, 0], DecalReceiver(DecalTarget(7), 4));
+    assert(d.decalTarget == 7 && d.decalChannels == 4);
+}

@@ -14,7 +14,7 @@ import engine.gpu.buffer;
 import engine.gpu.clustered : DECAL_RECORD_SIZE, ClusteredLightCuller, computeClusterZParams;
 import engine.gpu.context : GpuContext;
 import engine.gpu.ibl : IblEnvironment;
-import engine.gpu.pipeline : BlendMode, Pipeline3D, RenderState, SurfacePipelines, TexInstanceData,
+import engine.gpu.pipeline : BlendMode, DecalReceiver, Pipeline3D, RenderState, SurfacePipelines, TexInstanceData,
     createSkinnedTexturedDrawPipeline, createSurfacePipelines, createTexturedDrawPipeline,
     createTexturedPipeline3D, FRAME_UNIFORMS_SIZE;
 import engine.gpu.renderer : FrameContext, Renderer, SnapshotParts;
@@ -47,7 +47,7 @@ import engine.scene.light :
     MAX_POINT_LIGHTS, MAX_POINT_SHADOW_CASTERS,
     MAX_SPOT_LIGHTS, MAX_SPOT_SHADOW_CASTERS,
     POINT_SHADOW_RESOLUTION, SPOT_SHADOW_RESOLUTION;
-import engine.gpu.pipeline : FRAME_BINDING_COUNT;
+import engine.gpu.pipeline : DECAL_RANGE_BYTES, FRAME_BINDING_COUNT;
 import engine.water.gpu_data : GpuWaterData, WATER_DATA_SIZE;
 import engine.devtools.profiler : profileZone;
 import engine.gpu.gpu_profiler : gpuScope, gpuFrameScope;
@@ -319,13 +319,16 @@ struct Scene3DTextured {
     /// Shared water data (frame binding 10, `common/waves.wgsl`).
     private WGPUBuffer waterDataBuf;
     private ClusteredLightCuller clusterCuller;
-    // Clustered decals (frame bindings 16..19): placeholders until a decal set is attached.
+    // Clustered decals (frame bindings 16..21): placeholders until a decal set is attached.
     private WGPUBuffer defaultDecalBuf;
     private WGPUTexture defaultDecalTex;
     private WGPUTextureView defaultDecalView;
     private WGPUSampler defaultDecalSampler;
     private WGPUBuffer decalBuf;
     private ulong decalBufBytes;
+    /// Object decal ranges per target (binding 21).
+    private WGPUBuffer decalRangeBuf;
+    private ulong decalRangeBytes;
     private WGPUTextureView decalAlbedoView, decalNormalView, decalOrmView;
     private WGPUSampler decalSampler;
     private uint decalCount;
@@ -2078,25 +2081,28 @@ struct Scene3DTextured {
     }
 
     /// Draw a LOD level of `mesh`: an explicit level (`MeshLod.current`;
-    /// levels past the chain clamp to the last) or `LOD_AUTO`.
+    /// levels past the chain clamp to the last) or `LOD_AUTO`. `decals` picks
+    /// the object decal target and the world decal channels of this instance.
     void drawMatrix(ref TexMesh mesh, ref Material material, Mat4 model, Color4 tint,
-                    float[4] custom, ubyte lod) nothrow @nogc {
+                    float[4] custom, ubyte lod, DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
         if (lod == LOD_AUTO)
             lod = autoLod(mesh, model);
         else if (mesh.lodLevels <= 1)
             lod = 0;
         auto b = findOrAdd(mesh, material, lod);
         if (b is null) return;
-        b.instances.put(TexInstanceData(model.m, tint.toArray(), custom));
+        b.instances.put(TexInstanceData(model.m, tint.toArray(), custom, decals));
     }
 
     /// Draw a GPU-skinned mesh through the full OpenPBR pipeline (IBL, CSM, local lights,
     /// fog, rain wetness, bloom) and shadow passes, instanced per `(SkinnedMesh, Material)`.
     /// `modelPoseSphere` is the character's current model-space bounding sphere
     /// (e.g. from `poseBoundingSphere(pose.model)`), used for frustum/shadow culling.
+    /// Object decals of `decals.target` are placed in the bind pose.
     void drawSkinned(ref SkinnedMesh mesh, ref Material material, Mat4 model, Color4 tint,
                      scope const(Mat4)[] palette, BoundingSphere modelPoseSphere,
-                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc {
+                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                     DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
         if (!mesh.valid) return;
         auto b = findOrAddSkinned(mesh, material);
         if (b is null) return;
@@ -2117,7 +2123,7 @@ struct Scene3DTextured {
         }
 
         immutable ws = modelPoseSphere.transformed(model);
-        TexInstanceData inst = TexInstanceData(model.m, tint.toArray(), custom);
+        TexInstanceData inst = TexInstanceData(model.m, tint.toArray(), custom, decals);
         inst.model[3] = packSkinnedOffsetAndRadius(palOffset, ws.radius);
         inst.model[7] = ws.center.x;
         inst.model[11] = ws.center.y;
@@ -2128,9 +2134,10 @@ struct Scene3DTextured {
     /// Overload deriving the current pose's bounding sphere from `mesh.localSphere` and `palette`.
     void drawSkinned(ref SkinnedMesh mesh, ref Material material, Mat4 model, Color4 tint,
                      scope const(Mat4)[] palette,
-                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc {
+                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                     DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
         drawSkinned(mesh, material, model, tint, palette,
-                    estimatePoseSphereFromPalette(mesh.localSphere, palette), custom);
+                    estimatePoseSphereFromPalette(mesh.localSphere, palette), custom, decals);
     }
 
     /// Screen-space LOD for one instance (stateless: no hysteresis).
@@ -2910,17 +2917,24 @@ struct Scene3DTextured {
         defaultDecalSampler = wgpuDeviceCreateSampler(dev, &sd);
         decalBuf = defaultDecalBuf;
         decalBufBytes = DECAL_RECORD_SIZE;
+        // One zeroed range: no target has object decals.
+        decalRangeBuf = defaultDecalBuf;
+        decalRangeBytes = DECAL_RANGE_BYTES;
         decalAlbedoView = decalNormalView = decalOrmView = defaultDecalView;
         decalSampler = defaultDecalSampler;
     }
 
     /// Bind a decal set (`engine.graphics.decals.DecalRenderer.attach`). Lit,
     /// depth-writing surfaces switch to the decal pipelines from the next frame.
-    package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUTextureView albedo,
-                                           WGPUTextureView normal, WGPUTextureView orm, WGPUSampler sampler) nothrow @nogc {
+    /// `ranges` holds the first object record and the count of every target.
+    package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUBuffer ranges, ulong rangeBytes,
+                                           WGPUTextureView albedo, WGPUTextureView normal, WGPUTextureView orm,
+                                           WGPUSampler sampler) nothrow @nogc {
         decalsAttached = records !is null;
         decalBuf = decalsAttached ? records : defaultDecalBuf;
         decalBufBytes = decalsAttached ? bytes : DECAL_RECORD_SIZE;
+        decalRangeBuf = decalsAttached ? ranges : defaultDecalBuf;
+        decalRangeBytes = decalsAttached ? rangeBytes : DECAL_RANGE_BYTES;
         decalAlbedoView = decalsAttached ? albedo : defaultDecalView;
         decalNormalView = decalsAttached ? normal : defaultDecalView;
         decalOrmView = decalsAttached ? orm : defaultDecalView;
@@ -3021,6 +3035,9 @@ struct Scene3DTextured {
         entries[19].sampler = decalSampler;
         entries[20].binding = 20;
         entries[20].textureView = decalOrmView;
+        entries[21].binding = 21;
+        entries[21].buffer = decalRangeBuf;
+        entries[21].size = decalRangeBytes;
 
         WGPUBindGroupDescriptor desc;
         desc.layout = pipeline.frameBindGroupLayout;

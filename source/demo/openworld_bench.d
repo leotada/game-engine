@@ -18,7 +18,9 @@
  *
  * `--headless-frames=N` renders N frames (after 5 warm-up frames) on a
  * fixed timestep, prints a summary and exits. `--assert-no-gc` fails if
- * the GC heap grew by a single byte during those frames.
+ * the GC heap grew by a single byte during those frames. `--no-vsync`
+ * presents uncapped and `--gpu-profile` prints the GPU pass timings, for
+ * GPU cost comparisons.
  */
 module demo.openworld_bench;
 
@@ -31,6 +33,7 @@ import std.stdio : writefln;
 import engine.app;
 import engine.assets.gltf : buildGlb;
 import engine.core.log;
+import engine.devtools.profiler : enableProfiler, profilerReport, resetProfilerStats, ZoneKind;
 import engine.gpu.shadow : directionalLightVP;
 import engine.scene.atmosphere : FogSettings;
 import engine.gpu.ibl_dynamic : DynamicIbl;
@@ -76,6 +79,10 @@ private struct Options {
     bool noEnvFog = false;
     uint decals = 0;
     string screenshot;
+    /// Uncapped presentation, for GPU cost measurements.
+    bool noVsync = false;
+    /// Print the GPU pass timings of the measured frames.
+    bool gpuProfile = false;
 }
 
 private Options parseArgs(string[] args) {
@@ -94,6 +101,8 @@ private Options parseArgs(string[] args) {
         else if (a == "--no-env-fog") o.noEnvFog = true;
         else if (a.startsWith("--decals=")) o.decals = a["--decals=".length .. $].to!uint;
         else if (a.startsWith("--screenshot=")) o.screenshot = a["--screenshot=".length .. $];
+        else if (a == "--no-vsync") o.noVsync = true;
+        else if (a == "--gpu-profile") o.gpuProfile = true;
     }
     return o;
 }
@@ -198,6 +207,7 @@ void main(string[] args) @trusted {
     immutable opts = parseArgs(args);
     immutable headless = opts.headlessFrames > 0;
     auto app = App.create("Open-World Bench — OW-2", W, H);
+    if (opts.noVsync) app.setVsync(false);
 
     auto scene = Scene3DTextured.create(app.gpu);
     scope(exit) scene.destroy();
@@ -352,6 +362,7 @@ void main(string[] args) @trusted {
          rocksBuf.rangeCount(), " static ranges");
 
     // ---- Frame loop ----------------------------------------------------
+    if (opts.gpuProfile) enableProfiler(true);
     enum WARMUP = 5;
     immutable totalFrames = headless ? opts.headlessFrames + WARMUP : uint.max;
     size_t gcBefore = 0;
@@ -370,6 +381,7 @@ void main(string[] args) @trusted {
                 gcBefore = GC.stats().allocatedInCurrentThread;
             }
             measureStart = MonoTime.currTime;
+            if (opts.gpuProfile) resetProfilerStats();
         }
         immutable frameStart = MonoTime.currTime;
 
@@ -495,6 +507,10 @@ void main(string[] args) @trusted {
                  cast(double) shadowDrawTotal / n, cast(double) shadowTotal / n, opts.noCull ? " [no-cull]" : "");
         writefln("  LOD instance-frames: LOD0 %u  LOD1 %u  LOD2 %u  LOD3+ %u",
                  lodTotals[0], lodTotals[1], lodTotals[2], lodTotals[3]);
+        if (opts.gpuProfile)
+            foreach (r; profilerReport())
+                if (r.kind == ZoneKind.gpu && r.depth <= 2)
+                    writefln("  %*s%-28s mean %.3f p95 %.3f ms", r.depth * 2, "", r.name, r.meanMs, r.p95);
         if (opts.assertNoGc) {
             writefln("  GC allocations over %u frames: %u bytes", measuredFrames, gcDelta);
             if (gcDelta != 0) {
