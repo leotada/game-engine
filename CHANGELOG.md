@@ -15,6 +15,13 @@
   decal post-opaque draw are gone. Decals look different (full surface lighting). Custom hook geometry no longer
   receives them unless it includes `common/decals.wgsl`. `MaterialParams._pad15` is now `decalChannels`.
 - `render-check` gains `decals`.
+- **Per-instance receiver mask:** `DecalReceiver.channels`, ANDed with `MaterialParams.decalChannels`. It is the
+  last argument of `drawMatrix` (after `lod`), `drawSkinned`, `drawSkinnedCharacter` and `drawSubMesh`, and is
+  set by `ModelInstance.decalChannels` and `StaticInstanceDesc.decals`. Draw characters and cars without the
+  channel of ground marks.
+- **`TexInstanceData` is 112 bytes** (was 96): `decalTarget`, `decalChannels` and two reserved words, at
+  vertex location 13. No measurable GPU cost in `openworld-bench` (RX 6600). `StaticInstanceBuffer.updateInstance`
+  now rewrites only the transform and tint; `custom` keeps its build value instead of resetting.
 
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 

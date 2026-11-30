@@ -747,10 +747,18 @@ and custom hook pipelines.
 | `transmissionBlock` (default 1) | Makes glass opaque (holes, paint); 0 leaves it see-through, tinted by the decal |
 | `wetness` | Scales the surface's response to rain (0 = stays dry) |
 
-**Channels:** a decal paints a surface when `DecalStyle.channels` and the surface's mask share a bit:
-`MaterialParams.decalChannels`, or `TerrainRenderSettings.decalChannels` for terrain. Everything defaults
-to all channels. Example: skid marks on channel 1, cars with `decalChannels = 2`, so tires never paint
-cars, while bullet holes (all channels) hit both. A mask of 0 receives nothing.
+**Channels:** a decal paints a surface when `DecalStyle.channels` shares a bit with the surface's mask:
+`MaterialParams.decalChannels` ANDed with the instance's `DecalReceiver.channels`, or
+`TerrainRenderSettings.decalChannels` for terrain. Everything defaults to all channels. Example: skid marks
+on channel 1, cars and characters drawn with `DecalReceiver.channels = 2`, so tires never paint them, while
+bullet holes (all channels) hit everything. A mask of 0 receives nothing.
+
+- Receiving is a property of the drawn object: NPCs that share a material, or one material on a static
+  and on a physics prop, take different masks on the instance. Keep the material mask for surfaces that
+  must never receive decals.
+- Where the instance mask is set: the last argument of `drawMatrix` (after `lod`), `drawSkinned`,
+  `drawSkinnedCharacter` and `drawSubMesh`; `ModelInstance.decalChannels` for `drawModel`;
+  `StaticInstanceDesc.decals` for a `StaticInstanceBuffer`.
 
 **Limits and cost:**
 

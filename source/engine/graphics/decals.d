@@ -24,6 +24,7 @@ import engine.core.pod : isPod, Pod;
 import engine.gpu.context : GpuContext;
 import engine.devtools.profiler : profileZone;
 import engine.gpu.clustered : DECAL_RECORD_SIZE;
+public import engine.gpu.pipeline : DecalReceiver, DecalTarget;
 import engine.graphics.texture : Sampler, SamplerDesc, TextureArray, TextureDesc, TextureFilter, TextureWrap;
 import engine.math.frustum : Frustum;
 import engine.math.vec : Vec2, Vec3;

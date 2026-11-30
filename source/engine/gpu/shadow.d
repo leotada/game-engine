@@ -37,7 +37,7 @@ import bindings.wgpu;
 import engine.core.log;
 import engine.gpu.context : GpuContext;
 import engine.gpu.shader  : createShaderModule;
-import engine.gpu.pipeline : FRAME_UNIFORMS_SIZE;
+import engine.gpu.pipeline : FRAME_UNIFORMS_SIZE, TexInstanceData;
 import engine.gpu.shaders : shadowDepthMaskShaderSource, shadowDepthShaderSource,
     shadowDepthSkinnedMaskShaderSource, shadowDepthSkinnedShaderSource;
 import engine.graphics.texmesh : ShadowLodDraw, TexMesh;
@@ -331,7 +331,7 @@ private WGPURenderPipeline shadowPipelineFor(ref ShadowPipeline pipe, uint verte
     return vertexStride == 48 ? pipe.pipeline48 : pipe.pipeline;
 }
 
-/// Depth-only pipeline for `Scene3DTextured` batches (`TexInstanceData`, stride 96),
+/// Depth-only pipeline for `Scene3DTextured` batches (`TexInstanceData`, stride 112),
 /// supporting dynamic uniform offsets for multi-pass shadow encoding and
 /// back-face / double-sided culling.
 struct TexShadowPipeline {
@@ -453,7 +453,7 @@ private WGPURenderPipeline createTexShadowDrawPipeline(
     WGPUVertexBufferLayout[2] bufferLayouts = [
         { arrayStride: vStride, stepMode: WGPUVertexStepMode.vertex,
           attributeCount: vAttrs.length, attributes: vAttrs.ptr },
-        { arrayStride: 96, stepMode: WGPUVertexStepMode.instance_,
+        { arrayStride: TexInstanceData.sizeof, stepMode: WGPUVertexStepMode.instance_,
           attributeCount: 5, attributes: instanceAttrs.ptr },
     ];
     WGPUDepthStencilState depthState;
@@ -606,7 +606,7 @@ enum uint SURFACE_SHADOW_LIGHT_BINDING = 20;
 /// Depth-only pipeline running the `vs_shadow` entry point of a composed
 /// surface shader (`composeSurfaceShader`), so `displace` / `displaceEx` also
 /// move the cast shadow. Reads instance data (model matrix at 3..6, `custom`
-/// at location 9 from the same 96-byte instance stride, no extra bandwidth).
+/// at location 9 from the same 112-byte instance stride, no extra bandwidth).
 /// Returns null on failure. `vertexStride` is 32 (`TexVert`) or 48 (`TexTanVert`).
 /// `mask` selects the alpha-masked entry points (`vs_shadow_mask` / `fs_shadow_mask`).
 WGPURenderPipeline createSurfaceShadowPipeline(WGPUDevice device, WGPUPipelineLayout surfaceLayout,
@@ -630,7 +630,7 @@ WGPURenderPipeline createSurfaceShadowPipeline(WGPUDevice device, WGPUPipelineLa
     WGPUVertexBufferLayout[2] bufferLayouts = [
         { arrayStride: vertexStride, stepMode: WGPUVertexStepMode.vertex,
           attributeCount: 3, attributes: vertexAttrs.ptr },
-        { arrayStride: 96, stepMode: WGPUVertexStepMode.instance_,
+        { arrayStride: TexInstanceData.sizeof, stepMode: WGPUVertexStepMode.instance_,
           attributeCount: mask ? 6 : 5, attributes: instanceAttrs.ptr },
     ];
     WGPUDepthStencilState depthState;

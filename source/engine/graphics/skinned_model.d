@@ -16,6 +16,7 @@ import engine.core.log;
 import engine.core.pod : isPod, Pod;
 import engine.core.strings : StringId, StringTable;
 import engine.gpu.context : GpuContext;
+import engine.gpu.pipeline : DecalReceiver;
 import engine.gpu.skinned : SkinnedMesh;
 import engine.graphics.material : Material, MaterialFlags, MaterialLayerMaps, MaterialParams;
 import engine.graphics.model : DEFAULT_MATERIAL, findMaterialIn;
@@ -221,10 +222,11 @@ void drawSkinnedCharacter(ref Scene3DTextured scene, ref SkinnedCharacterAsset a
                           Mat4 world, scope const(Mat4)[] palette,
                           BoundingSphere modelPoseSphere,
                           Color4 tint = Color4.white,
-                          float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc {
+                          float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                          DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
     foreach (i; 0 .. asset.subMeshes.length) {
         scene.drawSkinned(asset.subMeshes[i], *asset.materialPtr(i), world, tint,
-                          palette, modelPoseSphere, custom);
+                          palette, modelPoseSphere, custom, decals);
     }
 }
 
@@ -232,10 +234,11 @@ void drawSkinnedCharacter(ref Scene3DTextured scene, ref SkinnedCharacterAsset a
 void drawSkinnedCharacter(ref Scene3DTextured scene, ref SkinnedCharacterAsset asset,
                           Mat4 world, scope const(Mat4)[] palette,
                           Color4 tint = Color4.white,
-                          float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc {
+                          float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                          DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
     foreach (i; 0 .. asset.subMeshes.length) {
         scene.drawSkinned(asset.subMeshes[i], *asset.materialPtr(i), world, tint,
-                          palette, custom);
+                          palette, custom, decals);
     }
 }
 
@@ -246,13 +249,14 @@ void drawSkinnedCharacter(ref Scene3DTextured scene, ref SkinnedCharacterAsset a
                           BoundingSphere modelPoseSphere,
                           scope const(Material*)[] subMeshMaterials,
                           Color4 tint = Color4.white,
-                          float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc @trusted {
+                          float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                          DecalReceiver decals = DecalReceiver.init) nothrow @nogc @trusted {
     foreach (i; 0 .. asset.subMeshes.length) {
         Material* mat = (i < subMeshMaterials.length && subMeshMaterials[i] !is null)
             ? cast(Material*) subMeshMaterials[i]
             : asset.materialPtr(i);
         scene.drawSkinned(asset.subMeshes[i], *mat, world, tint,
-                          palette, modelPoseSphere, custom);
+                          palette, modelPoseSphere, custom, decals);
     }
 }
 

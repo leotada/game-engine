@@ -540,6 +540,8 @@ struct VertexInput {
     @location(6) model3: vec4<f32>,
     @location(7) tint: vec4<f32>,
     @location(9) custom: vec4<f32>,
+    /// `TexInstanceData` decal receiver: x = object decal target (0 = none), y = channel mask.
+    @location(13) decal: vec2<u32>,
 #ifdef MESH_TANGENT
     @location(8) tangent: vec4<f32>,
 #endif
@@ -565,6 +567,7 @@ struct VertexOutput {
     @location(9) tintAlpha: f32,
     @location(10) objectScale: vec3<f32>,
     //#VC @location(11) vertexColor: vec4<f32>,
+    @location(12) @interpolate(flat) decal: vec2<u32>,
 };
 
 /// World radius that covers half of `thinPixels` at clip `w`.
@@ -657,6 +660,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.tintAlpha = in.tint.a;
     out.objectScale = vec3<f32>(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
     //#VC out.vertexColor = in.vertexColor;
+    out.decal = in.decal;
     return out;
 }
 
@@ -959,7 +963,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
                                          surfaceOpacity, 1.0),
                             in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy,
-                            mat.decalChannels);
+                            mat.decalChannels & in.decal.y);
         baseColor = d.albedo;
         N = d.normal;
         T = normalize(T - N * dot(N, T));

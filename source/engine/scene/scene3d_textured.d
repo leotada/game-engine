@@ -14,7 +14,7 @@ import engine.gpu.buffer;
 import engine.gpu.clustered : DECAL_RECORD_SIZE, ClusteredLightCuller, computeClusterZParams;
 import engine.gpu.context : GpuContext;
 import engine.gpu.ibl : IblEnvironment;
-import engine.gpu.pipeline : BlendMode, Pipeline3D, RenderState, SurfacePipelines, TexInstanceData,
+import engine.gpu.pipeline : BlendMode, DecalReceiver, Pipeline3D, RenderState, SurfacePipelines, TexInstanceData,
     createSkinnedTexturedDrawPipeline, createSurfacePipelines, createTexturedDrawPipeline,
     createTexturedPipeline3D, FRAME_UNIFORMS_SIZE;
 import engine.gpu.renderer : FrameContext, Renderer, SnapshotParts;
@@ -2078,25 +2078,28 @@ struct Scene3DTextured {
     }
 
     /// Draw a LOD level of `mesh`: an explicit level (`MeshLod.current`;
-    /// levels past the chain clamp to the last) or `LOD_AUTO`.
+    /// levels past the chain clamp to the last) or `LOD_AUTO`. `decals` picks
+    /// the object decal target and the world decal channels of this instance.
     void drawMatrix(ref TexMesh mesh, ref Material material, Mat4 model, Color4 tint,
-                    float[4] custom, ubyte lod) nothrow @nogc {
+                    float[4] custom, ubyte lod, DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
         if (lod == LOD_AUTO)
             lod = autoLod(mesh, model);
         else if (mesh.lodLevels <= 1)
             lod = 0;
         auto b = findOrAdd(mesh, material, lod);
         if (b is null) return;
-        b.instances.put(TexInstanceData(model.m, tint.toArray(), custom));
+        b.instances.put(TexInstanceData(model.m, tint.toArray(), custom, decals));
     }
 
     /// Draw a GPU-skinned mesh through the full OpenPBR pipeline (IBL, CSM, local lights,
     /// fog, rain wetness, bloom) and shadow passes, instanced per `(SkinnedMesh, Material)`.
     /// `modelPoseSphere` is the character's current model-space bounding sphere
     /// (e.g. from `poseBoundingSphere(pose.model)`), used for frustum/shadow culling.
+    /// Object decals of `decals.target` are placed in the bind pose.
     void drawSkinned(ref SkinnedMesh mesh, ref Material material, Mat4 model, Color4 tint,
                      scope const(Mat4)[] palette, BoundingSphere modelPoseSphere,
-                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc {
+                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                     DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
         if (!mesh.valid) return;
         auto b = findOrAddSkinned(mesh, material);
         if (b is null) return;
@@ -2117,7 +2120,7 @@ struct Scene3DTextured {
         }
 
         immutable ws = modelPoseSphere.transformed(model);
-        TexInstanceData inst = TexInstanceData(model.m, tint.toArray(), custom);
+        TexInstanceData inst = TexInstanceData(model.m, tint.toArray(), custom, decals);
         inst.model[3] = packSkinnedOffsetAndRadius(palOffset, ws.radius);
         inst.model[7] = ws.center.x;
         inst.model[11] = ws.center.y;
@@ -2128,9 +2131,10 @@ struct Scene3DTextured {
     /// Overload deriving the current pose's bounding sphere from `mesh.localSphere` and `palette`.
     void drawSkinned(ref SkinnedMesh mesh, ref Material material, Mat4 model, Color4 tint,
                      scope const(Mat4)[] palette,
-                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f]) nothrow @nogc {
+                     float[4] custom = [1.0f, 0.0f, 0.0f, 0.0f],
+                     DecalReceiver decals = DecalReceiver.init) nothrow @nogc {
         drawSkinned(mesh, material, model, tint, palette,
-                    estimatePoseSphereFromPalette(mesh.localSphere, palette), custom);
+                    estimatePoseSphereFromPalette(mesh.localSphere, palette), custom, decals);
     }
 
     /// Screen-space LOD for one instance (stateless: no hysteresis).

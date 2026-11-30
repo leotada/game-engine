@@ -37,7 +37,7 @@ struct Group {
     shadow: array<vec2<u32>, 8>,
 }
 
-struct Instance { m: array<vec4<f32>, 6> }
+struct Instance { m: array<vec4<f32>, 7> }
 
 @group(0) @binding(0) var<uniform> view: CullView;
 @group(1) @binding(0) var<storage, read> blocks: array<Block>;
