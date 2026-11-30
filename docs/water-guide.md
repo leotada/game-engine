@@ -289,7 +289,8 @@ physics.step(dt);
 ## Caustics
 
 Anything under water is lit by animated sun caustics: PBR meshes
-(`textured3d_pbr.wgsl`), terrain and decals (`common/simple_pbr.wgsl`). No
+(`textured3d_pbr.wgsl`) and terrain (`common/simple_pbr.wgsl`), decals included
+since they are part of the surface they sit on. No
 material flag or extra mesh is needed. A fragment gets caustics when it is
 inside a body's bounds, at least 0.2 m below its `level`, facing up and in
 sunlight. Brightness is `WaterBody.causticsStrength` (0.18 ocean, 0.09 river;

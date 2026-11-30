@@ -166,7 +166,7 @@ Variant of Pipeline3D implementing the single-pass **OpenPBR Surface v1.1** shad
 - **Vertex buffer 0** — geometry: `float32x3 position + float32x3 normal + float32x2 uv` (stride=32), tangent-extended (`MESH_TANGENT`, stride=48, `vec4f tangent`), or GPU-skinned (`MESH_TANGENT` + `SKINNED`, stride=80, `SkinnedVertex`: `pos + normal + uv + tangent + vec4u joints + vec4f weights`)
 - **Vertex buffer 1** — instances: `TexInstanceData` (4×`float32x4` model + `vec4f` tint + `vec4f` custom + `uint32x2` decal receiver at location 13 + 2 reserved words, stride=112); vertex shaders transform normals with the $3 \times 3$ adjugate (cofactor transpose, `Mat4.transformNormal`) so non-uniform scaling preserves correct lighting
 - **Bind groups:**
-  - `@group(0) Frame` (`FRAME_BINDING_COUNT` = 16 entries, one layout shared by every scene-space pipeline) — 1024-byte `FrameUniforms` (viewProj, dirLight, cascades, SSR params, `ReflectionProbeData[4]`, atmosphere/sky, `viewportRect`, `clusterZParams`) at 0, comparison sampler at 1, directional/point/spot shadow maps at 2–8, point-light storage at 9, shared water data at 10 (`GpuWaterData`, `common/waves.wgsl`; see [Water](#water-enginewater)), 5-mip opaque HDR scene pyramid (`opaqueSceneColorMap`) at 11, resolved opaque scene depth (`opaqueSceneDepthMap`) at 12, spot-light storage at 13, cluster grid records (`16 × 9 × 24` clusters) at 14, and compacted per-cluster light index pool at 15
+  - `@group(0) Frame` (`FRAME_BINDING_COUNT` = 22 entries, one layout shared by every scene-space pipeline) — 1024-byte `FrameUniforms` (viewProj, dirLight, cascades, SSR params, `ReflectionProbeData[4]`, atmosphere/sky, `viewportRect`, `clusterZParams`) at 0, comparison sampler at 1, directional/point/spot shadow maps at 2–8, point-light storage at 9, shared water data at 10 (`GpuWaterData`, `common/waves.wgsl`; see [Water](#water-enginewater)), 5-mip opaque HDR scene pyramid (`opaqueSceneColorMap`) at 11, resolved opaque scene depth (`opaqueSceneDepthMap`) at 12, spot-light storage at 13, cluster grid records (`16 × 9 × 24` clusters) at 14, compacted per-cluster light and decal index pool at 15, decal records (world, then object) at 16, decal albedo and normal arrays at 17 and 18, decal sampler at 19, decal ORM array at 20, and object decal ranges per target at 21 ([Material decals](#material-decals-enginegraphicsdecals))
   - `@group(1) Material` (`MATERIAL_BINDING_COUNT` = 13 entries) — 240-byte `MaterialParams` UBO (`15 × vec4f`: Base, Specular/IOR/Anisotropy, `anisotropyRotation`, Coat, Fuzz, Thin-Film min/max thickness, Emission, Geometry Opacity, Transmission color/weight/depth/dispersion/thickness, Subsurface weight/color/radius/radiusScale/anisotropy, and the surface options `alphaCutoff`, `softDistance`, `thinRadius`, `thinPixels`, `lightWrap`, `flipbookGrid`, `flipbookBlend`), filtering sampler, albedo + MR/normal/occlusion/emissive maps (`2..6`), surface params UBO (`7`), and optional `MaterialLayerMaps` (`8..12`: `coat`, `coatNormal`, `fuzz`, `anisoFilm`, `transmission`, bound with 1×1 defaults when omitted)
   - `@group(2) IBL` — irradiance cubemap, prefiltered specular (mips), 3-channel BRDF LUT (`R`: GGX scale, `G`: GGX bias, `B`: Charlie sheen directional albedo), sampler
   - `@group(3) Skin` *(skinned variant only)* — read-only storage buffer of concatenated `mat4x4<f32>` joint palettes (`Scene3DTextured.drawSkinned`)
@@ -760,8 +760,29 @@ moving pieces, animation and ragdolls with no per-frame update, and never paint 
 - Cost: nothing for an instance without a target. With one, a pixel tests every decal of the target (up to
   `perTargetLimit`); no cluster work. The records and ranges are uploaded only when a decal changes (a spawn,
   a removal, a fade).
-- Known limits: morph target deltas are not applied to the decal space; `displace` surface shaders place the
-  decal on the undisplaced surface.
+- Known limits:
+  - morph target deltas are not applied to the decal space;
+  - `displace` surface shaders place the decal on the undisplaced surface;
+  - scene files, asset files and the editor inspector store neither `MaterialParams.decalChannels` nor a
+    receiver: set them from code.
+- Sizing: one target of `perTargetLimit` decals costs `perTargetLimit × 192` bytes of GPU records at most; the
+  ranges are 8 bytes per target. `objectCapacity` bounds the total.
+
+**Design notes.** Why the engine works this way, and what was rejected:
+
+- Receiving decals is a property of the drawn object, not of its material (the Unity HDRP decal layers and
+  Unreal "Receives Decals" model): NPCs share materials, and one material can be on a static and on a physics
+  prop. A glTF import option for the channels would have had the material's granularity.
+- Marks that belong to an object must live in its mesh space. World decals moved every frame by the game
+  slide on skinned limbs, paint a neighbour inside the box, and cost a matrix rebuild and a re-cull per frame.
+- Rejected:
+  - a world decal attached to a bone and followed by the engine (still slides near joints and leaks);
+  - mesh decals that clip triangles at spawn (CPU mesh data, a draw per target, and a layer on top of the
+    surface again instead of part of its material response);
+  - texture-space damage masks (unique UVs and memory per object; no instancing);
+  - packing the receiver into the free `w` lanes of the instance matrix (skinned instances have none: they
+    hold the palette offset and the culling sphere). The wider stride measured no GPU cost.
+- The normal frame of every decal comes from screen derivatives, so world and object decals share one path.
 **Who receives decals:** every lit surface that writes depth: dynamic, static, GPU-culled and skinned
 meshes, surface shaders, terrain, SSR materials and glass (each pane). Unlit materials get the decal
 color. Not painted: blended materials without depth write (puddle films, particles, sprites), water,
