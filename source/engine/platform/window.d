@@ -3,6 +3,7 @@ module engine.platform.window;
 
 import bindings.sdl3;
 import engine.core.log;
+import engine.platform.display;
 
 @safe:
 
@@ -31,6 +32,28 @@ struct WindowOptions {
     bool resizable = false;
     bool highPixelDensity = false;
     bool hidden = false;
+}
+
+/// Snapshot of the window's current state (see `Window.info`). POD.
+struct WindowInfo {
+    uint pixelWidth;            /// Drawable size in pixels (the swapchain size, same as `Window.width`).
+    uint pixelHeight;           /// Drawable height in pixels (same as `Window.height`).
+    uint width;                 /// Client size in SDL window coordinates (smaller than pixels on HiDPI).
+    uint height;                /// Client height in SDL window coordinates.
+    int x;                      /// Position in desktop coordinates; not the real one on Wayland (see `Window.position`).
+    int y;
+    float pixelDensity = 1.0f;  /// Pixels per window coordinate (`pixelWidth / width`).
+    float displayScale = 1.0f;  /// Pixel density times the OS content scale: the UI scale to use.
+    uint displayId;             /// Display the window is mostly on (0 when unknown).
+    float refreshRate = 0.0f;   /// Hz of that display's current mode; 0 when not reported.
+    bool fullscreen;
+    bool borderless;
+    bool resizable;
+    bool minimized;
+    bool maximized;
+    bool hidden;
+    bool inputFocus;            /// Keyboard focus.
+    bool mouseFocus;            /// Pointer is over the window.
 }
 
 struct Window {
@@ -63,7 +86,7 @@ struct Window {
             err("SDL_CreateWindow failed");
             assert(false);
         }
-        info("Window created");
+        engine.core.log.info("Window created");
 
         SDL_MetalView mv = null;
         version (OSX) {
@@ -108,6 +131,97 @@ struct Window {
     bool isFullscreen() const nothrow @nogc @trusted {
         if (handle is null) return false;
         return (SDL_GetWindowFlags(cast(SDL_Window*) handle) & SDL_WINDOW_FULLSCREEN) != 0;
+    }
+
+    private ulong flags() const nothrow @nogc @trusted {
+        return handle is null ? 0 : SDL_GetWindowFlags(cast(SDL_Window*) handle);
+    }
+
+    bool isMinimized()  const nothrow @nogc { return (flags() & SDL_WINDOW_MINIMIZED) != 0; }
+    bool isMaximized()  const nothrow @nogc { return (flags() & SDL_WINDOW_MAXIMIZED) != 0; }
+    bool isBorderless() const nothrow @nogc { return (flags() & SDL_WINDOW_BORDERLESS) != 0; }
+    bool isResizable()  const nothrow @nogc { return (flags() & SDL_WINDOW_RESIZABLE) != 0; }
+    bool isHidden()     const nothrow @nogc { return (flags() & SDL_WINDOW_HIDDEN) != 0; }
+    /// True while the window has keyboard focus.
+    bool hasInputFocus() const nothrow @nogc { return (flags() & SDL_WINDOW_INPUT_FOCUS) != 0; }
+    /// True while the pointer is over the window.
+    bool hasMouseFocus() const nothrow @nogc { return (flags() & SDL_WINDOW_MOUSE_FOCUS) != 0; }
+
+    /// Client size in SDL window coordinates, read live from SDL. On HiDPI it is smaller than the
+    /// pixel size in `width()/height()`; window-coordinate APIs (`setSize`, mouse position) use it.
+    bool logicalSize(out uint lw, out uint lh) const nothrow @nogc @trusted {
+        if (handle is null) return false;
+        int iw = 0, ih = 0;
+        if (!SDL_GetWindowSize(cast(SDL_Window*) handle, &iw, &ih) || iw <= 0 || ih <= 0) return false;
+        lw = cast(uint) iw;
+        lh = cast(uint) ih;
+        return true;
+    }
+
+    /// Position of the client area in desktop coordinates. Wayland does not expose window positions:
+    /// there SDL reports the position it asked for (centered on the display by default), not the real one.
+    bool position(out int px, out int py) const nothrow @nogc @trusted {
+        if (handle is null) return false;
+        int ix = 0, iy = 0;
+        if (!SDL_GetWindowPosition(cast(SDL_Window*) handle, &ix, &iy)) return false;
+        px = ix;
+        py = iy;
+        return true;
+    }
+
+    /// Pixels per window coordinate (2.0 on a 2x HiDPI window with `highPixelDensity`).
+    float pixelDensity() const nothrow @nogc @trusted {
+        if (handle is null) return 1.0f;
+        immutable float d = SDL_GetWindowPixelDensity(cast(SDL_Window*) handle);
+        return d > 0 ? d : 1.0f;
+    }
+
+    /// Pixel density times the display's content scale: the factor to scale UI by.
+    float displayScale() const nothrow @nogc @trusted {
+        if (handle is null) return 1.0f;
+        immutable float s = SDL_GetWindowDisplayScale(cast(SDL_Window*) handle);
+        return s > 0 ? s : 1.0f;
+    }
+
+    /// Id of the display the window is mostly on (0 when unknown). See `engine.platform.display`.
+    uint displayId() const nothrow @nogc @trusted {
+        return handle is null ? 0 : SDL_GetDisplayForWindow(cast(SDL_Window*) handle);
+    }
+
+    /// Full info on the display the window is on. Returns false when it cannot be determined.
+    bool display(out DisplayInfo dst) const nothrow @nogc {
+        return queryDisplay(displayId(), dst);
+    }
+
+    /// Refresh rate (Hz) of the current mode of the window's display; 0 when not reported.
+    /// Handy for `App.setTargetFps(cast(uint) window.refreshRate)`.
+    float refreshRate() const nothrow @nogc @trusted {
+        immutable uint id = displayId();
+        if (id == 0) return 0.0f;
+        return toMode(SDL_GetCurrentDisplayMode(id)).refreshRate;
+    }
+
+    /// Snapshot of size, position, scale, display and state flags in one call.
+    WindowInfo info() const nothrow @nogc {
+        WindowInfo r;
+        r.pixelWidth = w;
+        r.pixelHeight = h;
+        logicalSize(r.width, r.height);
+        position(r.x, r.y);
+        r.pixelDensity = pixelDensity();
+        r.displayScale = displayScale();
+        r.displayId = displayId();
+        r.refreshRate = refreshRate();
+        immutable ulong f = flags();
+        r.fullscreen = (f & SDL_WINDOW_FULLSCREEN) != 0;
+        r.borderless = (f & SDL_WINDOW_BORDERLESS) != 0;
+        r.resizable  = (f & SDL_WINDOW_RESIZABLE) != 0;
+        r.minimized  = (f & SDL_WINDOW_MINIMIZED) != 0;
+        r.maximized  = (f & SDL_WINDOW_MAXIMIZED) != 0;
+        r.hidden     = (f & SDL_WINDOW_HIDDEN) != 0;
+        r.inputFocus = (f & SDL_WINDOW_INPUT_FOCUS) != 0;
+        r.mouseFocus = (f & SDL_WINDOW_MOUSE_FOCUS) != 0;
+        return r;
     }
 
     /// Update the window title bar text (UTF-8, truncated to 255 bytes).
@@ -239,7 +353,7 @@ struct Window {
             void* x11Disp = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, null);
             long x11Win = SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
             if (x11Disp !is null && x11Win != 0) {
-                info("Native surface: falling back to X11");
+                engine.core.log.info("Native surface: falling back to X11");
                 return NativeSurfaceInfo(NativeSurfaceBackend.x11, x11Disp, null, cast(ulong) x11Win);
             }
 
@@ -274,7 +388,7 @@ struct Window {
             SDL_DestroyWindow(handle);
             handle = null;
             SDL_Quit();
-            info("Window destroyed");
+            engine.core.log.info("Window destroyed");
         }
     }
 

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Window and display queries (`docs/window-and-displays.md`)
+
+- **`engine.platform.display`**: `listDisplays`, `queryDisplay`, `displayCount`, `primaryDisplayId`, `displayIds`
+  and `listFullscreenModes` expose each monitor's name, bounds, usable bounds, content scale, orientation and its
+  desktop / current `DisplayMode` (resolution, pixel density, refresh rate with the exact fraction). All
+  `nothrow @nogc`, filling caller-provided buffers.
+- **`Window.info()`** returns a `WindowInfo` snapshot (pixel and window-coordinate size, position, pixel density,
+  display scale, display id, refresh rate, state flags). New getters: `logicalSize`, `position`, `pixelDensity`,
+  `displayScale`, `displayId`, `display`, `refreshRate`, `isMinimized`, `isMaximized`, `isBorderless`,
+  `isResizable`, `isHidden`, `hasInputFocus`, `hasMouseFocus`.
+- SDL3 bindings for the display API (`SDL_GetDisplays`, `SDL_GetCurrentDisplayMode`, `SDL_GetFullscreenDisplayModes`,
+  ...) and `SDL_DisplayMode`.
+
 ### Material decals (`docs/graphics.md`, "Material decals")
 
 - **Decals are applied by the lit shaders before lighting**, culled into the light clusters, instead of being drawn
