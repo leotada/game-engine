@@ -15,6 +15,7 @@ alias SDL_WindowID = uint;
 alias SDL_Joystick = void;
 alias SDL_Gamepad = void;
 alias SDL_JoystickID = uint;
+alias SDL_DisplayID = uint;
 
 // ---------------------------------------------------------------------------
 // Init flags
@@ -39,6 +40,9 @@ enum : ulong {
     SDL_WINDOW_RESIZABLE          = 0x0000_0020,
     SDL_WINDOW_MINIMIZED          = 0x0000_0040,
     SDL_WINDOW_MAXIMIZED          = 0x0000_0080,
+    SDL_WINDOW_MOUSE_GRABBED      = 0x0000_0100,
+    SDL_WINDOW_INPUT_FOCUS        = 0x0000_0200,
+    SDL_WINDOW_MOUSE_FOCUS        = 0x0000_0400,
     SDL_WINDOW_HIGH_PIXEL_DENSITY = 0x0000_2000,
     SDL_WINDOW_VULKAN             = 0x1000_0000,
     SDL_WINDOW_METAL              = 0x2000_0000,
@@ -351,6 +355,45 @@ bool SDL_SetWindowResizable(SDL_Window* window, bool resizable);
 bool SDL_SetWindowBordered(SDL_Window* window, bool bordered);
 bool SDL_SyncWindow(SDL_Window* window);
 const(char)* SDL_GetCurrentVideoDriver();
+bool SDL_GetWindowPosition(SDL_Window* window, int* x, int* y);
+float SDL_GetWindowPixelDensity(SDL_Window* window);
+bool SDL_GetWindowSafeArea(SDL_Window* window, SDL_Rect* rect);
+SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window* window);
+const(SDL_DisplayMode)* SDL_GetWindowFullscreenMode(SDL_Window* window);
+
+// Displays (SDL_video.h)
+enum SDL_DisplayOrientation : int {
+    SDL_ORIENTATION_UNKNOWN = 0,
+    SDL_ORIENTATION_LANDSCAPE,
+    SDL_ORIENTATION_LANDSCAPE_FLIPPED,
+    SDL_ORIENTATION_PORTRAIT,
+    SDL_ORIENTATION_PORTRAIT_FLIPPED,
+}
+
+struct SDL_DisplayMode {
+    SDL_DisplayID displayID;
+    uint format;                 // SDL_PixelFormat
+    int w;
+    int h;
+    float pixel_density;
+    float refresh_rate;          // 0 when unspecified
+    int refresh_rate_numerator;  // 0 when unspecified
+    int refresh_rate_denominator;
+    void* internal;              // SDL_DisplayModeData*, private
+}
+
+static assert(size_t.sizeof == 8 ? SDL_DisplayMode.sizeof == 40 : SDL_DisplayMode.sizeof == 36);
+
+SDL_DisplayID* SDL_GetDisplays(int* count);
+SDL_DisplayID SDL_GetPrimaryDisplay();
+const(char)* SDL_GetDisplayName(SDL_DisplayID displayID);
+bool SDL_GetDisplayBounds(SDL_DisplayID displayID, SDL_Rect* rect);
+bool SDL_GetDisplayUsableBounds(SDL_DisplayID displayID, SDL_Rect* rect);
+SDL_DisplayOrientation SDL_GetCurrentDisplayOrientation(SDL_DisplayID displayID);
+float SDL_GetDisplayContentScale(SDL_DisplayID displayID);
+SDL_DisplayMode** SDL_GetFullscreenDisplayModes(SDL_DisplayID displayID, int* count);
+const(SDL_DisplayMode)* SDL_GetDesktopDisplayMode(SDL_DisplayID displayID);
+const(SDL_DisplayMode)* SDL_GetCurrentDisplayMode(SDL_DisplayID displayID);
 
 // Surface, IOStream, PNG/BMP & SharedObject
 alias SDL_SurfaceFlags = uint;
