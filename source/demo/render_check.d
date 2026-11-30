@@ -1314,6 +1314,7 @@ private bool checkDecals(ref App app) {
         return true;
     }
     bool ok = checkDecalSurfaces(app);
+    ok &= checkDecalMaterials(app);
     ok &= checkDecalTerrain(app);
     return ok;
 }
@@ -1373,12 +1374,14 @@ private bool checkDecalSurfaces(ref App app) {
         m.renderState = RenderState(BlendMode.alpha, depthWrite);
         return m;
     }
-    enum { opaque, ssr, glass, puddle, floorMat }
-    Material[5][2] mats; // [grey, red]
+    enum { opaque, ssr, glass, puddle, floorMat, blocked }
+    Material[6][2] mats; // [grey, red]
     foreach (v; 0 .. 2) {
         mats[v][opaque] = make(v == 1, 0);
         mats[v][ssr] = make(v == 1, MaterialFlags.ssr);
         mats[v][glass] = make(v == 1, MaterialFlags.ssr, 0.8f);
+        // Same pass as the glass, with no transmission left.
+        mats[v][blocked] = make(v == 1, MaterialFlags.ssr | MaterialFlags.transmission);
         // Puddle-like: blended without depth write, receives no decals.
         mats[v][puddle] = make(false, MaterialFlags.ssr, 0, false);
         mats[v][floorMat] = make(false, 0);
@@ -1464,7 +1467,8 @@ private bool checkDecalSurfaces(ref App app) {
             scene.submitStatic(v == 0 ? sibGrey : sibRed);
             scene.drawSkinned(skinned, mats[v][opaque],
                               Mat4.translation(xs[3], 0, 0) * Mat4.scaling(1.8f, 1, 4), Color4.white, palette[]);
-            scene.draw(quad, mats[v][glass], Vec3(xs[4], 0, 0), Vec3(1.8f, 1, 4));
+            // A decal blocks transmission: the authored pane has none.
+            scene.draw(quad, mats[v][v == 0 ? glass : blocked], Vec3(xs[4], 0, 0), Vec3(1.8f, 1, 4));
             scene.draw(quad, mats[v][puddle], Vec3(xs[5], 0, 0), Vec3(1.8f, 1, 4));
             if (secondPane) scene.draw(quad, mats[v][glass], Vec3(xs[4], 1, 0), Vec3(1.8f, 1, 4));
             scene.renderShadows(f, lights);
@@ -1526,6 +1530,154 @@ private bool checkDecalSurfaces(ref App app) {
         ok &= expect(newest == 0 ? rb > 40 : rb < -40, "same order after the camera moves");
         cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
     }
+    return ok;
+}
+
+/// What a decal does to the material: each tile with a decal equals the tile
+/// authored with the expected material.
+private bool checkDecalMaterials(ref App app) {
+    import engine.graphics.decals : DecalRenderer, DecalStyle, DecalSystem;
+    import engine.math.vec : Vec2;
+    auto scene = Scene3DTextured.create(app.gpu, 16, false);
+    scope(exit) scene.destroy();
+    auto quad = TexMesh.quad(app.gpu);
+    scope(exit) quad.destroy();
+    auto sampler = Sampler.create(app.gpu, TextureFilter.linear, TextureWrap.repeat);
+    scope(exit) sampler.destroy();
+    auto white = Texture.solid(app.gpu, 255, 255, 255);
+    scope(exit) white.destroy();
+    auto tilted = Texture.solid(app.gpu, 200, 128, 220);
+    scope(exit) tilted.destroy();
+    app.renderer.postSettings() = neutralPost();
+
+    struct Look {
+        bool red;
+        float roughness = 0.4f, metalness = 0, coat = 0, transmission = 0;
+        bool bumpy, transmissive;
+    }
+    Material make(Look l) {
+        MaterialParams mp;
+        mp.baseColor = l.red ? [1.0f, 0.0f, 0.0f] : [0.5f, 0.5f, 0.5f];
+        mp.specularRoughness = l.roughness;
+        mp.baseMetalness = l.metalness;
+        mp.coatWeight = l.coat;
+        mp.coatRoughness = 0.05f;
+        mp.transmissionWeight = l.transmission;
+        mp.flags = (l.bumpy ? MaterialFlags.normal : 0) | (l.transmissive ? MaterialFlags.transmission : 0);
+        return Material.create(app.gpu, scene.materialLayout(), sampler, white, mp, null,
+                               l.bumpy ? &tilted : null, null, null);
+    }
+
+    struct Case {
+        string name;
+        Look surface, expected;
+        float coatRemoval = 1, transmissionBlock = 1, normalBlend = 0, wetness = 1;
+        uint layer = 0;
+        float roughness = 0.4f, metallic = 0;
+        bool dryExpected;
+    }
+    Case[6] cases = [
+        Case("coat removed", Look(false, 0.4f, 0, 1), Look(true)),
+        Case("coat kept", Look(false, 0.4f, 0, 1), Look(true, 0.4f, 0, 1), 0),
+        Case("transmission kept", Look(false, 0.4f, 0, 0, 0.8f, false, true),
+             Look(true, 0.4f, 0, 0, 0.8f, false, true), 1, 0),
+        Case("ORM texels", Look(false, 0.9f), Look(true, 0.4f, 1)),
+        Case("normal replaced", Look(false, 0.4f, 0, 0, 0, true), Look(true), 1, 1, 1),
+        Case("normal kept", Look(false, 0.4f, 0, 0, 0, true), Look(true, 0.4f, 0, 0, 0, true)),
+    ];
+    // The ORM layer takes the style values times its texels.
+    cases[3].layer = 1;
+    cases[3].roughness = 1;
+    cases[3].metallic = 1;
+
+    Case[2] rainCases = [
+        Case("wet like the surface", Look(false), Look(true)),
+        Case("ignores rain", Look(false), Look(true)),
+    ];
+    rainCases[1].wetness = 0;
+    rainCases[1].dryExpected = true;
+
+    auto red = new ubyte[16 * 16 * 4], flat = new ubyte[16 * 16 * 4];
+    auto ormWhite = new ubyte[16 * 16 * 4], ormMetal = new ubyte[16 * 16 * 4];
+    foreach (i; 0 .. 16 * 16) {
+        red[i * 4 .. i * 4 + 4] = [255, 0, 0, 255];
+        flat[i * 4 .. i * 4 + 4] = [128, 128, 255, 255];
+        ormWhite[i * 4 .. i * 4 + 4] = [255, 255, 255, 255];
+        ormMetal[i * 4 .. i * 4 + 4] = [255, 102, 255, 255]; // roughness 0.4, metal 1
+    }
+    const(ubyte)[][2] alb = [red, red], nrm = [flat, flat], orm = [ormWhite, ormMetal];
+    auto decals = DecalSystem.create(16);
+    auto dr = DecalRenderer.create(app.gpu, scene, alb[], nrm[], 16, 16, false, orm[]);
+    scope(exit) dr.destroy();
+    () @trusted { dr.attach(scene); }();
+
+    Camera cam = Camera.create(0.9f, WIN_W, WIN_H, 0.5f, 60.0f);
+    cam.lookAt(Vec3(0, 10, 0), Vec3(0, 0, 0));
+    cam.up = Vec3(0, 0, -1);
+    LightList lights;
+    scope(exit) lights.release();
+
+    bool run(Case[] set, float wetness) {
+        auto before = new Material[set.length];
+        auto after = new Material[set.length];
+        foreach (i, ref c; set) {
+            before[i] = make(c.surface);
+            after[i] = make(c.expected);
+        }
+        scope(exit) foreach (i; 0 .. set.length) { before[i].destroy(); after[i].destroy(); }
+        static float xOf(size_t i) { return -5.0f + 2 * cast(float) i; }
+
+        Shot shoot(string name, bool expected) {
+            return capture(app, name, (ref FrameContext f) {
+                lights.clear();
+                lights.dirEnabled = true;
+                lights.dir.direction = Vec3(0.1f, 1, 0.1f).normalized();
+                lights.dir.intensity = 1.5f;
+                lights.dir.castShadows = false;
+                GpuPointLight p;
+                p.position = Vec3(0, 3, 1);
+                p.range = 20;
+                p.intensity = 12;
+                lights.addPoint(p);
+                dr.update(decals, cam);
+                scene.setWeather(wetness, 0, 0);
+                scene.begin(cam);
+                foreach (i, ref c; set) {
+                    immutable float shelter = expected && c.dryExpected ? 1 : 0;
+                    scene.drawMatrix(quad, expected ? after[i] : before[i],
+                                     Mat4.translation(xOf(i), 0, 0) * Mat4.scaling(1.8f, 1, 4),
+                                     Color4.white, [1.0f, 0.0f, 0.0f, shelter]);
+                }
+                scene.renderShadows(f, lights);
+                scene.end(f);
+            });
+        }
+        decals.clear();
+        auto authored = shoot("decals_material_authored", true);
+        foreach (i, ref c; set) {
+            DecalStyle st;
+            st.roughness = c.roughness;
+            st.metallic = c.metallic;
+            st.normalStrength = 0;
+            st.coatRemoval = c.coatRemoval;
+            st.transmissionBlock = c.transmissionBlock;
+            st.normalBlend = c.normalBlend;
+            st.wetness = c.wetness;
+            decals.spawn(Vec3(xOf(i), 0, 0), Vec3(0, 1, 0), Vec2(1.2f, 1.2f), 0.4f, 0, c.layer, st);
+        }
+        auto marked = shoot("decals_material_marked", false);
+        if (!authored.valid || !marked.valid) return expect(false, "frame captured");
+        bool ok = true;
+        foreach (i, ref c; set) {
+            immutable px = decalPixel(xOf(i), 0, 0);
+            immutable d = windowDiff(marked, authored, px[0], px[1]);
+            writefln("    %s: max %s from the expected surface", c.name, d);
+            ok &= expect(d <= 2, "decal material: " ~ c.name);
+        }
+        return ok;
+    }
+    bool ok = run(cases[], 0);
+    ok &= run(rainCases[], 1);
     return ok;
 }
 
