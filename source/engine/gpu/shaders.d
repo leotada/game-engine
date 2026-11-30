@@ -266,8 +266,6 @@ immutable string iblSkyCsShaderSource = preprocessShader(import("ibl_sky_cs.wgsl
 /// Chunked terrain — `engine.terrain.renderer.TerrainRenderer`.
 immutable string terrainPbrShaderSource = preprocessShader(import("terrain_pbr.wgsl"), "terrain_pbr.wgsl").code;
 immutable string terrainShadowShaderSource = preprocessShader(import("terrain_shadow.wgsl"), "terrain_shadow.wgsl").code;
-/// Projected decals — `engine.graphics.decals.DecalRenderer`.
-immutable string decalPbrShaderSource = preprocessShader(import("decal_pbr.wgsl"), "decal_pbr.wgsl").code;
 immutable string waterSurfaceShaderSource = preprocessShader(import("water_surface.wgsl"), "water_surface.wgsl").code;
 immutable string depthCopyShaderSource = preprocessShader(import("depth_copy.wgsl"), "depth_copy.wgsl").code;
 immutable string waterSimCsShaderSource = preprocessShader(import("water_sim_cs.wgsl"), "water_sim_cs.wgsl").code;

@@ -26,6 +26,8 @@ struct TerrainParams {
     hexRotation1: vec4<f32>,
     /// Macro variation: brightness amount, roughness amount, frequency (1/m), saturation amount.
     macroVar: vec4<f32>,
+    /// x = decal channels the terrain receives.
+    decals: vec4<u32>,
 };
 
 @group(1) @binding(0) var<uniform> tp: TerrainParams;

@@ -1,4 +1,5 @@
 #include "common/shadows.wgsl"
+#include "common/decals.wgsl"
 #include "common/atmosphere.wgsl"
 #include "common/waves.wgsl"
 #include "common/caustics.wgsl"
@@ -66,7 +67,7 @@ struct MaterialParams {
     antiTilingRotation: f32,
     antiTilingContrast: f32,
     objectUvOffset: f32,
-    _pad15: f32,
+    decalChannels: u32,
 };
 @group(1) @binding(0) var<uniform> mat: MaterialParams;
 @group(1) @binding(1) var texSampler: sampler;
@@ -775,6 +776,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let hexOn = !flipbook && (mat.flags & FLAG_ANTI_TILING) != 0u;
     let uvDx = dpdx(in.uv);
     let uvDy = dpdy(in.uv);
+    let posDx = dpdx(in.worldPos);
+    let posDy = dpdy(in.worldPos);
     var ht: HexTiles;
     var hw = vec3<f32>(1.0, 0.0, 0.0);
     var book: Flipbook;
@@ -950,6 +953,28 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     B = cross(N, T);
 #endif
 
+    // Rain response left after the decals.
+    var decalWet = 1.0;
+    if (DECALS) {
+        let d = applyDecals(DecalSurface(baseColor, N, roughness, metalness, ao, coatW, transWeight,
+                                         surfaceOpacity, 1.0),
+                            in.worldPos, normalize(in.worldNormal), in.clipPos.xy, posDx, posDy,
+                            mat.decalChannels);
+        baseColor = d.albedo;
+        N = d.normal;
+        T = normalize(T - N * dot(N, T));
+        B = cross(N, T);
+        roughness = d.roughness;
+        metalness = d.metalness;
+        ao = d.occlusion;
+        coatW = d.coat;
+        transWeight = d.transmission;
+        if (!ALPHA_MASK) {
+            surfaceOpacity = d.opacity;
+        }
+        decalWet = d.wetness;
+    }
+
     if (!hasCoatNormal) {
         coatN = N;
     }
@@ -1077,7 +1102,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // fraction, overhangs none; `custom.w = 1` marks sheltered instances.
     let shelter = select(clamp(in.custom.w, 0.0, 1.0), 1.0, flipbook);
     let rainExposure = mix(0.35, 1.0, smoothstep(0.2, 0.8, N.y)) * smoothstep(-0.3, 0.0, N.y);
-    let globalWet = clamp(frame.globalWetness, 0.0, 1.0) * rainExposure * (1.0 - shelter);
+    let globalWet = clamp(frame.globalWetness, 0.0, 1.0) * rainExposure * (1.0 - shelter) * decalWet;
     if (globalWet > 0.001 && !enableWaterFx) {
         coatW = max(coatW, 0.92 * globalWet);
         coatR = mix(coatR, 0.05, globalWet);

@@ -11,7 +11,7 @@ import engine.core.log;
 import engine.core.podbuf : PodBuffer;
 import engine.editor.components : MAX_REFLECTION_PROBES, ReflectionProbe;
 import engine.gpu.buffer;
-import engine.gpu.clustered : ClusteredLightCuller, computeClusterZParams;
+import engine.gpu.clustered : DECAL_RECORD_SIZE, ClusteredLightCuller, computeClusterZParams;
 import engine.gpu.context : GpuContext;
 import engine.gpu.ibl : IblEnvironment;
 import engine.gpu.pipeline : BlendMode, Pipeline3D, RenderState, SurfacePipelines, TexInstanceData,
@@ -297,7 +297,8 @@ struct FrameUniforms {
     uint probeCount = 0;
     /// Bit 0: clustered forward culling enabled (1 = cluster lookup, 0 = linear fallback).
     uint clusteredFlags = 1;
-    uint _probePad1 = 0;
+    /// Visible decals in the clustered decal buffer (0 skips the lookup).
+    uint decalCount = 0;
     uint _probePad2 = 0;
     GpuReflectionProbeUbo[MAX_REFLECTION_PROBES] probes;
 
@@ -318,6 +319,17 @@ struct Scene3DTextured {
     /// Shared water data (frame binding 10, `common/waves.wgsl`).
     private WGPUBuffer waterDataBuf;
     private ClusteredLightCuller clusterCuller;
+    // Clustered decals (frame bindings 16..19): placeholders until a decal set is attached.
+    private WGPUBuffer defaultDecalBuf;
+    private WGPUTexture defaultDecalTex;
+    private WGPUTextureView defaultDecalView;
+    private WGPUSampler defaultDecalSampler;
+    private WGPUBuffer decalBuf;
+    private ulong decalBufBytes;
+    private WGPUTextureView decalAlbedoView, decalNormalView, decalOrmView;
+    private WGPUSampler decalSampler;
+    private uint decalCount;
+    private bool decalsAttached;
     private bool clusteredEnabled = true;
     private WGPUBindGroup frameBindGroup;
     private WGPUBindGroup iblBindGroup;
@@ -569,6 +581,7 @@ struct Scene3DTextured {
         GpuWaterData noWater;
         updateBuffer(s.queue, s.waterDataBuf, &noWater, WATER_DATA_SIZE);
         s.clusterCuller = ClusteredLightCuller.create(device, s.queue);
+        s.createDefaultDecals(device);
 
         s.frameData = FrameUniforms.init;
         s.frameData.viewProj = Mat4.identity().m;
@@ -2148,10 +2161,11 @@ struct Scene3DTextured {
         if (localLightsDirty) {
             ensureLocalLightStorageUploaded();
         }
+        frameData.decalCount = decalCount;
         updateBuffer(queue, frameUniformBuf, (&frameData)[0 .. 1]);
         zUniforms.close();
 
-        if (clusteredEnabled && (frameData.pointCount > 0 || frameData.spotCount > 0)) {
+        if (decalCount > 0 || (clusteredEnabled && (frameData.pointCount > 0 || frameData.spotCount > 0))) {
             auto zCluster = profileZone!"scene.end.clusterCull"();
             frame.suspendScenePass();
             auto gCluster = gpuScope!"gpu.clusterCull"(frame.encoder);
@@ -2160,7 +2174,8 @@ struct Scene3DTextured {
                 pointLightsBuf, pointLightBufCap * GpuPointLightUbo.sizeof,
                 spotLightsBuf, spotLightBufCap * GpuSpotLightUbo.sizeof,
                 lightBufGen,
-                frameCamera, frameData.pointCount, frameData.spotCount);
+                frameCamera, frameData.pointCount, frameData.spotCount,
+                decalBuf, decalBufBytes, decalCount);
             gCluster.close();
             frame.resumeScenePass();
         }
@@ -2524,6 +2539,8 @@ struct Scene3DTextured {
         s.sprite = m.sprite;
         s.normalXy = m.normalXy;
         s.thin = !m.thin ? 0 : s.depthWrite ? 1 : 2;
+        // Blended surfaces without depth write (puddles, particles) receive no decals.
+        s.decals = decalsAttached && !m.sprite && s.depthWrite;
         if (ambientAlphaPass != 0 && !m.transmissive && s.depthWrite
                 && (s.blend == BlendMode.opaque || s.alphaMask
                     || (s.blend == BlendMode.alpha && ambientAlphaPass == 2)))
@@ -2708,6 +2725,11 @@ struct Scene3DTextured {
         pointLightsStaging.release();
         spotLightsStaging.release();
         clusterCuller.destroy();
+        if (defaultDecalView !is null) { wgpuTextureViewRelease(defaultDecalView); defaultDecalView = null; }
+        if (defaultDecalTex !is null) { wgpuTextureRelease(defaultDecalTex); defaultDecalTex = null; }
+        if (defaultDecalSampler !is null) { wgpuSamplerRelease(defaultDecalSampler); defaultDecalSampler = null; }
+        destroyBuffer(defaultDecalBuf);
+        defaultDecalBuf = null;
         staticCuller.destroy();
         destroyBuffer(waterDataBuf);
         waterDataBuf = null;
@@ -2872,6 +2894,48 @@ struct Scene3DTextured {
         wgpuCommandBufferRelease(cmd);
     }
 
+    private void createDefaultDecals(WGPUDevice dev) @trusted {
+        defaultDecalBuf = createStorageBuffer(dev, DECAL_RECORD_SIZE);
+        WGPUTextureDescriptor td;
+        td.usage = WGPUTextureUsage.textureBinding;
+        td.dimension = WGPUTextureDimension.dim2D;
+        td.size = WGPUExtent3D(1, 1, 1);
+        td.format = WGPUTextureFormat.rgba8Unorm;
+        defaultDecalTex = wgpuDeviceCreateTexture(dev, &td);
+        WGPUTextureViewDescriptor vd;
+        vd.format = td.format;
+        vd.dimension = WGPUTextureViewDimension.dim2DArray;
+        defaultDecalView = wgpuTextureCreateView(defaultDecalTex, &vd);
+        WGPUSamplerDescriptor sd;
+        defaultDecalSampler = wgpuDeviceCreateSampler(dev, &sd);
+        decalBuf = defaultDecalBuf;
+        decalBufBytes = DECAL_RECORD_SIZE;
+        decalAlbedoView = decalNormalView = decalOrmView = defaultDecalView;
+        decalSampler = defaultDecalSampler;
+    }
+
+    /// Bind a decal set (`engine.graphics.decals.DecalRenderer.attach`). Lit,
+    /// depth-writing surfaces switch to the decal pipelines from the next frame.
+    package(engine) void setDecalResources(WGPUBuffer records, ulong bytes, WGPUTextureView albedo,
+                                           WGPUTextureView normal, WGPUTextureView orm, WGPUSampler sampler) nothrow @nogc {
+        decalsAttached = records !is null;
+        decalBuf = decalsAttached ? records : defaultDecalBuf;
+        decalBufBytes = decalsAttached ? bytes : DECAL_RECORD_SIZE;
+        decalAlbedoView = decalsAttached ? albedo : defaultDecalView;
+        decalNormalView = decalsAttached ? normal : defaultDecalView;
+        decalOrmView = decalsAttached ? orm : defaultDecalView;
+        decalSampler = decalsAttached ? sampler : defaultDecalSampler;
+        decalCount = 0;
+        // The frame and culling bind groups are rebuilt by the next `end`.
+        lightBufGen++;
+    }
+
+    /// A decal set is attached: lit shaders need their decal variant.
+    package(engine) bool receivesDecals() const nothrow @nogc { return decalsAttached; }
+
+    /// Records of this frame in the decal buffer.
+    package(engine) void setDecalCount(uint count) nothrow @nogc { decalCount = count; }
+
     private void rebuildFrameBindGroup(
         WGPUSampler shadowSampler,
         WGPUTextureView dirView,
@@ -2946,6 +3010,17 @@ struct Scene3DTextured {
         entries[15].buffer = clusterCuller.indicesBuffer();
         entries[15].offset = 0;
         entries[15].size = ClusteredLightCuller.indicesBufferSize();
+        entries[16].binding = 16;
+        entries[16].buffer = decalBuf;
+        entries[16].size = decalBufBytes;
+        entries[17].binding = 17;
+        entries[17].textureView = decalAlbedoView;
+        entries[18].binding = 18;
+        entries[18].textureView = decalNormalView;
+        entries[19].binding = 19;
+        entries[19].sampler = decalSampler;
+        entries[20].binding = 20;
+        entries[20].textureView = decalOrmView;
 
         WGPUBindGroupDescriptor desc;
         desc.layout = pipeline.frameBindGroupLayout;

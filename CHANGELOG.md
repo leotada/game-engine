@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Material decals (`docs/graphics.md`, "Material decals")
+
+- **Decals are applied by the lit shaders before lighting**, culled into the light clusters, instead of being drawn
+  as a screen-space pass. They now show on SSR materials and glass, which that pass ran before (Viatura VI: bullet
+  holes and scratches vanished on car paint, chrome and windows), and are lit like the rest of the surface.
+- **Material response** (`DecalStyle`): `normalBlend`, `coatRemoval`, `transmissionBlock`; `wetness` now scales the
+  surface's rain response. `DecalRenderer.create` takes optional per-texel ORM layers.
+- **Receiver channels:** `DecalStyle.channels` against `MaterialParams.decalChannels` and
+  `TerrainRenderSettings.decalChannels`.
+- **Breaking:** `DecalRenderer.attach(scene)` replaces `attach(scene, renderer, system)`. `decal_pbr.wgsl` and the
+  decal post-opaque draw are gone. Decals look different (full surface lighting). Custom hook geometry no longer
+  receives them unless it includes `common/decals.wgsl`. `MaterialParams._pad15` is now `decalChannels`.
+- `render-check` gains `decals`.
+
 ### Background jobs (`docs/game-development-guide.md` §7.3, `docs/profiling.md`)
 
 - **`engine.core.jobs.JobQueue`**: a fixed-capacity queue of `@safe nothrow` jobs run by worker threads.

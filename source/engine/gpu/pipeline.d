@@ -2,6 +2,7 @@
 module engine.gpu.pipeline;
 
 import bindings.wgpu;
+import engine.gpu.clustered : DECAL_RECORD_SIZE;
 import engine.gpu.shader;
 import engine.gpu.shaders;
 import engine.core.log;
@@ -397,8 +398,9 @@ enum FRAME_UNIFORMS_SIZE = 1024;
 /// Entries in the frame bind group (@group(0)): uniforms, shadow sampler,
 /// 7 shadow maps, point lights (9), shared water data (10),
 /// opaque scene color pyramid (11), opaque scene depth (12),
-/// spot lights (13), cluster grid (14), and cluster light indices (15).
-enum uint FRAME_BINDING_COUNT = 16;
+/// spot lights (13), cluster grid (14), cluster light indices (15), and the
+/// decal records (16), albedo and normal arrays (17, 18), sampler (19) and ORM array (20).
+enum uint FRAME_BINDING_COUNT = 21;
 /// MaterialParams UBO size (OpenPBR v1.1 + OPBR-6/7/8 block + surface options + hex-tiling, 16 × vec4<f32> = 256 bytes).
 enum MATERIAL_PARAMS_SIZE = 256;
 /// Entries in the material bind group (@group(1)): params UBO, sampler,
@@ -445,6 +447,8 @@ struct RenderState {
     package(engine) bool normalXy = false;
     /// Set by the engine for `MaterialFlags.thin`: 1 = dithered coverage, 2 = alpha.
     package(engine) ubyte thin = 0;
+    /// Set by the engine on surfaces that receive decals while a decal set is attached.
+    package(engine) bool decals = false;
 
     bool isDefault() const pure nothrow @nogc { return this == RenderState.init; }
 }
@@ -531,6 +535,23 @@ Pipeline3D createTexturedPipeline3D(WGPUDevice device, WGPUTextureFormat surface
     frameEntries[15].visibility = WGPUShaderStage.fragment;
     frameEntries[15].buffer.type = WGPUBufferBindingType.readOnlyStorage;
     frameEntries[15].buffer.minBindingSize = 4; // u32 light index
+
+    frameEntries[16].binding = 16;
+    frameEntries[16].visibility = WGPUShaderStage.fragment;
+    frameEntries[16].buffer.type = WGPUBufferBindingType.readOnlyStorage;
+    frameEntries[16].buffer.minBindingSize = DECAL_RECORD_SIZE;
+
+    static immutable uint[3] decalMaps = [17, 18, 20];
+    foreach (i; decalMaps) {
+        frameEntries[i].binding = i;
+        frameEntries[i].visibility = WGPUShaderStage.fragment;
+        frameEntries[i].texture.sampleType = WGPUTextureSampleType.float_;
+        frameEntries[i].texture.viewDimension = WGPUTextureViewDimension.dim2DArray;
+    }
+
+    frameEntries[19].binding = 19;
+    frameEntries[19].visibility = WGPUShaderStage.fragment;
+    frameEntries[19].sampler.type = WGPUSamplerBindingType.filtering;
 
     WGPUBindGroupLayoutDescriptor frameBglDesc;
     frameBglDesc.entryCount = FRAME_BINDING_COUNT;
@@ -747,11 +768,12 @@ private WGPURenderPipeline createTexturedDrawPipelineWithAttrs(
     fragState.entryPoint = wgpuStringView("fs_main");
     fragState.targetCount = 1;
     fragState.targets = &colorTarget;
-    WGPUConstantEntry[5] constants;
+    WGPUConstantEntry[6] constants;
     if (state.alphaMask) constants[fragState.constantCount++].key = wgpuStringView("ALPHA_MASK");
     if (state.ambientAlpha) constants[fragState.constantCount++].key = wgpuStringView("AMBIENT_ALPHA");
     if (state.sprite) constants[fragState.constantCount++].key = wgpuStringView("SPRITE_FEATURES");
     if (state.normalXy) constants[fragState.constantCount++].key = wgpuStringView("NORMAL_XY");
+    if (state.decals) constants[fragState.constantCount++].key = wgpuStringView("DECALS");
     foreach (ref c; constants) c.value = 1;
     WGPUConstantEntry thin;
     if (state.thin) {

@@ -2,15 +2,16 @@
 ///
 /// `DecalSystem` is a fixed-capacity POD ring buffer: `spawn` overwrites the
 /// oldest decal when full, `update` ages decals and fades them out at the end
-/// of their lifetime. `DecalRenderer` draws the visible ones as instanced
-/// oriented boxes after the opaque pass (terrain included): it snapshots the
-/// opaque depth, reconstructs the surface in the fragment shader, projects it
-/// along the decal's local Z and lights it like the scene (CSM, lights, IBL,
-/// fog, wetness). No allocation after creation.
+/// of their lifetime. `DecalRenderer` uploads the visible ones; they are culled
+/// into the light clusters and applied by the lit shaders **before lighting**
+/// (`common/decals.wgsl`), so a decal changes the surface material (color,
+/// normal, roughness, metalness) and is lit once, with the rest of it. Every
+/// lit surface that writes depth receives decals, terrain included. No
+/// allocation after creation.
 ///
 ///   auto decals = DecalSystem.create(1024);
 ///   auto dr = DecalRenderer.create(gpu, scene, albedoLayers, normalLayers, 256);
-///   dr.attach(scene, app.renderer, decals);   // after dr reached its final address
+///   dr.attach(scene);
 ///   decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);
 ///   // per frame, before scene.end:  decals.update(dt); dr.update(decals, camera);
 module engine.graphics.decals;
@@ -21,9 +22,8 @@ import bindings.wgpu;
 import engine.core.log;
 import engine.core.pod : isPod, Pod;
 import engine.gpu.context : GpuContext;
-import engine.gpu.renderer : FrameContext, Renderer, SnapshotParts;
-import engine.gpu.shader : createShaderModule;
-import engine.gpu.shaders : decalPbrShaderSource;
+import engine.devtools.profiler : profileZone;
+import engine.gpu.clustered : DECAL_RECORD_SIZE;
 import engine.graphics.texture : Sampler, SamplerDesc, TextureArray, TextureDesc, TextureFilter, TextureWrap;
 import engine.math.frustum : Frustum;
 import engine.math.vec : Vec2, Vec3;
@@ -32,21 +32,24 @@ import engine.scene.scene3d_textured : Scene3DTextured;
 
 @safe:
 
-import engine.devtools.profiler : profileZone;
-import engine.gpu.gpu_profiler : gpuFrameScope;
-
-/// Per-instance GPU data (176 bytes, 11 vec4 attributes).
+/// GPU record of one decal (192 bytes, WGSL `DecalData`).
 struct DecalInstanceGpu {
     float[16] model;
     float[16] invModel;
     float[4] tint = [1, 1, 1, 1];
     /// layer, opacity (after fades), angle-fade start (cos), normal strength.
     float[4] params = [0, 1, 0.3f, 1];
-    /// roughness, metallic, wetness response, unused.
+    /// roughness, metallic, wetness response, bounding radius (set by `gather`).
     float[4] params2 = [0.8f, 0, 1, 0];
+    /// clear coat removal, transmission blocking, normal blend.
+    float[3] params3 = [1, 1, 0];
+    uint channels = uint.max;
 }
 
-static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == 176);
+static assert(isPod!DecalInstanceGpu && DecalInstanceGpu.sizeof == DECAL_RECORD_SIZE);
+
+/// Decals one camera can show (`clustered_cull_cs.wgsl` `MAX_DECALS`).
+enum uint MAX_VISIBLE_DECALS = 2048;
 
 /// Optional spawn parameters.
 struct DecalStyle {
@@ -55,7 +58,10 @@ struct DecalStyle {
     /// Faces whose normal is more than ~acos(angleFade) away from the
     /// projection axis fade out (prevents stretching on steep faces).
     float angleFade = 0.35f;
+    /// Strength of the decal normal map.
     float normalStrength = 1.0f;
+    /// Material of the decal where it is opaque. With an ORM array these
+    /// multiply its G and B channels.
     float roughness = 0.8f;
     float metallic = 0.0f;
     /// 0 = ignores rain wetness, 1 = darkens / glosses like the ground.
@@ -64,6 +70,20 @@ struct DecalStyle {
     float lifetime = 0.0f;
     /// Fade-out duration after `lifetime`.
     float fadeOut = 2.0f;
+    /// Share of the surface's clear coat the decal removes (paint under a
+    /// scratch or mud loses its glossy layer). 0 keeps the coat on top.
+    float coatRemoval = 1.0f;
+    /// Share of the surface's transmission the decal blocks: 1 makes glass
+    /// opaque under it (holes, paint), 0 leaves it see-through (tinted by the
+    /// decal color).
+    float transmissionBlock = 1.0f;
+    /// 0 adds the decal normal over the surface's detail, 1 replaces it (the
+    /// surface becomes flat under the decal, plus the decal normal).
+    float normalBlend = 0.0f;
+    /// The decal paints a surface when these bits and the surface's
+    /// `decalChannels` (`MaterialParams`, `TerrainRenderSettings`) share one.
+    /// Both default to every channel.
+    uint channels = uint.max;
 }
 
 struct Decal {
@@ -117,6 +137,8 @@ struct DecalSystem {
         d.gpu.tint = style.tint;
         d.gpu.params = [cast(float) layer, style.opacity, style.angleFade, style.normalStrength];
         d.gpu.params2 = [style.roughness, style.metallic, style.wetness, 0];
+        d.gpu.params3 = [style.coatRemoval, style.transmissionBlock, style.normalBlend];
+        d.gpu.channels = style.channels;
         d.center = position;
         d.radius = 0.5f * sqrt(size.x * size.x + size.y * size.y + depth * depth);
         return slot;
@@ -152,12 +174,16 @@ struct DecalSystem {
         }
     }
 
-    /// Fill `visible` with the decals intersecting `view`. Returns the count.
+    /// Fill `visible` with the decals intersecting `view`, oldest first (a later
+    /// record covers an earlier one). Returns the count.
     uint gather(ref const Frustum view) pure nothrow @nogc {
         uint n = 0;
-        foreach (ref d; ring) {
+        // From `head`: the oldest slot first, so a higher index is a newer decal.
+        foreach (i; 0 .. ring.length) {
+            auto d = &ring[(head + i) % ring.length];
             if (!d.alive || !view.intersectsSphere(d.center, d.radius)) continue;
-            visible[n++] = d.gpu;
+            visible[n] = d.gpu;
+            visible[n++].params2[3] = d.radius; // cluster culling pretest
         }
         visibleCount = n;
         return n;
@@ -190,33 +216,29 @@ void buildMatrices(Vec3 pos, Vec3 normal, Vec2 size, float depth, float rotation
            -Xi.dot(pos), -Yi.dot(pos), -Zi.dot(pos), 1];
 }
 
-/// GPU side: pipeline, decal texture arrays, instance buffer.
+/// GPU side: decal texture arrays and the record buffer.
 struct DecalRenderer {
     private WGPUDevice device;
     private WGPUQueue queue;
-    private TextureArray albedo, normal;
+    private TextureArray albedo, normal, orm;
     private Sampler sampler;
-    private WGPUShaderModule module_;
-    private WGPUBindGroupLayout layout;
-    private WGPUPipelineLayout pipeLayout;
-    private WGPURenderPipeline pipeline;
-    private WGPUBindGroup bindGroup;
-    private WGPUTextureView boundDepth;
-    private WGPUBuffer instanceBuf;
-    private uint instanceCapacity;
+    private WGPUBuffer recordBuf;
+    private uint recordCapacity;
     private uint drawCount;
     private Scene3DTextured* scene;
-    private Renderer* renderer;
-    private DecalSystem* system;
 
     @disable this(this);
 
     /// `albedoLayers` (RGBA, alpha = coverage) and `normalLayers` are
-    /// `size²` RGBA8 each. `capacity` must be ≥ the system capacity.
+    /// `size²` RGBA8 each. `capacity` must be ≥ the system capacity; one camera
+    /// shows at most `MAX_VISIBLE_DECALS` of them (the newest).
     /// `srgbAlbedo` marks the albedo RGB as sRGB color (coverage alpha stays linear).
+    /// `ormLayers` (optional, same count and size) give per-texel occlusion,
+    /// roughness and metalness; without them the style values apply as they are.
     static DecalRenderer create(ref GpuContext gpu, ref Scene3DTextured scene,
                                 scope const(ubyte)[][] albedoLayers, scope const(ubyte)[][] normalLayers,
-                                uint size, uint capacity, bool srgbAlbedo = false) @trusted {
+                                uint size, uint capacity, bool srgbAlbedo = false,
+                                scope const(ubyte)[][] ormLayers = null) @trusted {
         DecalRenderer r;
         r.device = gpu.getDevice();
         r.queue = gpu.getQueue();
@@ -227,154 +249,62 @@ struct DecalRenderer {
         cd.srgb = srgbAlbedo;
         r.albedo = TextureArray.fromLayers(gpu, albedoLayers, size, size, cd);
         r.normal = TextureArray.fromLayers(gpu, normalLayers, size, size, nd);
+        TextureDesc od;
+        od.generateMips = true;
+        if (ormLayers.length) {
+            assert(ormLayers.length == albedoLayers.length);
+            r.orm = TextureArray.fromLayers(gpu, ormLayers, size, size, od);
+        } else {
+            // One white slice: layer indices clamp to it.
+            static immutable ubyte[4] white = [255, 255, 255, 255];
+            const(ubyte)[][1] one = [white[]];
+            r.orm = TextureArray.fromLayers(gpu, one[], 1, 1, od);
+        }
         r.sampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.clamp, 4));
 
-        r.module_ = createShaderModule(r.device, decalPbrShaderSource);
-        if (r.module_ is null) fatal("Decal shader compile failed");
-        enum fs = WGPUShaderStage.fragment;
-        WGPUBindGroupLayoutEntry[4] e;
-        e[0].binding = 0; e[0].visibility = fs;
-        e[0].texture.sampleType = WGPUTextureSampleType.depth;
-        e[0].texture.viewDimension = WGPUTextureViewDimension.dim2D;
-        e[1].binding = 1; e[1].visibility = fs; e[1].sampler.type = WGPUSamplerBindingType.filtering;
-        foreach (k; 2 .. 4) {
-            e[k].binding = k; e[k].visibility = fs;
-            e[k].texture.sampleType = WGPUTextureSampleType.float_;
-            e[k].texture.viewDimension = WGPUTextureViewDimension.dim2DArray;
-        }
-        WGPUBindGroupLayoutDescriptor ld;
-        ld.entryCount = e.length;
-        ld.entries = e.ptr;
-        r.layout = wgpuDeviceCreateBindGroupLayout(r.device, &ld);
-        WGPUBindGroupLayout[3] layouts = [scene.frameLayout(), r.layout, scene.iblLayout()];
-        WGPUPipelineLayoutDescriptor pld;
-        pld.bindGroupLayoutCount = 3;
-        pld.bindGroupLayouts = layouts.ptr;
-        r.pipeLayout = wgpuDeviceCreatePipelineLayout(r.device, &pld);
-
-        WGPUVertexAttribute[11] attrs;
-        foreach (i, ref a; attrs) {
-            a.format = WGPUVertexFormat.float32x4;
-            a.offset = i * 16;
-            a.shaderLocation = cast(uint) i;
-        }
-        WGPUVertexBufferLayout vbl;
-        vbl.arrayStride = DecalInstanceGpu.sizeof;
-        vbl.stepMode = WGPUVertexStepMode.instance_;
-        vbl.attributeCount = attrs.length;
-        vbl.attributes = attrs.ptr;
-
-        WGPUBlendState blend;
-        blend.color.operation = WGPUBlendOperation.add;
-        blend.color.srcFactor = WGPUBlendFactor.one;
-        blend.color.dstFactor = WGPUBlendFactor.oneMinusSrcAlpha;
-        blend.alpha.operation = WGPUBlendOperation.add;
-        blend.alpha.srcFactor = WGPUBlendFactor.zero;
-        blend.alpha.dstFactor = WGPUBlendFactor.one;
-        WGPUColorTargetState target;
-        target.format = Renderer.sceneFormat();
-        target.blend = &blend;
-        target.writeMask = WGPUColorWriteMask.all;
-        WGPUFragmentState fst;
-        fst.module_ = r.module_;
-        fst.entryPoint = wgpuStringView("fs_main");
-        fst.targetCount = 1;
-        fst.targets = &target;
-        WGPUDepthStencilState depth;
-        depth.format = WGPUTextureFormat.depth24Plus;
-        depth.depthWriteEnabled = WGPUOptionalBool.false_;
-        depth.depthCompare = WGPUCompareFunction.always;
-
-        WGPURenderPipelineDescriptor pd;
-        pd.layout = r.pipeLayout;
-        pd.vertex.module_ = r.module_;
-        pd.vertex.entryPoint = wgpuStringView("vs_main");
-        pd.vertex.bufferCount = 1;
-        pd.vertex.buffers = &vbl;
-        pd.fragment = &fst;
-        pd.primitive.topology = WGPUPrimitiveTopology.triangleList;
-        pd.primitive.frontFace = WGPUFrontFace.ccw;
-        pd.primitive.cullMode = WGPUCullMode.front;
-        pd.depthStencil = &depth;
-        r.pipeline = wgpuDeviceCreateRenderPipeline(r.device, &pd);
-        if (r.pipeline is null) fatal("Decal pipeline creation failed");
-
-        r.instanceCapacity = capacity;
+        r.recordCapacity = capacity;
         WGPUBufferDescriptor bd;
         bd.size = cast(ulong) capacity * DecalInstanceGpu.sizeof;
-        bd.usage = WGPUBufferUsage.vertex | WGPUBufferUsage.copyDst;
-        r.instanceBuf = wgpuDeviceCreateBuffer(r.device, &bd);
+        bd.usage = WGPUBufferUsage.storage | WGPUBufferUsage.copyDst;
+        r.recordBuf = wgpuDeviceCreateBuffer(r.device, &bd);
         info("Decal renderer: ", albedoLayers.length, " layers ", size, "², capacity ", capacity);
         return r;
     }
 
-    /// Register the post-opaque hook. `this`, `scene`, `renderer` and
-    /// `system` must not move afterwards.
-    void attach(ref Scene3DTextured scene, ref Renderer renderer, ref DecalSystem system) @trusted {
+    /// Bind the decals to `scene`, which must not move afterwards.
+    void attach(ref Scene3DTextured scene) @trusted {
         this.scene = &scene;
-        this.renderer = &renderer;
-        this.system = &system;
-        scene.addPostOpaqueHook(&draw);
+        scene.setDecalResources(recordBuf, cast(ulong) recordCapacity * DecalInstanceGpu.sizeof,
+                                albedo.view, normal.view, orm.view, sampler.sampler);
     }
 
-    /// Instances drawn last frame.
+    /// Decals uploaded by the last `update`.
     uint drawnCount() const nothrow @nogc { return drawCount; }
 
-    /// Cull against the camera and upload the visible instances.
+    /// Cull against the camera and upload the visible records (before `scene.end`).
     void update(ref DecalSystem sys, ref const Camera camera) nothrow @nogc @trusted {
         auto z = profileZone!"decals.update"();
         immutable f = Frustum.fromViewProj(camera.viewProjection());
         uint n = sys.gather(f);
-        if (n > instanceCapacity) n = instanceCapacity;
-        if (n > 0) wgpuQueueWriteBuffer(queue, instanceBuf, 0, sys.visible.ptr, n * DecalInstanceGpu.sizeof);
+        immutable limit = recordCapacity < MAX_VISIBLE_DECALS ? recordCapacity : MAX_VISIBLE_DECALS;
+        immutable first = n > limit ? n - limit : 0; // keep the newest
+        n -= first;
+        if (n > 0) wgpuQueueWriteBuffer(queue, recordBuf, 0, sys.visible.ptr + first, n * DecalInstanceGpu.sizeof);
         drawCount = n;
-    }
-
-    private void draw(ref FrameContext frame) nothrow @nogc @trusted {
-        if (drawCount == 0 || renderer is null || scene is null || !frame.valid) return;
-        auto z = profileZone!"decals.draw"();
-        auto g = gpuFrameScope!"gpu.decals"(frame);
-        renderer.snapshotOpaque(frame, SnapshotParts.depth); // the decals only read depth
-        auto depthView = renderer.opaqueDepthView();
-        if (depthView is null) return;
-        if (depthView !is boundDepth) {
-            if (bindGroup !is null) wgpuBindGroupRelease(bindGroup);
-            WGPUBindGroupEntry[4] e;
-            e[0].binding = 0; e[0].textureView = depthView;
-            e[1].binding = 1; e[1].sampler = sampler.sampler;
-            e[2].binding = 2; e[2].textureView = albedo.view;
-            e[3].binding = 3; e[3].textureView = normal.view;
-            WGPUBindGroupDescriptor d;
-            d.layout = layout;
-            d.entryCount = e.length;
-            d.entries = e.ptr;
-            bindGroup = wgpuDeviceCreateBindGroup(device, &d);
-            boundDepth = depthView;
-        }
-        frame.setPipeline(pipeline);
-        frame.setBindGroup(0, scene.frameGroup());
-        frame.setBindGroup(1, bindGroup);
-        frame.setBindGroup(2, scene.iblGroup());
-        frame.setVertexBuffer(0, instanceBuf, cast(ulong) instanceCapacity * DecalInstanceGpu.sizeof);
-        frame.draw(36, drawCount);
+        if (scene !is null) scene.setDecalCount(n);
     }
 
     void detach() nothrow @nogc {
+        if (scene !is null) scene.setDecalResources(null, 0, null, null, null, null);
         scene = null;
-        renderer = null;
-        system = null;
     }
 
     void destroy() nothrow @nogc @trusted {
         detach();
-        if (bindGroup !is null) { wgpuBindGroupRelease(bindGroup); bindGroup = null; }
-        if (pipeline !is null) { wgpuRenderPipelineRelease(pipeline); pipeline = null; }
-        if (pipeLayout !is null) { wgpuPipelineLayoutRelease(pipeLayout); pipeLayout = null; }
-        if (layout !is null) { wgpuBindGroupLayoutRelease(layout); layout = null; }
-        if (module_ !is null) { wgpuShaderModuleRelease(module_); module_ = null; }
-        if (instanceBuf !is null) { wgpuBufferRelease(instanceBuf); instanceBuf = null; }
+        if (recordBuf !is null) { wgpuBufferRelease(recordBuf); recordBuf = null; }
         albedo.destroy();
         normal.destroy();
+        orm.destroy();
         sampler.destroy();
     }
 }
@@ -497,4 +427,20 @@ unittest {
     auto vp = Mat4.ortho(-5, 5, -5, 5, -20, 20);
     auto f = Frustum.fromViewProj(vp);
     assert(s.gather(f) == 1);
+}
+
+unittest {
+    // Records go out oldest first, so the newest decal covers the others,
+    // also after the ring wrapped around.
+    import engine.math.mat : Mat4;
+    auto vp = Mat4.ortho(-10, 10, -10, 10, -20, 20);
+    auto f = Frustum.fromViewProj(vp);
+    auto s = DecalSystem.create(3);
+    foreach (layer; 0 .. 5) s.spawn(Vec3(0, 0, 0), Vec3(0, 1, 0), Vec2(1, 1), 1, 0, layer);
+    assert(s.gather(f) == 3);
+    foreach (i; 0 .. 3) assert(s.visible[i].params[0] == i + 2);
+    assert(s.visible[0].params2[3] > 0);
+    s.kill(0); // layer 3
+    assert(s.gather(f) == 2);
+    assert(s.visible[0].params[0] == 2 && s.visible[1].params[0] == 4);
 }

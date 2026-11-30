@@ -51,6 +51,8 @@ struct TerrainRenderSettings {
     float macroRoughness = 0.0f;
     float macroSize = 40.0f;
     bool castShadows = true;
+    /// Decals that paint the terrain (`DecalStyle.channels`).
+    uint decalChannels = uint.max;
 }
 
 /// Per-frame counters.
@@ -63,7 +65,7 @@ struct TerrainStats {
 
 struct TerrainRenderer {
     enum uint MAX_SHADOW_VIEWS = 8;
-    private enum uint PARAMS_SIZE = 224;
+    private enum uint PARAMS_SIZE = 240;
 
     private WGPUDevice device;
     private WGPUQueue queue;
@@ -78,8 +80,9 @@ struct TerrainRenderer {
     private WGPUShaderModule mainModule, shadowModule;
     private WGPUBindGroupLayout mainLayout, shadowLayout;
     private WGPUPipelineLayout mainPipeLayout, shadowPipeLayout;
-    private WGPURenderPipeline mainPipe, shadowPipe;
-    private WGPURenderPipeline aoPipe; /// created when GTAO first runs
+    /// Color pipelines by variant: bit 0 = GTAO alpha, bit 1 = decals; created on first use.
+    private WGPURenderPipeline[4] mainPipes;
+    private WGPURenderPipeline shadowPipe;
     private WGPUBindGroup mainBg, shadowBg;
 
     private float[PARAMS_SIZE / 4] params;
@@ -199,8 +202,10 @@ struct TerrainRenderer {
         if (ch.visibleCount == 0) return;
         auto z = profileZone!"terrain.draw"();
         auto g = gpuFrameScope!"gpu.terrain"(frame);
-        if (scene.writesAmbientAlpha && aoPipe is null) aoPipe = createMainPipe(true);
-        frame.setPipeline(scene.writesAmbientAlpha ? aoPipe : mainPipe);
+        immutable variant = (scene.writesAmbientAlpha ? 1 : 0) | (scene.receivesDecals ? 2 : 0);
+        if (mainPipes[variant] is null)
+            mainPipes[variant] = createMainPipe((variant & 1) != 0, (variant & 2) != 0);
+        frame.setPipeline(mainPipes[variant]);
         frame.setBindGroup(0, scene.frameGroup());
         frame.setBindGroup(1, mainBg);
         frame.setBindGroup(2, scene.iblGroup());
@@ -257,6 +262,7 @@ struct TerrainRenderer {
         params[52 .. 56] = [settings.macroBrightness, settings.macroRoughness,
                             macroOn ? 1.0f / settings.macroSize : 0.0f, settings.macroSaturation];
         params[40 .. 44] = [cast(float) m.layerCount, settings.blendDepth, settings.detileScale, settings.normalStrength];
+        () @trusted { *cast(uint*) &params[56] = settings.decalChannels; }();
     }
 
     private void createPipelines(ref Scene3DTextured scene) @trusted {
@@ -310,7 +316,7 @@ struct TerrainRenderer {
         vbl.attributeCount = 1;
         vbl.attributes = &attr;
 
-        mainPipe = createMainPipe(false);
+        mainPipes[0] = createMainPipe(false, false);
 
         WGPUDepthStencilState sdepth;
         sdepth.format = WGPUTextureFormat.depth32Float;
@@ -332,8 +338,9 @@ struct TerrainRenderer {
         if (shadowPipe is null) fatal("Terrain shadow pipeline creation failed");
     }
 
-    /// Color pipeline; `ambientAlpha` selects the GTAO variant.
-    private WGPURenderPipeline createMainPipe(bool ambientAlpha) nothrow @nogc @trusted {
+    /// Color pipeline; `ambientAlpha` selects the GTAO variant, `decals` the
+    /// one that applies the clustered decals.
+    private WGPURenderPipeline createMainPipe(bool ambientAlpha, bool decals) nothrow @nogc @trusted {
         WGPUVertexAttribute attr = { format: WGPUVertexFormat.float32x4, offset: 0, shaderLocation: 0 };
         WGPUVertexBufferLayout vbl;
         vbl.arrayStride = TerrainChunkInstance.sizeof;
@@ -349,13 +356,11 @@ struct TerrainRenderer {
         fst.entryPoint = wgpuStringView("fs_main");
         fst.targetCount = 1;
         fst.targets = &target;
-        WGPUConstantEntry constant;
-        constant.key = wgpuStringView("AMBIENT_ALPHA");
-        constant.value = 1;
-        if (ambientAlpha) {
-            fst.constantCount = 1;
-            fst.constants = &constant;
-        }
+        WGPUConstantEntry[2] constants;
+        if (ambientAlpha) constants[fst.constantCount++].key = wgpuStringView("AMBIENT_ALPHA");
+        if (decals) constants[fst.constantCount++].key = wgpuStringView("DECALS");
+        foreach (ref c; constants) c.value = 1;
+        fst.constants = constants.ptr;
         WGPUDepthStencilState depth;
         depth.format = WGPUTextureFormat.depth24Plus;
         depth.depthWriteEnabled = WGPUOptionalBool.true_;
@@ -406,8 +411,8 @@ struct TerrainRenderer {
         detach();
         if (mainBg !is null) { wgpuBindGroupRelease(mainBg); mainBg = null; }
         if (shadowBg !is null) { wgpuBindGroupRelease(shadowBg); shadowBg = null; }
-        if (aoPipe !is null) { wgpuRenderPipelineRelease(aoPipe); aoPipe = null; }
-        if (mainPipe !is null) { wgpuRenderPipelineRelease(mainPipe); mainPipe = null; }
+        foreach (ref p; mainPipes)
+            if (p !is null) { wgpuRenderPipelineRelease(p); p = null; }
         if (shadowPipe !is null) { wgpuRenderPipelineRelease(shadowPipe); shadowPipe = null; }
         if (mainPipeLayout !is null) { wgpuPipelineLayoutRelease(mainPipeLayout); mainPipeLayout = null; }
         if (shadowPipeLayout !is null) { wgpuPipelineLayoutRelease(shadowPipeLayout); shadowPipeLayout = null; }

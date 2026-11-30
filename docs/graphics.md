@@ -597,7 +597,7 @@ OW-3 adds:
 - runtime HDR IBL;
 - global rain wetness;
 - chunked terrain;
-- projected decals.
+- material decals.
 
 Everything stays zero-GC in the frame loop. The reference scene is `dub run --config=outdoor`.
 
@@ -617,10 +617,10 @@ Everything stays zero-GC in the frame loop. The reference scene is `dub run --co
 `Scene3DTextured` scales active unshadowed local lights to **1,024 point lights** (`@group(0) @binding(9)`) and **256 spot lights** (`@group(0) @binding(13)`) while retaining deterministic shadow budgets (**1** dir, **4** point cubemaps, **2** spot maps):
 
 - **Frustum Grid (`16 × 9 × 24` = 3,456 clusters):** Screen tiles map via `frame.viewportRect` (preserving Editor dock panel offsets), and depth slices partition `[nearZ, farZ]` logarithmically via `frame.clusterZParams` ($d_k = \text{near} \cdot (\text{far}/\text{near})^{k/24}$).
-- **Compute Culling (`ClusteredLightCuller`):** At the start of `Scene3DTextured.end()`, when `clusteredEnabled` is true and at least one local light is active, the HDR scene pass suspends cleanly (`FrameContext.suspendScenePass` / `resumeScenePass`) to run two compute passes:
+- **Compute Culling (`ClusteredLightCuller`):** At the start of `Scene3DTextured.end()`, when `clusteredEnabled` is true and at least one local light is active, or decals are visible, the HDR scene pass suspends cleanly (`FrameContext.suspendScenePass` / `resumeScenePass`) to run two compute passes:
   1. `cs_reset` `(1, 1, 1)` clears the GPU atomic index counter in `ClusterState`.
-  2. `cs_cull` `(16, 9, 24)` dispatches one 64-thread workgroup per cluster; thread 0 builds the view-space cluster AABB, all 64 threads test point spheres (`sphereIntersectsAabb`) and spot cones (exact minimum bounding sphere + behind-apex half-space check), and the cluster appends compacted indices into `clusterLightIndices` (`@binding(15)`) while writing its `{offset, pointCount, spotCount}` `ClusterRecord` (`@binding(14)`).
-- **Shader Evaluation:** `textured3d_pbr.wgsl`, `common/simple_pbr.wgsl` (`terrain_pbr.wgsl`, `decal_pbr.wgsl`), and `water_surface.wgsl` all evaluate only the fragment's cluster list via `clusterIndexAt(worldPos, screenXY)` (`common/shadows.wgsl`), with explicit-LOD shadow comparisons (`textureSampleCompareLevel`) for WGSL uniformity compliance and optional runtime linear fallback (`Scene3DTextured.setClusteredCulling(false)`).
+  2. `cs_cull` `(16, 9, 24)` dispatches one 64-thread workgroup per cluster; thread 0 builds the view-space cluster AABB, all 64 threads test point spheres (`sphereIntersectsAabb`) and spot cones (exact minimum bounding sphere + behind-apex half-space check), and the cluster appends compacted indices into `clusterLightIndices` (`@binding(15)`) while writing its `{offset, pointCount, spotCount, decalCount}` `ClusterRecord` (`@binding(14)`). Decals (see [Material decals](#material-decals-enginegraphicsdecals)) are culled by the same pass with an oriented box test, and their indices follow the spot indices, newest first.
+- **Shader Evaluation:** `textured3d_pbr.wgsl`, `common/simple_pbr.wgsl` (`terrain_pbr.wgsl`), and `water_surface.wgsl` all evaluate only the fragment's cluster list via `clusterIndexAt(worldPos, screenXY)` (`common/shadows.wgsl`), with explicit-LOD shadow comparisons (`textureSampleCompareLevel`) for WGSL uniformity compliance and optional runtime linear fallback (`Scene3DTextured.setClusteredCulling(false)`).
 - **Stress Benchmark (`dub run --config=clustered-bench`):** Verified at `1280×720` with **1,024 dynamic point lights + 128 spot lights**: **6.386 ms p50** (`6.974 ms` p95, `103.5 FPS` avg with screenshot frame) vs **15.707 ms p50** (`52.7 FPS`) unclustered (**2.46× median speedup**), with **0 bytes** GC allocation.
 
 ### Cascaded shadow maps (`engine.scene.cascades`)
@@ -695,7 +695,8 @@ Everything stays zero-GC in the frame loop. The reference scene is `dub run --co
 
 - `scene.setWeather(wetness, rain, clouds)` feeds `frame.globalWetness`.
 - `textured3d_pbr.wgsl` applies a water coat: darker albedo, low coat roughness, IOR 1.333. It is weighted by an upward-facing mask and skipped for instances with `custom.w = 1` (sheltered or indoor).
-- Terrain and decals darken and gloss rain-facing surfaces the same way.
+- Terrain darkens and glosses rain-facing surfaces the same way. Decals are part of the surface and get
+  wet with it (`DecalStyle.wetness`).
 
 ### Terrain (`engine.terrain`)
 
@@ -708,28 +709,69 @@ The terrain is a chunked heightmap with PBR splatting:
 
 Full guide: [terrain-guide.md](terrain-guide.md).
 
-### Projected decals (`engine.graphics.decals`)
+### Material decals (`engine.graphics.decals`)
+
+Decals are part of the surface they sit on. They are culled into the light clusters and change the
+surface description **before it is lit**, so there is one lighting path: probes, screen-space
+reflections, shadows, ambient occlusion, rain, water caustics and fog treat the decal like the rest of
+the surface.
 
 - `DecalSystem.create(capacity)` is a POD ring buffer:
   - `spawn(pos, normal, size, depth, rotation, layer, DecalStyle)` overwrites the oldest decal when full;
-  - `update(dt)` handles `lifetime` and `fadeOut`.
-- `DecalRenderer.create(gpu, scene, albedoLayers, normalLayers, size, capacity)`, then `attach(scene, app.renderer, system)`.
+  - `update(dt)` handles `lifetime` and `fadeOut`; `kill(slot)` removes one.
+- `DecalRenderer.create(gpu, scene, albedoLayers, normalLayers, size, capacity, srgbAlbedo, ormLayers)`,
+  then `attach(scene)`. `ormLayers` (optional) hold occlusion, roughness and metalness per texel.
 - Per frame, before `scene.end`: `decals.update(dt); dr.update(decals, camera)`.
-- Decals draw in a `Scene3DTextured.addPostOpaqueHook`, after terrain and opaque geometry and before the sky and transparent objects:
-  - the hook snapshots the opaque depth (`Renderer.snapshotOpaque`);
-  - it draws instanced unit boxes with front-face culling and no depth test;
-  - the fragment shader reconstructs the surface with `invViewProj`;
-  - it discards outside the box and fades by edge and by angle (`DecalStyle.angleFade`), which prevents stretching on steep faces.
-- Decals are lit with the scene lights, CSM, IBL, fog and wetness, and use premultiplied blending.
+- A newer decal covers an older one, in any view. A decal fades by the box edges and by angle
+  (`DecalStyle.angleFade`, against the surface's vertex normal), which prevents stretching on steep faces.
+- Decals live in world space. To carry one on a moving body, rebuild its matrices every frame
+  (`buildMatrices(..., ring[slot].gpu.model, ring[slot].gpu.invModel)`) and set `ring[slot].center`.
 - `proceduralDecalLayers(size, albedo, normal)` gives four demo layers: skid, crack, mud and arrow.
 - `openworld-bench --decals=500` and `outdoor --decals=N` exercise the system.
+
+**Who receives decals:** every lit surface that writes depth: dynamic, static, GPU-culled and skinned
+meshes, surface shaders, terrain, SSR materials and glass (each pane). Unlit materials get the decal
+color. Not painted: blended materials without depth write (puddle films, particles, sprites), water,
+and custom hook pipelines.
+
+**What a decal changes** (`DecalStyle`, over the share of the pixel it covers):
+
+| Field | Effect |
+|:---|:---|
+| `tint`, `opacity` | Base color and coverage (with the albedo layer's alpha) |
+| `roughness`, `metallic` | Replace the surface's; with an ORM array they multiply its G and B |
+| ORM red | Darkens the surface's ambient occlusion |
+| `normalStrength` | Strength of the decal normal map |
+| `normalBlend` | 0 adds the decal normal over the surface detail, 1 replaces that detail |
+| `coatRemoval` (default 1) | Removes the clear coat: scratches and mud lose the glossy layer of paint |
+| `transmissionBlock` (default 1) | Makes glass opaque (holes, paint); 0 leaves it see-through, tinted by the decal |
+| `wetness` | Scales the surface's response to rain (0 = stays dry) |
+
+**Channels:** a decal paints a surface when `DecalStyle.channels` and the surface's mask share a bit:
+`MaterialParams.decalChannels`, or `TerrainRenderSettings.decalChannels` for terrain. Everything defaults
+to all channels. Example: skid marks on channel 1, cars with `decalChannels = 2`, so tires never paint
+cars, while bullet holes (all channels) hit both. A mask of 0 receives nothing.
+
+**Limits and cost:**
+
+- One camera shows up to 2048 decals (`MAX_VISIBLE_DECALS`, the newest) and one cluster up to 256 (the
+  newest). Far clusters are large, so thousands of overlapping marks reach that limit first.
+- The cost of a pixel grows with the decals in its cluster, and stops once newer decals cover it.
+- While a decal set is attached, receivers use a pipeline variant (constant `DECALS`), compiled on first
+  use: attach at load time. Without an attached set no pipeline reads decals.
+- Measured at 1080p on an RX 6600 (`render-check --check=decals --bench --size=1920x1080`, whole GPU
+  frame, against the screen-space pass it replaced): decals attached with none visible +0.01 ms; 320 marks
+  on a street -0.01 ms; 2048 overlapping skid marks +0.31 ms; 128 decals stacked over the whole screen
+  5.0 instead of 14.3 ms.
+- A custom pipeline that binds `scene.frameGroup()` can receive decals: include `common/decals.wgsl`,
+  call `applyDecals` before lighting and set the pipeline constant `DECALS = 1`.
 
 ### Scene draw order
 
 The scene renders in this order:
 1. shadows (cascades, local lights and hooks);
 2. opaque batches, static buffers and opaque hooks (terrain);
-3. post-opaque hooks (decals);
+3. post-opaque hooks (`addPostOpaqueHook`, for custom screen-space passes);
 4. sky;
 5. transparent hooks (`addTransparentHook`: refractive surfaces such as water,
    which need the sky in their opaque snapshot);
@@ -768,7 +810,7 @@ current API are in [water-guide.md](water-guide.md).
 - **Caustics:** `common/caustics.wgsl` (`waterCausticsAt`) adds animated sun
   caustics to every fragment below the level of a body with
   `causticsStrength > 0`. `textured3d_pbr.wgsl` and `common/simple_pbr.wgsl`
-  (terrain, decals) call it in their directional-light term, scaled by the
+  (terrain) call it in their directional-light term, scaled by the
   sun shadow. Rivers scroll the pattern with the current and fade it outside
   the channel. Submerged props reach the water surface already lit through
   the opaque snapshot; the surface shader does not add caustics itself.
@@ -967,9 +1009,9 @@ app.renderer.ambientOcclusion().quality = AoQuality.medium;
 app.renderer.ambientOcclusion().halfResolution = false;
 ```
 
-- **Who takes part:** `BlendMode.opaque` and `alphaMask` materials with depth write (dynamic, static, GPU-culled, skinned, surface shaders) and terrain. The default `BlendMode.alpha` state takes part with `treatDefaultBlendAsOpaque` (it is then drawn without blending). Materials with `MaterialFlags.ssr` take part too (`AoSettings.ssrMaterials`, on by default): they are drawn once more before the occlusion, so they occlude and their color reaches the opaque snapshot that reflections and refraction read, then darkened again after their own pass. Sky, decals, water hooks, particles, transmissive and unlit materials, and custom opaque hooks are never darkened. Everything that writes depth occludes.
+- **Who takes part:** `BlendMode.opaque` and `alphaMask` materials with depth write (dynamic, static, GPU-culled, skinned, surface shaders) and terrain. The default `BlendMode.alpha` state takes part with `treatDefaultBlendAsOpaque` (it is then drawn without blending). Materials with `MaterialFlags.ssr` take part too (`AoSettings.ssrMaterials`, on by default): they are drawn once more before the occlusion, so they occlude and their color reaches the opaque snapshot that reflections and refraction read, then darkened again after their own pass. Sky, water hooks, particles, transmissive and unlit materials, and custom opaque hooks are never darkened. Decals are darkened with their surface. Everything that writes depth occludes.
 - **How:** opaque pipelines write `1 - ambient share` to the scene alpha (pipeline constant `AMBIENT_ALPHA`, separate pipelines created on first use). Passes: linear depth and 5 mips, horizon search with a fixed 4x4 pattern, two depth-aware blur passes, composite. Alpha is 1 again afterwards.
-- **Limits:** the share is one number per pixel (luminance), so with strongly tinted ambient light the hue of occluded areas is approximate. Normals come from depth. Decals are drawn after the composite. The search radius is capped at 160 pixels. Up to 4 scenes per frame (split screen).
+- **Limits:** the share is one number per pixel (luminance), so with strongly tinted ambient light the hue of occluded areas is approximate. Normals come from depth. The search radius is capped at 160 pixels. Up to 4 scenes per frame (split screen).
 - **Accuracy:** `slices` / `steps` override the preset. With 32 x 64 a wall matches the analytic value within 0.02. Presets sample sparsely and underestimate detail much smaller than the radius: with a wall of 1/10 of the radius, 6 pixels away, visibility is 0.87 (`medium`) and 0.82 (`ultra`) instead of 0.72. Pick a radius near the size of the detail that matters.
 - **Cost** (RX 6600, 1920x1080, `gpu.gtao`): low 0.39 ms, medium 0.65, high 1.02, ultra 1.81; half resolution: 0.23, 0.29, 0.38, 0.57. CPU (`scene.gtao`) 0.01 ms. It also costs the extra alpha math in opaque shaders. SSR materials: the extra draw (`gpu.scene.opaque.ssrPrepass`) and a second composite (`gpu.gtao.recomposite`, 0.06 ms at 1600x900); a city street with a few dozen cars, 0.14 ms in all.
 
