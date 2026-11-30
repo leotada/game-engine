@@ -6,7 +6,7 @@
 
 Authoritative client/server multiplayer primitives: transport, POD serialization, tick synchronization, and entity state replication, for 2–8 players.
 
-- **Internet play** goes primarily through platform services (Steam, Epic Online Services, Microsoft), which provide identity, lobbies, invites, NAT traversal and relay.
+- **Internet play** goes primarily through platform services (Steam, Epic Online Services, PlayFab), which provide identity, lobbies, invites, NAT traversal and relay.
 - **LAN, development and tests** use a built-in UDP backend that needs no third-party SDK.
 - The engine owns the networking model. Each platform plugs in through a **modular connector**, and game code does not change when the backend changes.
 
@@ -107,9 +107,9 @@ Constraints:
 
 **DoD:** Same as NET-6, with two Epic accounts.
 
-### NET-8 — Microsoft Backend (PlayFab / GDK)
+### NET-8 — PlayFab Backend (Microsoft)
 
-- [ ] Spike first: pick the libraries (PlayFab, GDK), and confirm C API and per-platform support, especially Linux
+- [ ] Spike first: confirm which PlayFab libraries cover transport and lobbies (expected: PlayFab Party and PlayFab Multiplayer), their C API and per-platform support, especially Linux
 - [ ] Transport, identity and lobbies on the supported platforms
 
 **DoD:** Same as NET-6, on the platforms the spike confirms.
