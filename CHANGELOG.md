@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-30
+
+First tagged release. It covers all the work in the repository up to this date: the OpenPBR renderer with
+clustered lighting, shadows, outdoor rendering, water and decals; the ECS; Box3D physics; skeletal animation;
+Recast navigation; audio; the visual editor; world chunks and streaming; hot reload; the profiler; and release
+export for Linux, Windows, macOS and the Web. The README is rewritten for the release.
+
+The sections below list the changes made since the earlier development milestones, which follow them.
 
 ### Profiler (`docs/profiling.md`)
 
@@ -381,11 +395,9 @@
   apply. Chunks without the blocks stay version 1 and still load; JSON remains the fallback. Adds
   `TypeRegistry.registerRuntime` and `@entityRef`. Decode + apply of the 55 k-entity map: ~540 ms to ~105 ms (debug).
 
-All notable changes to this project are documented in this file.
+## Earlier development (before 1.0.0)
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Because the repository has not yet published tagged releases, entries are grouped chronologically under `[Unreleased]` by development milestone and commit history (`git log`).
-
-## [Unreleased]
+Entries from the first development milestones, grouped by kind. They are part of the 1.0.0 release.
 
 ### Fixed
 
@@ -630,3 +642,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Updated [docs/README.md](docs/README.md) guide index (updated `game-development-guide.md` summary and added [docs/animation-guide.md](docs/animation-guide.md)).
 - Added [docs/export-guide.md](docs/export-guide.md) detailing every export target (`linux-x86_64`, `linux-arm64`, `windows-x86_64`, `macos-arm64`, `macos-x86_64`, `macos-universal`, `web-wasm32`), CLI options, static libraries, bundle layouts, and `SDL3_image`/`SDL3_ttf` formats (`2efdc97`).
 - Updated [README.md](README.md), [AGENTS.md](AGENTS.md), [docs/README.md](docs/README.md), [docs/roadmap.md](docs/roadmap.md), [docs/editor-guide.md](docs/editor-guide.md), [docs/game-development-guide.md](docs/game-development-guide.md), [docs/multiplatform-and-shaders.md](docs/multiplatform-and-shaders.md), [docs/third-party-licenses.md](docs/third-party-licenses.md), and [docs/plan-sdl3-image-ttf-and-export.md](docs/plan-sdl3-image-ttf-and-export.md) (`cb565cc`, `2efdc97`).
+
+[Unreleased]: https://github.com/leotada/game-engine/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/leotada/game-engine/releases/tag/v1.0.0
