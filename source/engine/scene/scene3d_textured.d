@@ -118,7 +118,9 @@ enum MAX_STATIC_SUBMISSIONS = 8;
 struct RenderStats {
     /// (mesh, material, lod) batches with at least one instance.
     uint batches;
-    /// Color-pass draw calls (dynamic batches + static ranges).
+    /// Color-pass draw commands encoded on the CPU: one per dynamic batch, per CPU-path static
+    /// range, and per GPU-culled static multi-draw (which issues `staticRangesDrawn` sub-draws of
+    /// its own; see `staticMultiDraws`).
     uint drawCalls;
     /// Shadow-pass draw calls over every light view.
     uint shadowDrawCalls;
@@ -138,8 +140,13 @@ struct RenderStats {
     uint instancesVisible;
     /// Static instances drawn in the color pass (`StaticInstanceBuffer`).
     uint staticInstancesVisible;
-    /// Static ranges submitted after merging.
+    /// Static ranges submitted after merging: one per CPU-path draw, plus every indirect record
+    /// of the GPU-culled multi-draws.
     uint staticRangesDrawn;
+    /// GPU-culled static multi-draws (`drawStaticGpu`), each counted once in `drawCalls` while
+    /// its indirect records go to `staticRangesDrawn`. `drawCalls - staticMultiDraws` is the
+    /// number of single draws.
+    uint staticMultiDraws;
     /// Color-pass instances per LOD level (index 3 counts LOD3 and coarser).
     uint[4] lodHistogram;
     /// Draws dropped because the batch table hit `MAX_BATCHES_HARD`
@@ -2023,6 +2030,7 @@ struct Scene3DTextured {
             wgpuRenderPassEncoderMultiDrawIndexedIndirect(frame.pass, d.views[0].args,
                 first * cast(ulong) INDIRECT_STRIDE, count);
             frameStats.drawCalls++;
+            frameStats.staticMultiDraws++;
             frameStats.staticRangesDrawn += count;
         }
     }

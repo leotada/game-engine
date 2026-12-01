@@ -21,6 +21,9 @@
   created), counted by inlined wrappers in `bindings.wgpu` (`wgpuCallStats`). With the profiler on they are pushed as
   `gpu.count.*` rows of the new `ZoneKind.counter` (`profileCount!"name"(n)`). `openworld-bench --gpu-profile`
   prints them.
+- **`RenderStats.staticMultiDraws`** counts the GPU-culled static multi-draws; the `drawCalls` and
+  `staticRangesDrawn` comments now say that a multi-draw is one `drawCalls` entry and its indirect records go to
+  `staticRangesDrawn`.
 
 ### Window and display queries (`docs/window-and-displays.md`)
 
