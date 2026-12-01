@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
 ### Changed
 
 - **Renamed to Dawnforge.** The DUB package is `dawnforge` (was `game-engine`) and the binaries and tools are
@@ -651,5 +653,6 @@ Entries from the first development milestones, grouped by kind. They are part of
 - Added [docs/export-guide.md](docs/export-guide.md) detailing every export target (`linux-x86_64`, `linux-arm64`, `windows-x86_64`, `macos-arm64`, `macos-x86_64`, `macos-universal`, `web-wasm32`), CLI options, static libraries, bundle layouts, and `SDL3_image`/`SDL3_ttf` formats (`2efdc97`).
 - Updated [README.md](README.md), [AGENTS.md](AGENTS.md), [docs/README.md](docs/README.md), [docs/roadmap.md](docs/roadmap.md), [docs/editor-guide.md](docs/editor-guide.md), [docs/game-development-guide.md](docs/game-development-guide.md), [docs/multiplatform-and-shaders.md](docs/multiplatform-and-shaders.md), [docs/third-party-licenses.md](docs/third-party-licenses.md), and [docs/plan-sdl3-image-ttf-and-export.md](docs/plan-sdl3-image-ttf-and-export.md) (`cb565cc`, `2efdc97`).
 
-[Unreleased]: https://github.com/leotada/dawnforge/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/leotada/dawnforge/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/leotada/dawnforge/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/leotada/dawnforge/releases/tag/v1.0.0

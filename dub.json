@@ -1,6 +1,7 @@
 {
     "name": "dawnforge",
-    "description": "Modern 3D game engine in D — WGPU + SDL3",
+    "description": "3D game engine in D on WebGPU and SDL3: OpenPBR renderer, ECS, physics, animation, visual editor",
+    "homepage": "https://github.com/leotada/dawnforge",
     "authors": ["Leonardo Tada"],
     "copyright": "Copyright © 2022-2026, Leonardo Tada",
     "license": "MIT",
