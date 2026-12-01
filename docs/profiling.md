@@ -41,8 +41,9 @@ nothing. Everything on the frame path is `@nogc nothrow`.
 - **Statistics per zone:** mean per frame (frames where the zone did not run count as 0), p50/p95/p99
   over the last `PROFILE_HISTORY` (600) frames, max, and calls per frame. `resetProfilerStats()`
   clears them (for example after a warm-up) without invalidating zone ids.
-- **Per thread:** the state is thread-local. Zones opened on worker threads go to that thread's own
-  (disabled by default) profiler.
+- **Frame thread and workers:** the statistics live on the frame thread (the one that calls
+  `enableProfiler` and `profilerEndFrame`). Worker threads that call `registerProfilerThread` (every
+  `JobQueue` worker does) send their zones to it; see [Worker threads](#worker-threads).
 
 ## CPU zones
 
@@ -59,6 +60,39 @@ auto b = profileZone!"mygame.phaseB"();
 ```
 
 `profileSample!"mygame.pathfind"(ms)` adds a value you measured yourself (several calls per frame add up).
+
+## Worker threads
+
+```d
+// JobQueue workers register themselves as "<name>.<n>" ("jobs.0", "jobs.1", ...):
+jobs.start(2, 64, "deform");
+static void dent(ref Dent d) @safe nothrow {
+    auto z = profileZone!"vehicle.dent"();   // recorded on the worker
+    ...
+}
+
+// Your own thread:
+void audioThread() {
+    registerProfilerThread("audio");
+    scope (exit) unregisterProfilerThread();
+    ... { auto z = profileZone!"audio.mix"(); ... }
+}
+```
+
+- A registered worker writes its zones into a lock-free ring of its own (`THREAD_EVENT_CAPACITY` =
+  8192 events, allocated with `malloc` on its first event). It never touches the frame thread's tables.
+- `profilerEndFrame` drains every ring. Each worker zone becomes a `ZoneKind.sample` row named
+  `"<thread>.<zone>"` (`deform.0.vehicle.dent`), nested like on the worker, so `profilerReport`,
+  `profilerVisit` and the overlay show the per-frame time spent in it. Time is counted in the frame
+  that drains it, not the frame that submitted the job.
+- In the trace, each worker has its own track: tid `3 + slot`, named after the thread.
+- Up to `MAX_PROFILER_THREADS` (32) registered threads and `MAX_THREAD_ZONES` (128) zone names per
+  thread. Events lost to a full ring are counted in `profilerThreadDropped()`.
+- Register once per thread, at its start, and unregister before it exits. `profileSample` does nothing
+  on a worker. Box3D's own worker threads are not covered (its `box3d.*` samples are pushed from the frame
+  thread).
+- With the profiler off a worker zone costs two branches (the thread-local "registered" flag, then the
+  global "enabled" flag).
 
 ## GPU scopes
 
@@ -116,7 +150,7 @@ submit, so a large value there means expensive command recording, not GPU work.
 - `profilerVisit(dg, window)` walks the tree without allocating and gives the mean of the last `window`
   frames. `DebugOverlay.addProfiler(minMs)` uses it to print the tree in the overlay.
 - `startProfilerTrace(maxEvents)` / `stopProfilerTrace()` / `profilerTraceJson()` produce Chrome Trace
-  Event JSON: CPU zones on thread 1, GPU scopes on thread 2. GPU events are aligned to their frame's
+  Event JSON: CPU zones on thread 1, GPU scopes on thread 2, each registered worker on its own thread. GPU events are aligned to their frame's
   submit time, which is an approximation; their durations are exact.
 
 ## Costs and limits
@@ -130,9 +164,8 @@ submit, so a large value there means expensive command recording, not GPU work.
 - The zone table holds `MAX_PROFILE_ZONES` (512) names; nesting is limited to `MAX_ZONE_DEPTH` (64).
   Overflows are counted in `profilerOverflow()`.
 - Not available on WebAssembly (no native timestamp features); CPU zones still work.
-- Zones opened on other threads (for example inside `JobQueue` jobs) go to that thread's profiler and
-  are not in the report or the trace. `JobQueue.finish` returns the job's run time: push it with
-  `profileSample!"name"(ms)` from the frame thread.
+- Zones opened on a thread that did not call `registerProfilerThread` go to that thread's own
+  (disabled) profiler and are lost. `JobQueue` workers are registered.
 
 ## GPU clocks and CPU spikes
 

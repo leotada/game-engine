@@ -20,9 +20,15 @@
 /// seen. Statistics: mean per frame (frames where it did not run count as 0), p50/p95/p99 over
 /// the last `PROFILE_HISTORY` frames, max, and calls per frame. `startProfilerTrace` records
 /// individual events for a Chrome Trace Event JSON (open in https://ui.perfetto.dev).
+///
+/// Worker threads: a thread that calls `registerProfilerThread("name")` (the `JobQueue` workers
+/// do it) records its zones into a lock-free ring of its own. `profilerEndFrame` on the frame
+/// thread drains every ring: each zone becomes a `ZoneKind.sample` row named `"<thread>.<zone>"`
+/// in the report and an event on the thread's own track in the trace.
 module engine.devtools.profiler;
 
-import core.time : MonoTime;
+import core.atomic : atomicLoad, atomicOp, atomicStore, cas, MemoryOrder;
+import core.time : MonoTime, ticksToNSecs;
 
 @safe:
 
@@ -37,6 +43,10 @@ enum uint PROFILE_HISTORY = 600;     /// frames kept per zone for percentiles
 enum uint MAX_ZONE_DEPTH = 64;
 enum ushort NO_ZONE = ushort.max;
 enum size_t MAX_ZONE_NAME = 62;     /// longer names are truncated
+enum uint MAX_PROFILER_THREADS = 32; /// worker threads registered at the same time
+enum uint MAX_THREAD_ZONES = 128;    /// distinct zones per worker thread
+enum uint THREAD_EVENT_CAPACITY = 8192; /// worker events buffered between two drains
+enum size_t MAX_THREAD_NAME = 23;
 
 /// One row of `profilerReport()`.
 struct ZoneReport {
@@ -58,6 +68,7 @@ struct ProfileEvent {
     ushort zone;
     ubyte depth;
     ZoneKind kind;
+    ubyte thread;        /// 0 = the frame thread, else 1 + worker slot (`registerProfilerThread`)
     long startNs, endNs; /// since the profiler epoch (GPU events are aligned to their frame's submit)
 }
 
@@ -67,9 +78,46 @@ private struct ZoneInfo {
     ZoneKind kind;
     ushort parent;
     ubyte depth;
+    ubyte shortStart;   /// worker zones: where the zone's own name starts (after "<thread>.")
 
     const(char)[] name() const return nothrow @nogc { return nameBuf[0 .. nameLen]; }
+    const(char)[] shortName() const return nothrow @nogc { return nameBuf[shortStart .. nameLen]; }
 }
+
+// Worker-thread rings. Shared between threads: the worker owns `head`, the names and the event
+// slots it writes; the frame thread owns `tail`. `state` hands the slot between them.
+private enum SinkState : uint { free, active, retired, claiming, draining }
+
+private struct WorkerEvent {
+    ushort zone; /// worker-local zone id
+    ubyte depth;
+    long startNs, endNs;
+}
+
+private struct WorkerZone {
+    immutable(char)* ptr; /// compile-time zone name (static data)
+    ushort len;
+    ushort parent;        /// worker-local id or NO_ZONE
+    ubyte depth;
+}
+
+private struct ThreadSink {
+    shared uint state;
+    shared uint gen;
+    char[MAX_THREAD_NAME] nameBuf;
+    ubyte nameLen;
+    WorkerZone[MAX_THREAD_ZONES] zones;
+    shared uint zoneCount;
+    WorkerEvent* events; /// malloc'd on the first event, kept for the slot's lifetime
+    shared ulong head, tail;
+    shared uint dropped;
+}
+
+private __gshared ThreadSink[MAX_PROFILER_THREADS] sinks;
+private shared bool gEnabled;   /// mirror of the frame thread's `enabled`, read by workers
+private shared long gEpochTicks; /// MonoTime ticks of the profiler epoch (set once)
+
+private ThreadSink* sinkAt(size_t i) nothrow @nogc @trusted { return &sinks[i]; }
 
 private struct ZoneAccum {
     double frameMs = 0;
@@ -82,9 +130,9 @@ private struct ZoneAccum {
 }
 
 private struct ProfilerState {
-    bool enabled;
+    bool enabled;       /// frame thread: profiler on; worker thread: registered
+    ThreadSink* sink;   /// set on a registered worker thread
     ulong frameIndex;
-    MonoTime epoch;
     long lastFrameNs = -1;
     ushort frameZone = NO_ZONE;
     ZoneInfo[MAX_PROFILE_ZONES] zones;
@@ -98,29 +146,205 @@ private struct ProfilerState {
     ProfileEvent[] trace;
     size_t traceLen;
     bool tracing;
+    // Frame thread: worker-local zone id -> zone id, per worker slot (reset when the slot's
+    // generation changes), and the worker names seen in the trace.
+    ushort[MAX_THREAD_ZONES][MAX_PROFILER_THREADS] threadZoneMap;
+    uint[MAX_PROFILER_THREADS] threadMapGen;
+    char[MAX_THREAD_NAME][MAX_PROFILER_THREADS] threadNames;
+    ubyte[MAX_PROFILER_THREADS] threadNameLen;
+    uint threadDropped;
 }
 
 private ProfilerState prof; // thread-local
 
 // ----------------------------------------------------------------------------- control
 
-/// Turn the profiler on/off. The first enable allocates the history table (~1.2 MB).
+/// Turn the profiler on/off (from the frame thread). The first enable allocates the history
+/// table (~1.2 MB).
 void enableProfiler(bool on) {
-    if (on && prof.history.length == 0) {
+    if (on && prof.history.length == 0)
         prof.history = new float[MAX_PROFILE_ZONES * PROFILE_HISTORY];
-        prof.epoch = MonoTime.currTime;
-    }
+    if (on)
+        cas(&gEpochTicks, 0L, MonoTime.currTime.ticks);
     prof.enabled = on;
+    atomicStore(gEnabled, on);
 }
 
+/// On the frame thread: the profiler is on. On a worker: the thread is registered.
 bool profilerEnabled() nothrow @nogc { return prof.enabled; }
 
 /// Frames closed by `profilerEndFrame` so far.
 ulong profilerFrameIndex() nothrow @nogc { return prof.frameIndex; }
 
-/// Nanoseconds since the profiler epoch (the clock used by zones and the trace).
+/// Nanoseconds since the profiler epoch (the clock used by zones and the trace, on every thread).
 long profilerNowNs() nothrow @nogc {
-    return (MonoTime.currTime - prof.epoch).total!"nsecs";
+    return ticksToNSecs(MonoTime.currTime.ticks - atomicLoad!(MemoryOrder.raw)(gEpochTicks));
+}
+
+/// Worker events lost because a worker's ring was full or a worker ran out of zone slots.
+uint profilerThreadDropped() nothrow @nogc { return prof.threadDropped; }
+
+// ----------------------------------------------------------------------------- worker threads
+
+/// Register the calling thread (not the frame thread) so its zones reach the frame thread's
+/// report and trace under `name` ("jobs.0", "audio", ...). Call once when the thread starts and
+/// `unregisterProfilerThread` before it exits. Cheap and allocation-free; returns false when
+/// `MAX_PROFILER_THREADS` threads are registered (the thread's zones are then no-ops).
+/// `profileSample` is a no-op on worker threads.
+bool registerProfilerThread(scope const(char)[] name) nothrow @nogc {
+    if (prof.sink !is null)
+        return true;
+    foreach (i; 0 .. MAX_PROFILER_THREADS) {
+        auto s = sinkAt(i);
+        if (!cas(&s.state, cast(uint) SinkState.free, cast(uint) SinkState.claiming))
+            continue;
+        immutable n = name.length < MAX_THREAD_NAME ? name.length : MAX_THREAD_NAME;
+        s.nameBuf[0 .. n] = name[0 .. n];
+        s.nameLen = cast(ubyte) n;
+        atomicStore!(MemoryOrder.raw)(s.zoneCount, 0u);
+        atomicStore!(MemoryOrder.raw)(s.head, 0UL);
+        atomicStore!(MemoryOrder.raw)(s.tail, 0UL);
+        atomicStore!(MemoryOrder.raw)(s.dropped, 0u);
+        atomicOp!"+="(s.gen, 1u);
+        atomicStore!(MemoryOrder.rel)(s.state, cast(uint) SinkState.active);
+        prof.sink = s;
+        prof.enabled = true;
+        prof.stackDepth = 0;
+        return true;
+    }
+    return false;
+}
+
+/// Release the calling worker thread's slot (pending events are still drained by the frame
+/// thread while the profiler is on).
+void unregisterProfilerThread() nothrow @nogc {
+    auto s = prof.sink;
+    if (s is null)
+        return;
+    for (;;) {
+        immutable pending = atomicLoad!(MemoryOrder.acq)(s.head) != atomicLoad!(MemoryOrder.acq)(s.tail)
+            && atomicLoad(gEnabled);
+        if (cas(&s.state, cast(uint) SinkState.active,
+                cast(uint)(pending ? SinkState.retired : SinkState.free)))
+            break;
+        yieldThread(); // the frame thread is draining this slot
+    }
+    prof.sink = null;
+    prof.enabled = false;
+}
+
+private void yieldThread() nothrow @nogc @trusted {
+    import core.thread : Thread;
+    Thread.yield();
+}
+
+private ProfileZone workerBegin(ref ushort id, string name) nothrow @nogc {
+    if (!atomicLoad!(MemoryOrder.raw)(gEnabled))
+        return ProfileZone.init;
+    if (id == NO_ZONE)
+        id = workerZone(name);
+    if (id == NO_ZONE || !beginZone(id))
+        return ProfileZone.init;
+    return ProfileZone(true);
+}
+
+/// Worker-local id of `name` (registered on first use; the worker is the only writer).
+private ushort workerZone(string name) nothrow @nogc @trusted {
+    auto s = prof.sink;
+    immutable n = atomicLoad!(MemoryOrder.raw)(s.zoneCount);
+    foreach (i; 0 .. n)
+        if (s.zones[i].ptr[0 .. s.zones[i].len] == name)
+            return cast(ushort) i;
+    if (n >= MAX_THREAD_ZONES) {
+        atomicOp!"+="(s.dropped, 1u);
+        return NO_ZONE;
+    }
+    s.zones[n] = WorkerZone(name.ptr, cast(ushort) name.length, currentZone(), cast(ubyte) prof.stackDepth);
+    atomicStore!(MemoryOrder.rel)(s.zoneCount, n + 1);
+    return cast(ushort) n;
+}
+
+private void workerPush(ushort id, ubyte depth, long start, long end) nothrow @nogc @trusted {
+    import core.stdc.stdlib : malloc;
+    auto s = prof.sink;
+    if (s.events is null) {
+        s.events = cast(WorkerEvent*) malloc(WorkerEvent.sizeof * THREAD_EVENT_CAPACITY);
+        if (s.events is null) {
+            atomicOp!"+="(s.dropped, 1u);
+            return;
+        }
+    }
+    immutable h = atomicLoad!(MemoryOrder.raw)(s.head);
+    if (h - atomicLoad!(MemoryOrder.acq)(s.tail) >= THREAD_EVENT_CAPACITY) {
+        atomicOp!"+="(s.dropped, 1u);
+        return;
+    }
+    s.events[h % THREAD_EVENT_CAPACITY] = WorkerEvent(id, depth, start, end);
+    atomicStore!(MemoryOrder.rel)(s.head, h + 1);
+}
+
+/// Frame thread: move every worker's events into the report and the trace.
+private void drainThreads() nothrow @nogc {
+    foreach (i; 0 .. MAX_PROFILER_THREADS) {
+        auto s = sinkAt(i);
+        immutable st = atomicLoad!(MemoryOrder.acq)(s.state);
+        if (st != SinkState.active && st != SinkState.retired)
+            continue;
+        if (!cas(&s.state, st, cast(uint) SinkState.draining))
+            continue;
+        drainSink(cast(uint) i, s);
+        atomicStore!(MemoryOrder.rel)(s.state, cast(uint)(st == SinkState.retired ? SinkState.free : st));
+    }
+}
+
+private void drainSink(uint slot, ThreadSink* s) nothrow @nogc @trusted {
+    immutable gen = atomicLoad!(MemoryOrder.acq)(s.gen);
+    if (prof.threadMapGen[slot] != gen) {
+        prof.threadMapGen[slot] = gen;
+        prof.threadZoneMap[slot][] = NO_ZONE;
+        prof.threadNames[slot][0 .. s.nameLen] = s.nameBuf[0 .. s.nameLen];
+        prof.threadNameLen[slot] = s.nameLen;
+    }
+    immutable h = atomicLoad!(MemoryOrder.acq)(s.head);
+    immutable t = atomicLoad!(MemoryOrder.raw)(s.tail);
+    foreach (k; t .. h) {
+        immutable e = s.events[k % THREAD_EVENT_CAPACITY];
+        immutable id = mapWorkerZone(slot, s, e.zone);
+        if (id == NO_ZONE)
+            continue;
+        addZoneTime(id, (e.endNs - e.startNs) / 1e6);
+        traceEvent(id, e.depth, ZoneKind.cpu, e.startNs, e.endNs, cast(ubyte)(slot + 1));
+    }
+    atomicStore!(MemoryOrder.rel)(s.tail, h);
+    prof.threadDropped += atomicLoad!(MemoryOrder.raw)(s.dropped);
+    atomicStore!(MemoryOrder.raw)(s.dropped, 0u);
+}
+
+/// Zone id of a worker's zone, registered as `"<thread>.<zone>"` (kind `sample`) on first sight.
+private ushort mapWorkerZone(uint slot, ThreadSink* s, ushort local) nothrow @nogc @trusted {
+    if (local >= MAX_THREAD_ZONES || local >= atomicLoad!(MemoryOrder.acq)(s.zoneCount))
+        return NO_ZONE;
+    auto mapped = &prof.threadZoneMap[slot][local];
+    if (*mapped != NO_ZONE)
+        return *mapped;
+    const wz = s.zones[local];
+    immutable parent = wz.parent == NO_ZONE ? NO_ZONE : mapWorkerZone(slot, s, wz.parent);
+    char[MAX_ZONE_NAME] buf;
+    size_t n;
+    void put(scope const(char)[] part) nothrow @nogc {
+        immutable k = part.length < buf.length - n ? part.length : buf.length - n;
+        buf[n .. n + k] = part[0 .. k];
+        n += k;
+    }
+    put(prof.threadNames[slot][0 .. prof.threadNameLen[slot]]);
+    put(".");
+    immutable shortStart = n;
+    put(wz.ptr[0 .. wz.len]);
+    immutable id = registerZone(buf[0 .. n], ZoneKind.sample, parent, wz.depth);
+    if (id != NO_ZONE)
+        prof.zones[id].shortStart = cast(ubyte) shortStart;
+    *mapped = id;
+    return id;
 }
 
 /// Clear the statistics (zone table and ids stay valid), e.g. after a warm-up.
@@ -155,6 +379,8 @@ ProfileZone profileZone(string name)() nothrow @nogc {
     static ushort id = NO_ZONE;
     if (!prof.enabled)
         return ProfileZone.init;
+    if (prof.sink !is null)
+        return workerBegin(id, name);
     if (id == NO_ZONE)
         id = registerZone(name, ZoneKind.cpu, currentZone(), cast(ubyte) prof.stackDepth);
     if (id == NO_ZONE || !beginZone(id))
@@ -165,7 +391,7 @@ ProfileZone profileZone(string name)() nothrow @nogc {
 /// Report an externally measured duration as a child of the currently open zone.
 void profileSample(string name)(double ms) nothrow @nogc {
     static ushort id = NO_ZONE;
-    if (!prof.enabled)
+    if (!prof.enabled || prof.sink !is null)
         return;
     if (id == NO_ZONE)
         id = registerZone(name, ZoneKind.sample, currentZone(), cast(ubyte) prof.stackDepth);
@@ -210,10 +436,11 @@ void addZoneTime(ushort id, double ms) nothrow @nogc {
 }
 
 /// Record a finished event for the trace (no-op unless tracing).
-void traceEvent(ushort id, ubyte depth, ZoneKind kind, long startNs, long endNs) nothrow @nogc {
+/// `thread` is 0 for the frame thread (see `ProfileEvent.thread`).
+void traceEvent(ushort id, ubyte depth, ZoneKind kind, long startNs, long endNs, ubyte thread = 0) nothrow @nogc {
     if (!prof.tracing || prof.traceLen >= prof.trace.length)
         return;
-    prof.trace[prof.traceLen++] = ProfileEvent(id, depth, kind, startNs, endNs);
+    prof.trace[prof.traceLen++] = ProfileEvent(id, depth, kind, thread, startNs, endNs);
 }
 
 private bool beginZone(ushort id) nothrow @nogc {
@@ -234,17 +461,22 @@ private void endZone() nothrow @nogc {
     immutable id = prof.stackZone[prof.stackDepth];
     immutable start = prof.stackStart[prof.stackDepth];
     immutable end = profilerNowNs();
+    if (prof.sink !is null) {
+        workerPush(id, cast(ubyte) prof.stackDepth, start, end);
+        return;
+    }
     addZoneTime(id, (end - start) / 1e6);
     traceEvent(id, cast(ubyte) prof.stackDepth, ZoneKind.cpu, start, end);
 }
 
 // ----------------------------------------------------------------------------- frames
 
-/// Close the CPU frame: commits every CPU and sample zone (App.endFrame calls it). The root
-/// zone "frame" holds the time between consecutive calls.
+/// Close the CPU frame: drains the worker threads, then commits every CPU and sample zone
+/// (App.endFrame calls it). The root zone "frame" holds the time between consecutive calls.
 void profilerEndFrame() nothrow @nogc {
     if (!prof.enabled)
         return;
+    drainThreads();
     immutable now = profilerNowNs();
     if (prof.frameZone == NO_ZONE)
         prof.frameZone = registerZone("frame", ZoneKind.cpu, NO_ZONE, 0);
@@ -368,22 +600,41 @@ void stopProfilerTrace() nothrow @nogc { prof.tracing = false; }
 /// Recorded events so far.
 const(ProfileEvent)[] profilerTraceEvents() nothrow @nogc { return prof.trace[0 .. prof.traceLen]; }
 
-/// The recorded events as Chrome Trace Event JSON ("X" events; CPU on tid 1, GPU on tid 2).
+/// The recorded events as Chrome Trace Event JSON ("X" events; CPU on tid 1, GPU on tid 2,
+/// worker thread slot `n` on tid `3 + n`, named after `registerProfilerThread`).
 string profilerTraceJson() {
     import std.array : appender;
-    import std.format : formattedWrite;
     auto o = appender!string();
+    writeTraceJson(o, prof.trace[0 .. prof.traceLen]);
+    return o[];
+}
+
+/// Chrome Trace Event JSON of `events`; `extra` is called before the closing bracket to add
+/// events of its own (each starting with a comma).
+private void writeTraceJson(O)(ref O o, scope const(ProfileEvent)[] events,
+        scope void delegate(ref O) @safe extra = null) {
+    import std.format : formattedWrite;
     o.put(`{"displayTimeUnit":"ms","traceEvents":[`);
     o.put(`{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"CPU"}},`);
     o.put(`{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`);
-    foreach (ref e; prof.trace[0 .. prof.traceLen]) {
-        const z = &prof.zones[e.zone];
-        o.formattedWrite(`,{"name":"%s","cat":"%s","ph":"X","pid":1,"tid":%d,"ts":%.3f,"dur":%.3f}`, z.name(),
-            e.kind == ZoneKind.gpu ? "gpu" : "cpu", e.kind == ZoneKind.gpu ? 2 : 1, e.startNs / 1000.0,
-            (e.endNs - e.startNs) / 1000.0);
+    bool[MAX_PROFILER_THREADS] named;
+    foreach (ref e; events) {
+        if (e.thread == 0 || e.thread > MAX_PROFILER_THREADS || named[e.thread - 1])
+            continue;
+        named[e.thread - 1] = true;
+        o.formattedWrite(`,{"name":"thread_name","ph":"M","pid":1,"tid":%d,"args":{"name":"%s"}}`,
+            2 + e.thread, prof.threadNames[e.thread - 1][0 .. prof.threadNameLen[e.thread - 1]]);
     }
+    foreach (ref e; events) {
+        const z = &prof.zones[e.zone];
+        immutable tid = e.thread ? 2 + e.thread : e.kind == ZoneKind.gpu ? 2 : 1;
+        o.formattedWrite(`,{"name":"%s","cat":"%s","ph":"X","pid":1,"tid":%d,"ts":%.3f,"dur":%.3f}`,
+            e.thread ? z.shortName() : z.name(), e.kind == ZoneKind.gpu ? "gpu" : "cpu", tid,
+            e.startNs / 1000.0, (e.endNs - e.startNs) / 1000.0);
+    }
+    if (extra !is null)
+        extra(o);
     o.put("]}");
-    return o[];
 }
 
 /// Forget every zone and statistic (tests; ids held by call sites become stale).

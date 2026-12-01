@@ -28,9 +28,10 @@
  *   `submit` return a null ticket instead of blocking.
  * - With 0 workers (and on WebAssembly) `submit` runs the job at once on the
  *   calling thread: same results, same tickets, handy for tests.
- * - The profiler is thread-local, so zones opened inside a job are not
- *   recorded. `finish` returns the job's run time: push it from the owner
- *   thread with `profileSample!"name"(ms)`.
+ * - Each worker registers with the profiler as `"<name>.<n>"` (`start`'s
+ *   `name`, "jobs" by default): `profileZone`s opened inside a job show up in
+ *   the frame thread's report as `"jobs.0.<zone>"` samples and in the trace
+ *   on the worker's own track. `finish` also returns the job's run time.
  * - Workers are ordinary D threads: jobs may allocate on the GC heap and
  *   touch GC memory, and they pause with the other threads during a
  *   collection.
@@ -57,7 +58,8 @@ struct JobQueue {
 
     /// Start `workers` threads with room for `capacity` unfinished jobs.
     /// Allocates: call it at load time, not in the frame. 0 workers runs jobs inline.
-    void start(uint workers = 1, uint capacity = 64) @trusted {
+    /// The workers appear in the profiler as `"<name>.0"`, `"<name>.1"`, ...
+    void start(uint workers = 1, uint capacity = 64, string name = "jobs") @trusted {
         assert(s is null, "JobQueue already started");
         assert(capacity > 0);
         version (WebAssembly) workers = 0;
@@ -73,9 +75,8 @@ struct JobQueue {
         s.wake = new Event(false, false);
         s.done = new Event(false, false);
         s.threads = new Thread[workers];
-        auto st = s;
-        foreach (ref t; s.threads) {
-            t = new Thread(() { workerLoop(st); });
+        foreach (i, ref t; s.threads) {
+            t = new Thread(workerEntry(s, name ~ "." ~ toDecimal(cast(uint) i)));
             t.start();
         }
     }
@@ -209,7 +210,19 @@ void runSlot(ref Slot slot) nothrow @trusted {
     atomicStore!(MemoryOrder.rel)(slot.state, SlotState.done);
 }
 
-void workerLoop(State* s) nothrow @trusted {
+void delegate() workerEntry(State* s, string name) @safe {
+    return () { workerLoop(s, name); };
+}
+
+string toDecimal(uint v) pure @safe {
+    import std.conv : to;
+    return v.to!string;
+}
+
+void workerLoop(State* s, string name) nothrow @trusted {
+    import engine.devtools.profiler : registerProfilerThread, unregisterProfilerThread;
+    registerProfilerThread(name);
+    scope (exit) unregisterProfilerThread();
     for (;;) {
         s.lock.lock_nothrow();
         if (s.queued == 0) {
@@ -303,4 +316,40 @@ version (unittest) {
     q.stop();
     foreach (ref w; work) assert(w.sum == 200);
     assert(!q.running);
+}
+
+@("jobs.zones inside a job reach the profiler") unittest {
+    import engine.devtools.profiler : enableProfiler, profileZone, profilerEndFrame, profilerReport,
+        profilerTraceJson, resetProfilerForTests, startProfilerTrace, stopProfilerTrace;
+    import std.algorithm : canFind;
+    static struct Ctx { uint n; }
+    static void zoned(ref Ctx c) @safe nothrow {
+        auto z = profileZone!"test.jobZone"();
+        {
+            auto inner = profileZone!"test.jobInner"();
+            ++c.n;
+        }
+    }
+    resetProfilerForTests();
+    enableProfiler(true);
+    scope (exit) enableProfiler(false);
+    startProfilerTrace(64);
+    JobQueue q;
+    q.start(1, 4, "testjobs");
+    auto c = new Ctx;
+    q.finish(q.submit!zoned(c));
+    profilerEndFrame();
+    q.stop();
+    stopProfilerTrace();
+    assert(c.n == 1);
+    immutable json = profilerTraceJson();
+    assert(json.canFind(`"tid":3,"args":{"name":"testjobs.0"}`), json);
+    assert(json.canFind(`{"name":"test.jobZone","cat":"cpu","ph":"X","pid":1,"tid":3,`), json);
+    assert(json.canFind(`{"name":"test.jobInner","cat":"cpu","ph":"X","pid":1,"tid":3,`), json);
+    bool outer, inner;
+    foreach (r; profilerReport()) {
+        if (r.name == "testjobs.0.test.jobZone") outer = r.frames == 1 && r.callsPerFrame == 1;
+        if (r.name == "testjobs.0.test.jobInner") inner = r.depth == 1;
+    }
+    assert(outer && inner);
 }

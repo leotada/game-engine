@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Profiler (`docs/profiling.md`)
+
+- **Worker threads:** `registerProfilerThread(name)` / `unregisterProfilerThread()` send a thread's
+  `profileZone`s to the frame thread through a lock-free ring per thread. `profilerEndFrame` drains them into
+  `"<thread>.<zone>"` sample rows (report, `profilerVisit`, overlay) and into the trace on a track per thread.
+  `JobQueue` workers register themselves; `JobQueue.start` takes an optional `name` ("jobs").
+  `ProfileEvent.thread` and `profilerThreadDropped()` are new.
+
 ### Window and display queries (`docs/window-and-displays.md`)
 
 - **`engine.platform.display`**: `listDisplays`, `queryDisplay`, `displayCount`, `primaryDisplayId`, `displayIds`

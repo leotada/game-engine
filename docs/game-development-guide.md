@@ -524,7 +524,7 @@ if (jobs.isDone(t)) {                   // frame N+1, or jobs.finish(t) to wait
 }
 ```
 
-The context belongs to the job until `finish` returns, so it must outlive it (heap or long-lived storage, never a stack local). Submit and finish from one thread. `start(0)` (and WebAssembly) runs jobs inline at `submit`, which keeps tests deterministic. Zones opened inside a job are not recorded (the profiler is per thread); push the time `finish` returns instead. Why a CPU spike costs more than its own time on the GPU: [profiling.md](profiling.md#gpu-clocks-and-cpu-spikes).
+The context belongs to the job until `finish` returns, so it must outlive it (heap or long-lived storage, never a stack local). Submit and finish from one thread. `start(0)` (and WebAssembly) runs jobs inline at `submit`, which keeps tests deterministic. Zones opened inside a job are recorded: the workers register with the profiler as `"jobs.0"`, `"jobs.1"`, ... (`start(workers, capacity, name)`), so a `profileZone!"deform"` in a job shows up as `jobs.0.deform` in the report and on its own track in the trace ([profiling.md](profiling.md#worker-threads)). Why a CPU spike costs more than its own time on the GPU: [profiling.md](profiling.md#gpu-clocks-and-cpu-spikes).
 
 ---
 
