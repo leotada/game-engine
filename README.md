@@ -86,8 +86,12 @@ D gives the engine C-level performance and direct C interop with a much higher-l
 - **A GC that stays out of the way.** The engine core is `@nogc` from `pollEvents()` to `endFrame()`. Component
   data must be plain data (`Pod!T`), so the GC never scans it. Game code can still allocate, use `string` and
   closures, and opt into `@nogc` only where it needs to.
-- **An optional low-pause collector.** [`steadygc`](vendor/symgc/) is a concurrent collector that plugs into the
-  stock D runtime. It is off by default; see [docs/symgc-multiplatform-integration.md](docs/symgc-multiplatform-integration.md).
+- **Its own low-pause garbage collector.** `steadygc` is a custom concurrent collector written by the engine's
+  author for this engine ([leotada/symgc](https://github.com/leotada/symgc), vendored in [`vendor/symgc/`](vendor/symgc/)).
+  It is not the stock D GC or a third-party collector. It tracks pointer writes with 512-byte card-marking
+  barriers and plugs into the standard D runtime, so the engine still builds with stock DMD and LDC. It is off by
+  default: enable it with `--DRT-gcopt=gc:sdcq`, or build with the card-barrier compiler for p99 pauses of about
+  0.1 ms. See [docs/symgc-multiplatform-integration.md](docs/symgc-multiplatform-integration.md).
 
 The engine also provides GC-safe building blocks for engine-owned data: `Handle!T` (generational references),
 `StringId` (interned strings) and `FrameArena` (per-frame scratch memory). The reasoning and measurements are in
@@ -292,7 +296,7 @@ source/
 ├── editor/       Editor application
 └── demo/         Demos and benchmarks
 tools/            Player, exporter, pak / gesc / texc tools, lint, dependency build scripts
-vendor/           Box3D, Recast/Detour, stb_vorbis, steadygc, zipd
+vendor/           Third-party Box3D, Recast/Detour, stb_vorbis, zipd; the engine's own steadygc collector
 docs/             Guides, references and design plans
 ```
 
