@@ -508,10 +508,14 @@ void main(string[] args) @trusted {
                  cast(double) shadowDrawTotal / n, cast(double) shadowTotal / n, opts.noCull ? " [no-cull]" : "");
         writefln("  LOD instance-frames: LOD0 %u  LOD1 %u  LOD2 %u  LOD3+ %u",
                  lodTotals[0], lodTotals[1], lodTotals[2], lodTotals[3]);
-        if (opts.gpuProfile)
-            foreach (r; profilerReport())
+        if (opts.gpuProfile) {
+            foreach (r; profilerReport()) {
                 if (r.kind == ZoneKind.gpu && r.depth <= 2)
                     writefln("  %*s%-28s mean %.3f p95 %.3f ms", r.depth * 2, "", r.name, r.meanMs, r.p95);
+                else if (r.kind == ZoneKind.counter)
+                    writefln("  %-30s mean %.1f max %.0f per frame", r.name, r.meanMs, r.maxMs);
+            }
+        }
         if (opts.assertNoGc) {
             writefln("  GC allocations over %u frames: %u bytes", measuredFrames, gcDelta);
             if (gcDelta != 0) {

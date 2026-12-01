@@ -110,7 +110,7 @@ struct DebugOverlay {
         profilerVisit((scope const(char)[] name, ZoneKind kind, ubyte depth, double ms) nothrow @nogc {
             if (lineCount >= MAX_LINES)
                 return false;
-            if (ms < minMs)
+            if (ms < minMs || kind == ZoneKind.counter) // counters are not ms
                 return true;
             auto dst = buffer[lineCount][];
             size_t w = 0;

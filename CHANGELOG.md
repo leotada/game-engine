@@ -16,6 +16,11 @@
 - **First-use creation zones:** lazy pipeline, bind group and target creation inside the frame now has its own
   zone (`scene.create.pipeline`, `shadow.create.pipeline`, `post.create.*`, `sprite.create.bindGroup`,
   `ui.create.bindGroup`, ...), so first-use spikes are named.
+- **GPU frame counters** (`engine.gpu.frame_stats`): `gpuFrameStats()` returns what the last frame asked of wgpu
+  (passes, draws, multi-draws, dispatches, pipeline / bind group / buffer binds, queue writes and bytes, objects
+  created), counted by inlined wrappers in `bindings.wgpu` (`wgpuCallStats`). With the profiler on they are pushed as
+  `gpu.count.*` rows of the new `ZoneKind.counter` (`profileCount!"name"(n)`). `openworld-bench --gpu-profile`
+  prints them.
 
 ### Window and display queries (`docs/window-and-displays.md`)
 

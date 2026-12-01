@@ -8,6 +8,32 @@ nothrow:
 @nogc:
 
 // ---------------------------------------------------------------------------
+// Call counters
+// ---------------------------------------------------------------------------
+// The functions marked "Counted in `wgpuCallStats`" are D wrappers (inlined) around the C
+// symbol, declared with a trailing underscore. They bump these thread-local counters, which
+// `engine.gpu.frame_stats` snapshots and clears once per frame. Calling the `_` symbol directly
+// skips the count.
+
+/// What the calling thread asked of wgpu since the counters were last cleared.
+extern (D) struct WgpuCallStats {
+    uint submits;
+    uint renderPasses, computePasses;
+    uint draws;            /// direct and single indirect draws (render passes)
+    uint multiDraws;       /// multi-draw-indirect calls
+    uint multiDrawRecords; /// indirect records issued by those calls
+    uint dispatches;       /// compute dispatches (direct and indirect)
+    uint setPipeline;      /// render + compute pipeline binds
+    uint setBindGroup;     /// render + compute bind group binds
+    uint setBuffer;        /// vertex + index buffer binds
+    uint bufferWrites, textureWrites;
+    ulong bufferWriteBytes, textureWriteBytes;
+    uint pipelinesCreated, bindGroupsCreated, buffersCreated, texturesCreated, shaderModulesCreated;
+}
+
+extern (D) WgpuCallStats wgpuCallStats; /// thread-local
+
+// ---------------------------------------------------------------------------
 // Opaque handles
 // ---------------------------------------------------------------------------
 alias WGPUAdapter             = void*;
@@ -1088,23 +1114,68 @@ void wgpuAdapterRelease(WGPUAdapter adapter);
 WGPUStatus wgpuDeviceGetLimits(WGPUDevice device, WGPULimits* limits);
 WGPUQueue wgpuDeviceGetQueue(WGPUDevice device);
 WGPUCommandEncoder wgpuDeviceCreateCommandEncoder(WGPUDevice device, const(WGPUCommandEncoderDescriptor)* descriptor);
-WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, const(WGPUShaderModuleDescriptor)* descriptor);
-WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, const(WGPURenderPipelineDescriptor)* descriptor);
-WGPUComputePipeline wgpuDeviceCreateComputePipeline(WGPUDevice device, const(WGPUComputePipelineDescriptor)* descriptor);
-WGPUBuffer wgpuDeviceCreateBuffer(WGPUDevice device, const(WGPUBufferDescriptor)* descriptor);
+pragma(mangle, "wgpuDeviceCreateShaderModule") WGPUShaderModule wgpuDeviceCreateShaderModule_(WGPUDevice device, const(WGPUShaderModuleDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, const(WGPUShaderModuleDescriptor)* descriptor) {
+    ++wgpuCallStats.shaderModulesCreated;
+    return wgpuDeviceCreateShaderModule_(device, descriptor);
+}
+pragma(mangle, "wgpuDeviceCreateRenderPipeline") WGPURenderPipeline wgpuDeviceCreateRenderPipeline_(WGPUDevice device, const(WGPURenderPipelineDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, const(WGPURenderPipelineDescriptor)* descriptor) {
+    ++wgpuCallStats.pipelinesCreated;
+    return wgpuDeviceCreateRenderPipeline_(device, descriptor);
+}
+pragma(mangle, "wgpuDeviceCreateComputePipeline") WGPUComputePipeline wgpuDeviceCreateComputePipeline_(WGPUDevice device, const(WGPUComputePipelineDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPUComputePipeline wgpuDeviceCreateComputePipeline(WGPUDevice device, const(WGPUComputePipelineDescriptor)* descriptor) {
+    ++wgpuCallStats.pipelinesCreated;
+    return wgpuDeviceCreateComputePipeline_(device, descriptor);
+}
+pragma(mangle, "wgpuDeviceCreateBuffer") WGPUBuffer wgpuDeviceCreateBuffer_(WGPUDevice device, const(WGPUBufferDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPUBuffer wgpuDeviceCreateBuffer(WGPUDevice device, const(WGPUBufferDescriptor)* descriptor) {
+    ++wgpuCallStats.buffersCreated;
+    return wgpuDeviceCreateBuffer_(device, descriptor);
+}
 WGPUPipelineLayout wgpuDeviceCreatePipelineLayout(WGPUDevice device, const(WGPUPipelineLayoutDescriptor)* descriptor);
-WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, const(WGPUTextureDescriptor)* descriptor);
+pragma(mangle, "wgpuDeviceCreateTexture") WGPUTexture wgpuDeviceCreateTexture_(WGPUDevice device, const(WGPUTextureDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, const(WGPUTextureDescriptor)* descriptor) {
+    ++wgpuCallStats.texturesCreated;
+    return wgpuDeviceCreateTexture_(device, descriptor);
+}
 WGPUSampler wgpuDeviceCreateSampler(WGPUDevice device, const(WGPUSamplerDescriptor)* descriptor);
 WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(WGPUDevice device, const(WGPUBindGroupLayoutDescriptor)* descriptor);
-WGPUBindGroup wgpuDeviceCreateBindGroup(WGPUDevice device, const(WGPUBindGroupDescriptor)* descriptor);
+pragma(mangle, "wgpuDeviceCreateBindGroup") WGPUBindGroup wgpuDeviceCreateBindGroup_(WGPUDevice device, const(WGPUBindGroupDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPUBindGroup wgpuDeviceCreateBindGroup(WGPUDevice device, const(WGPUBindGroupDescriptor)* descriptor) {
+    ++wgpuCallStats.bindGroupsCreated;
+    return wgpuDeviceCreateBindGroup_(device, descriptor);
+}
 void wgpuDeviceDestroy(WGPUDevice device);
 void wgpuDeviceAddRef(WGPUDevice device);
 void wgpuDeviceRelease(WGPUDevice device);
 
 // Queue
-void wgpuQueueSubmit(WGPUQueue queue, size_t commandCount, const(WGPUCommandBuffer)* commands);
-void wgpuQueueWriteBuffer(WGPUQueue queue, WGPUBuffer buffer, ulong bufferOffset, const(void)* data, size_t size);
-void wgpuQueueWriteTexture(WGPUQueue queue, const(WGPUImageCopyTexture)* destination, const(void)* data, size_t dataSize, const(WGPUTextureDataLayout)* dataLayout, const(WGPUExtent3D)* writeSize);
+pragma(mangle, "wgpuQueueSubmit") void wgpuQueueSubmit_(WGPUQueue queue, size_t commandCount, const(WGPUCommandBuffer)* commands);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuQueueSubmit(WGPUQueue queue, size_t commandCount, const(WGPUCommandBuffer)* commands) {
+    ++wgpuCallStats.submits;
+    wgpuQueueSubmit_(queue, commandCount, commands);
+}
+pragma(mangle, "wgpuQueueWriteBuffer") void wgpuQueueWriteBuffer_(WGPUQueue queue, WGPUBuffer buffer, ulong bufferOffset, const(void)* data, size_t size);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuQueueWriteBuffer(WGPUQueue queue, WGPUBuffer buffer, ulong bufferOffset, const(void)* data, size_t size) {
+    ++wgpuCallStats.bufferWrites; wgpuCallStats.bufferWriteBytes += size;
+    wgpuQueueWriteBuffer_(queue, buffer, bufferOffset, data, size);
+}
+pragma(mangle, "wgpuQueueWriteTexture") void wgpuQueueWriteTexture_(WGPUQueue queue, const(WGPUImageCopyTexture)* destination, const(void)* data, size_t dataSize, const(WGPUTextureDataLayout)* dataLayout, const(WGPUExtent3D)* writeSize);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuQueueWriteTexture(WGPUQueue queue, const(WGPUImageCopyTexture)* destination, const(void)* data, size_t dataSize, const(WGPUTextureDataLayout)* dataLayout, const(WGPUExtent3D)* writeSize) {
+    ++wgpuCallStats.textureWrites; wgpuCallStats.textureWriteBytes += dataSize;
+    wgpuQueueWriteTexture_(queue, destination, data, dataSize, dataLayout, writeSize);
+}
 void wgpuQueueAddRef(WGPUQueue queue);
 void wgpuQueueRelease(WGPUQueue queue);
 
@@ -1138,29 +1209,85 @@ void wgpuTextureViewRelease(WGPUTextureView view);
 // CommandEncoder
 void wgpuCommandEncoderCopyTextureToBuffer(WGPUCommandEncoder encoder, const(WGPUImageCopyTexture)* source, const(WGPUImageCopyBuffer)* destination, const(WGPUExtent3D)* copySize);
 void wgpuCommandEncoderCopyTextureToTexture(WGPUCommandEncoder encoder, const(WGPUImageCopyTexture)* source, const(WGPUImageCopyTexture)* destination, const(WGPUExtent3D)* copySize);
-WGPURenderPassEncoder wgpuCommandEncoderBeginRenderPass(WGPUCommandEncoder encoder, const(WGPURenderPassDescriptor)* descriptor);
-WGPUComputePassEncoder wgpuCommandEncoderBeginComputePass(WGPUCommandEncoder encoder, const(WGPUComputePassDescriptor)* descriptor);
+pragma(mangle, "wgpuCommandEncoderBeginRenderPass") WGPURenderPassEncoder wgpuCommandEncoderBeginRenderPass_(WGPUCommandEncoder encoder, const(WGPURenderPassDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPURenderPassEncoder wgpuCommandEncoderBeginRenderPass(WGPUCommandEncoder encoder, const(WGPURenderPassDescriptor)* descriptor) {
+    ++wgpuCallStats.renderPasses;
+    return wgpuCommandEncoderBeginRenderPass_(encoder, descriptor);
+}
+pragma(mangle, "wgpuCommandEncoderBeginComputePass") WGPUComputePassEncoder wgpuCommandEncoderBeginComputePass_(WGPUCommandEncoder encoder, const(WGPUComputePassDescriptor)* descriptor);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) WGPUComputePassEncoder wgpuCommandEncoderBeginComputePass(WGPUCommandEncoder encoder, const(WGPUComputePassDescriptor)* descriptor) {
+    ++wgpuCallStats.computePasses;
+    return wgpuCommandEncoderBeginComputePass_(encoder, descriptor);
+}
 WGPUCommandBuffer wgpuCommandEncoderFinish(WGPUCommandEncoder encoder, const(WGPUCommandBufferDescriptor)* descriptor);
 void wgpuCommandEncoderAddRef(WGPUCommandEncoder encoder);
 void wgpuCommandEncoderRelease(WGPUCommandEncoder encoder);
 
 // RenderPassEncoder
-void wgpuRenderPassEncoderSetPipeline(WGPURenderPassEncoder encoder, WGPURenderPipeline pipeline);
-void wgpuRenderPassEncoderSetVertexBuffer(WGPURenderPassEncoder encoder, uint slot, WGPUBuffer buffer, ulong offset, ulong size);
-void wgpuRenderPassEncoderSetIndexBuffer(WGPURenderPassEncoder encoder, WGPUBuffer buffer, WGPUIndexFormat format, ulong offset, ulong size);
-void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder encoder, uint groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, const(uint)* dynamicOffsets);
-void wgpuRenderPassEncoderDraw(WGPURenderPassEncoder encoder, uint vertexCount, uint instanceCount, uint firstVertex, uint firstInstance);
-void wgpuRenderPassEncoderDrawIndexed(WGPURenderPassEncoder encoder, uint indexCount, uint instanceCount, uint firstIndex, int baseVertex, uint firstInstance);
-void wgpuRenderPassEncoderDrawIndexedIndirect(WGPURenderPassEncoder encoder, WGPUBuffer indirectBuffer, ulong indirectOffset);
+pragma(mangle, "wgpuRenderPassEncoderSetPipeline") void wgpuRenderPassEncoderSetPipeline_(WGPURenderPassEncoder encoder, WGPURenderPipeline pipeline);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderSetPipeline(WGPURenderPassEncoder encoder, WGPURenderPipeline pipeline) {
+    ++wgpuCallStats.setPipeline;
+    wgpuRenderPassEncoderSetPipeline_(encoder, pipeline);
+}
+pragma(mangle, "wgpuRenderPassEncoderSetVertexBuffer") void wgpuRenderPassEncoderSetVertexBuffer_(WGPURenderPassEncoder encoder, uint slot, WGPUBuffer buffer, ulong offset, ulong size);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderSetVertexBuffer(WGPURenderPassEncoder encoder, uint slot, WGPUBuffer buffer, ulong offset, ulong size) {
+    ++wgpuCallStats.setBuffer;
+    wgpuRenderPassEncoderSetVertexBuffer_(encoder, slot, buffer, offset, size);
+}
+pragma(mangle, "wgpuRenderPassEncoderSetIndexBuffer") void wgpuRenderPassEncoderSetIndexBuffer_(WGPURenderPassEncoder encoder, WGPUBuffer buffer, WGPUIndexFormat format, ulong offset, ulong size);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderSetIndexBuffer(WGPURenderPassEncoder encoder, WGPUBuffer buffer, WGPUIndexFormat format, ulong offset, ulong size) {
+    ++wgpuCallStats.setBuffer;
+    wgpuRenderPassEncoderSetIndexBuffer_(encoder, buffer, format, offset, size);
+}
+pragma(mangle, "wgpuRenderPassEncoderSetBindGroup") void wgpuRenderPassEncoderSetBindGroup_(WGPURenderPassEncoder encoder, uint groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, const(uint)* dynamicOffsets);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder encoder, uint groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, const(uint)* dynamicOffsets) {
+    ++wgpuCallStats.setBindGroup;
+    wgpuRenderPassEncoderSetBindGroup_(encoder, groupIndex, group, dynamicOffsetCount, dynamicOffsets);
+}
+pragma(mangle, "wgpuRenderPassEncoderDraw") void wgpuRenderPassEncoderDraw_(WGPURenderPassEncoder encoder, uint vertexCount, uint instanceCount, uint firstVertex, uint firstInstance);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderDraw(WGPURenderPassEncoder encoder, uint vertexCount, uint instanceCount, uint firstVertex, uint firstInstance) {
+    ++wgpuCallStats.draws;
+    wgpuRenderPassEncoderDraw_(encoder, vertexCount, instanceCount, firstVertex, firstInstance);
+}
+pragma(mangle, "wgpuRenderPassEncoderDrawIndexed") void wgpuRenderPassEncoderDrawIndexed_(WGPURenderPassEncoder encoder, uint indexCount, uint instanceCount, uint firstIndex, int baseVertex, uint firstInstance);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderDrawIndexed(WGPURenderPassEncoder encoder, uint indexCount, uint instanceCount, uint firstIndex, int baseVertex, uint firstInstance) {
+    ++wgpuCallStats.draws;
+    wgpuRenderPassEncoderDrawIndexed_(encoder, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+}
+pragma(mangle, "wgpuRenderPassEncoderDrawIndexedIndirect") void wgpuRenderPassEncoderDrawIndexedIndirect_(WGPURenderPassEncoder encoder, WGPUBuffer indirectBuffer, ulong indirectOffset);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuRenderPassEncoderDrawIndexedIndirect(WGPURenderPassEncoder encoder, WGPUBuffer indirectBuffer, ulong indirectOffset) {
+    ++wgpuCallStats.draws;
+    wgpuRenderPassEncoderDrawIndexedIndirect_(encoder, indirectBuffer, indirectOffset);
+}
 version (WebAssembly) {
     /// Web stand-in for the wgpu-native extension: one indirect draw per record (20 bytes each).
     extern (D) void wgpuRenderPassEncoderMultiDrawIndexedIndirect(WGPURenderPassEncoder encoder, WGPUBuffer buffer, ulong offset, uint count) {
+        ++wgpuCallStats.multiDraws;
+        wgpuCallStats.multiDrawRecords += count;
+        wgpuCallStats.draws -= count; // the records below are counted in multiDrawRecords
         foreach (i; 0 .. count)
             wgpuRenderPassEncoderDrawIndexedIndirect(encoder, buffer, offset + i * 20);
     }
 } else {
     /// wgpu-native extension (wgpu.h): `count` tightly packed indexed indirect records.
-    void wgpuRenderPassEncoderMultiDrawIndexedIndirect(WGPURenderPassEncoder encoder, WGPUBuffer buffer, ulong offset, uint count);
+    pragma(mangle, "wgpuRenderPassEncoderMultiDrawIndexedIndirect")
+    void wgpuRenderPassEncoderMultiDrawIndexedIndirect_(WGPURenderPassEncoder encoder, WGPUBuffer buffer, ulong offset, uint count);
+    /// Counted in `wgpuCallStats`.
+    extern (D) pragma(inline, true)
+    void wgpuRenderPassEncoderMultiDrawIndexedIndirect(WGPURenderPassEncoder encoder, WGPUBuffer buffer, ulong offset, uint count) {
+        ++wgpuCallStats.multiDraws;
+        wgpuCallStats.multiDrawRecords += count;
+        wgpuRenderPassEncoderMultiDrawIndexedIndirect_(encoder, buffer, offset, count);
+    }
 }
 void wgpuRenderPassEncoderSetScissorRect(WGPURenderPassEncoder encoder, uint x, uint y, uint width, uint height);
 void wgpuRenderPassEncoderSetViewport(WGPURenderPassEncoder encoder, float x, float y, float width, float height, float minDepth, float maxDepth);
@@ -1227,10 +1354,30 @@ void wgpuRenderPipelineRelease(WGPURenderPipeline pipeline);
 void wgpuComputePipelineRelease(WGPUComputePipeline pipeline);
 
 // ComputePassEncoder
-void wgpuComputePassEncoderSetPipeline(WGPUComputePassEncoder encoder, WGPUComputePipeline pipeline);
-void wgpuComputePassEncoderSetBindGroup(WGPUComputePassEncoder encoder, uint groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, const(uint)* dynamicOffsets);
-void wgpuComputePassEncoderDispatchWorkgroups(WGPUComputePassEncoder encoder, uint workgroupCountX, uint workgroupCountY, uint workgroupCountZ);
-void wgpuComputePassEncoderDispatchWorkgroupsIndirect(WGPUComputePassEncoder encoder, WGPUBuffer indirectBuffer, ulong indirectOffset);
+pragma(mangle, "wgpuComputePassEncoderSetPipeline") void wgpuComputePassEncoderSetPipeline_(WGPUComputePassEncoder encoder, WGPUComputePipeline pipeline);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuComputePassEncoderSetPipeline(WGPUComputePassEncoder encoder, WGPUComputePipeline pipeline) {
+    ++wgpuCallStats.setPipeline;
+    wgpuComputePassEncoderSetPipeline_(encoder, pipeline);
+}
+pragma(mangle, "wgpuComputePassEncoderSetBindGroup") void wgpuComputePassEncoderSetBindGroup_(WGPUComputePassEncoder encoder, uint groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, const(uint)* dynamicOffsets);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuComputePassEncoderSetBindGroup(WGPUComputePassEncoder encoder, uint groupIndex, WGPUBindGroup group, size_t dynamicOffsetCount, const(uint)* dynamicOffsets) {
+    ++wgpuCallStats.setBindGroup;
+    wgpuComputePassEncoderSetBindGroup_(encoder, groupIndex, group, dynamicOffsetCount, dynamicOffsets);
+}
+pragma(mangle, "wgpuComputePassEncoderDispatchWorkgroups") void wgpuComputePassEncoderDispatchWorkgroups_(WGPUComputePassEncoder encoder, uint workgroupCountX, uint workgroupCountY, uint workgroupCountZ);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuComputePassEncoderDispatchWorkgroups(WGPUComputePassEncoder encoder, uint workgroupCountX, uint workgroupCountY, uint workgroupCountZ) {
+    ++wgpuCallStats.dispatches;
+    wgpuComputePassEncoderDispatchWorkgroups_(encoder, workgroupCountX, workgroupCountY, workgroupCountZ);
+}
+pragma(mangle, "wgpuComputePassEncoderDispatchWorkgroupsIndirect") void wgpuComputePassEncoderDispatchWorkgroupsIndirect_(WGPUComputePassEncoder encoder, WGPUBuffer indirectBuffer, ulong indirectOffset);
+/// Counted in `wgpuCallStats`.
+extern (D) pragma(inline, true) void wgpuComputePassEncoderDispatchWorkgroupsIndirect(WGPUComputePassEncoder encoder, WGPUBuffer indirectBuffer, ulong indirectOffset) {
+    ++wgpuCallStats.dispatches;
+    wgpuComputePassEncoderDispatchWorkgroupsIndirect_(encoder, indirectBuffer, indirectOffset);
+}
 void wgpuComputePassEncoderEnd(WGPUComputePassEncoder encoder);
 void wgpuComputePassEncoderRelease(WGPUComputePassEncoder encoder);
 

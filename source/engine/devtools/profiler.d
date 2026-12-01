@@ -36,6 +36,7 @@ enum ZoneKind : ubyte {
     cpu,    /// wall-clock CPU scope (`profileZone`)
     gpu,    /// GPU timestamps (`engine.gpu.gpu_profiler`), reported a few frames late
     sample, /// value pushed by code (`profileSample`), e.g. Box3D's own step profile
+    counter, /// per-frame count pushed by code (`profileCount`); the "ms" fields hold the count
 }
 
 enum uint MAX_PROFILE_ZONES = 512;   /// distinct zones
@@ -406,6 +407,19 @@ void profileSample(string name)(double ms) nothrow @nogc {
         id = registerZone(name, ZoneKind.sample, currentZone(), cast(ubyte) prof.stackDepth);
     if (id != NO_ZONE)
         addZoneTime(id, ms);
+}
+
+/// Report a per-frame count (draw calls, bytes uploaded, ...) as a root `ZoneKind.counter` row.
+/// Several calls in a frame add up. The report's `meanMs`, percentiles and `maxMs` then hold
+/// counts. No-op on worker threads.
+void profileCount(string name)(double value) nothrow @nogc {
+    static ushort id = NO_ZONE;
+    if (!prof.enabled || prof.sink !is null)
+        return;
+    if (id == NO_ZONE)
+        id = registerZone(name, ZoneKind.counter, NO_ZONE, 0);
+    if (id != NO_ZONE)
+        addZoneTime(id, value);
 }
 
 /// Register (or find) a zone. `parent`/`depth` only apply the first time a name is seen.

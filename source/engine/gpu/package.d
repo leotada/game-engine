@@ -2,6 +2,7 @@ module engine.gpu;
 
 public import engine.gpu.context;
 public import engine.gpu.renderer;
+public import engine.gpu.frame_stats;
 public import engine.gpu.shader;
 public import engine.gpu.buffer;
 public import engine.gpu.pipeline;

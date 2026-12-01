@@ -33,6 +33,7 @@ nothing. Everything on the frame path is `@nogc nothrow`.
 | `ZoneKind.cpu` | `profileZone!"name"()` scoped wall-clock timers | `profilerEndFrame()` (called by `App.endFrame`) |
 | `ZoneKind.gpu` | timestamp pairs (`gpuScope`, `gpuFrameScope`, ...) | when the GPU frame's readback is mapped, 2-3 frames later |
 | `ZoneKind.sample` | `profileSample!"name"(ms)` values pushed by code | `profilerEndFrame()` |
+| `ZoneKind.counter` | `profileCount!"name"(n)` per-frame counts (root rows; the "ms" fields hold counts) | `profilerEndFrame()` |
 
 - **Names are compile-time strings.** Each call site resolves its zone id once (a thread-local static
   per template instance) and never allocates. Use dotted names (`scene.end.opaque`) for readability.
@@ -161,6 +162,41 @@ first time an additive material is drawn):
 A zone's place in the report tree is fixed by where it is first seen, so a creation zone shows under
 the pass that first needed it; the trace shows every occurrence where it happened. The per-frame
 counts of created objects are in [GPU frame counters](#gpu-frame-counters).
+
+## GPU frame counters
+
+`engine.gpu.frame_stats` counts what each frame asks of wgpu. The counting is done by inlined
+wrappers in `bindings.wgpu` around the C calls (one thread-local increment each), so every engine and
+game call on the render thread is included without instrumenting call sites.
+
+```d
+import engine.gpu.frame_stats;
+GpuFrameStats s = gpuFrameStats();   // the frame last submitted by Renderer.endFrame
+writefln("draws %s binds %s writes %s KB", s.draws, s.setBindGroup, s.bufferWriteBytes >> 10);
+```
+
+| Field | Counts |
+|---|---|
+| `submits`, `renderPasses`, `computePasses` | queue submits and passes begun |
+| `draws` | direct and single indirect draws |
+| `multiDraws`, `multiDrawRecords` | multi-draw-indirect calls and the indirect records they issue |
+| `dispatches` | compute dispatches |
+| `setPipeline`, `setBindGroup`, `setBuffer` | pipeline, bind group and vertex/index buffer binds (render + compute) |
+| `bufferWrites` / `bufferWriteBytes`, `textureWrites` / `textureWriteBytes` | `wgpuQueueWriteBuffer` / `wgpuQueueWriteTexture` |
+| `pipelinesCreated`, `bindGroupsCreated`, `buffersCreated`, `texturesCreated`, `shaderModulesCreated` | objects created |
+
+- `Renderer.endFrame` snapshots and clears the counters right after its submit
+  (`gpuFrameStatsEndFrame`). Calls made between frames (loading) land in the next frame.
+  `gpuFrameStatsLive()` reads the frame being recorded.
+- With the profiler on, the main counters are also pushed as `ZoneKind.counter` rows
+  `gpu.count.renderPasses`, `gpu.count.draws`, `gpu.count.setPipeline`, `gpu.count.setBindGroup`,
+  `gpu.count.bufferWrites`, `gpu.count.bufferWriteKB`, `gpu.count.pipelinesCreated`,
+  `gpu.count.bindGroupsCreated`, ... so the report gives their mean, p95 and max per frame next to the
+  zone times. The overlay hides counter rows (they are not milliseconds).
+- `renderer.submit.finish` is wgpu-core validating and tracking every command of the frame: its cost
+  grows with `draws + setBindGroup + setPipeline + setBuffer` and with the number of passes. Compare
+  it with these counters across frames to tell a heavier frame from a stall.
+- Calling a C symbol through its `_`-suffixed declaration (`wgpuQueueWriteBuffer_`) skips the count.
 
 `renderer.submit` is CPU time: wgpu-native validates and records the Vulkan/Metal/DX12 commands at
 submit, so a large value there means expensive command recording, not GPU work.

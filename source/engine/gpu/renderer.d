@@ -676,6 +676,10 @@ struct Renderer {
             wgpuCommandBufferRelease(cmdBuf);
         }
         gpuProfilerAfterSubmit();
+        {
+            import engine.gpu.frame_stats : gpuFrameStatsEndFrame;
+            gpuFrameStatsEndFrame(); // counts of what this submit carried (gpu.count.*)
+        }
 
         {
             auto z = profileZone!"renderer.present"();
