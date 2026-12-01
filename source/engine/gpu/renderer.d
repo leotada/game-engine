@@ -243,6 +243,7 @@ struct Renderer {
     }
 
     private void createSnapshotTargets(uint w, uint h) nothrow @nogc @trusted {
+        auto zc = profileZone!"renderer.create.snapshotTargets"();
         releaseSnapshotTargets();
         if (w == 0 || h == 0) return;
 
@@ -331,6 +332,7 @@ struct Renderer {
 
     private void ensureOpaqueSnapshot() nothrow @nogc @trusted {
         if (opaqueDownPipe is null) {
+            auto zc = profileZone!"renderer.create.opaqueSnapshot"();
             WGPUSamplerDescriptor sd;
             sd.addressModeU  = WGPUAddressMode.clampToEdge;
             sd.addressModeV  = WGPUAddressMode.clampToEdge;

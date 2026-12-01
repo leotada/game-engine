@@ -1604,10 +1604,12 @@ struct Scene3DTextured {
         immutable tangent = vertexStride == 48;
         immutable idx = (tangent ? 2u : 0u) + (doubleSided ? 1u : 0u);
         auto slot = mask ? &custom.shadowMaskPipelines[idx] : &custom.shadowPipelines[idx];
-        if (*slot is null)
+        if (*slot is null) {
+            auto zc = profileZone!"shadow.create.pipeline"();
             *slot = createSurfaceShadowPipeline(
                 device, shadowPipe.surfacePipelineLayout, tangent ? custom.shaderModuleTangent : custom.shaderModule,
                 tangent ? 48 : 32, doubleSided, mask);
+        }
         return *slot;
     }
 
@@ -1634,9 +1636,11 @@ struct Scene3DTextured {
         auto mod = custom.shadowTableModules[tangent ? 1 : 0];
         if (mod is null || shadowPipe.tablePipelineLayout is null) return null;
         auto slot = &custom.shadowTablePipelines[(tangent ? 2u : 0u) + (doubleSided ? 1u : 0u)];
-        if (*slot is null)
+        if (*slot is null) {
+            auto zc = profileZone!"shadow.create.pipeline"();
             *slot = createSurfaceShadowPipeline(device, shadowPipe.tablePipelineLayout, mod,
                 tangent ? 48 : 32, doubleSided, false, true);
+        }
         return *slot;
     }
 
@@ -2584,12 +2588,16 @@ struct Scene3DTextured {
         auto module48 = shaderId == 0 ? pipeline.shaderModuleTangent : surfaceShaders[shaderId - 1].shaderModuleTangent;
         foreach (ref v; variants[0 .. variantCount]) {
             if (v.shaderId == shaderId && v.state == state && !v.colored) {
-                if (v.pipeline is null)
+                if (v.pipeline is null) {
+                    auto zc = profileZone!"scene.create.pipeline"();
                     v.pipeline = createTexturedDrawPipeline(device, module32, pipeline.pipelineLayout,
                                                             Renderer.sceneFormat(), 32, false, state);
-                if (v.pipelineTangent is null)
+                }
+                if (v.pipelineTangent is null) {
+                    auto zc = profileZone!"scene.create.pipeline"();
                     v.pipelineTangent = createTexturedDrawPipeline(device, module48, pipeline.pipelineLayout,
                                                                    Renderer.sceneFormat(), 48, true, state);
+                }
                 return tangent ? v.pipelineTangent : v.pipeline;
             }
         }
@@ -2600,6 +2608,7 @@ struct Scene3DTextured {
         PipelineVariant v;
         v.shaderId = shaderId;
         v.state = state;
+        auto zc = profileZone!"scene.create.pipeline"();
         v.pipeline = createTexturedDrawPipeline(device, module32, pipeline.pipelineLayout,
                                                 Renderer.sceneFormat(), 32, false, state);
         v.pipelineTangent = createTexturedDrawPipeline(device, module48, pipeline.pipelineLayout,
@@ -2623,6 +2632,7 @@ struct Scene3DTextured {
         }
         auto slot = layout == 0 ? &v.pipeline : layout == 1 ? &v.pipelineTangent : &v.pipelineSkinned;
         if (*slot is null) {
+            auto zc = profileZone!"scene.create.pipeline"(); // includes compiling the vertex-color module
             auto mod = coloredModule(shaderId, layout);
             if (mod is null) return null;
             *slot = layout == 2
@@ -2656,10 +2666,12 @@ struct Scene3DTextured {
         if (state.isDefault) return pipeline.pipelineSkinned;
         foreach (ref v; variants[0 .. variantCount]) {
             if (v.shaderId == 0 && v.state == state && !v.colored) {
-                if (v.pipelineSkinned is null)
+                if (v.pipelineSkinned is null) {
+                    auto zc = profileZone!"scene.create.pipeline"();
                     v.pipelineSkinned = createSkinnedTexturedDrawPipeline(
                         device, pipeline.shaderModuleSkinned, pipeline.skinnedPipelineLayout,
                         Renderer.sceneFormat(), state);
+                }
                 return v.pipelineSkinned;
             }
         }
@@ -2670,6 +2682,7 @@ struct Scene3DTextured {
         PipelineVariant v;
         v.shaderId = 0;
         v.state = state;
+        auto zc = profileZone!"scene.create.pipeline"();
         v.pipelineSkinned = createSkinnedTexturedDrawPipeline(
             device, pipeline.shaderModuleSkinned, pipeline.skinnedPipelineLayout,
             Renderer.sceneFormat(), state);
@@ -3158,6 +3171,7 @@ struct Scene3DTextured {
     }
 
     private void rebuildSkinPaletteBindGroup() nothrow @nogc @trusted {
+        auto zc = profileZone!"scene.create.bindGroup"();
         if (skinPaletteBg !is null) {
             wgpuBindGroupRelease(skinPaletteBg);
             skinPaletteBg = null;

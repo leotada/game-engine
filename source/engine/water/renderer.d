@@ -343,6 +343,7 @@ struct WaterRenderer {
 
     private void bindSurface(ref BodySlot s, WGPUTextureView colorView, WGPUTextureView depthView) nothrow @nogc @trusted {
         if (s.surfaceBg[0] !is null && s.boundColor is colorView && s.boundDepth is depthView) return;
+        auto zc = profileZone!"water.create.bindGroup"();
         foreach (i; 0 .. 2) {
             releaseBindGroup(s.surfaceBg[i]);
             WGPUBindGroupEntry[5] e;
@@ -362,6 +363,7 @@ struct WaterRenderer {
     }
 
     private void createSimTargets(ref BodySlot s) @trusted {
+        auto zc = profileZone!"water.create.target"();
         foreach (i; 0 .. 2) {
             WGPUTextureDescriptor td;
             td.usage = WGPUTextureUsage.textureBinding | WGPUTextureUsage.storageBinding;

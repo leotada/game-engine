@@ -92,6 +92,7 @@ struct Cmaa2Pass {
 
     private void ensurePipelines() nothrow @nogc @trusted {
         if (sm !is null) return;
+        auto zc = profileZone!"post.create.pipeline"();
         sm = createShaderModule(device, cmaa2ShaderSource);
         if (sm is null) fatal("Failed to create the CMAA2 shader module");
         ubo = createUniformBuffer(device, Cmaa2Params.sizeof);
@@ -136,6 +137,7 @@ struct Cmaa2Pass {
 
     private void ensureTargets(WGPUTextureView image, uint w, uint h) nothrow @nogc @trusted {
         if (image is boundView && w == width && h == height) return;
+        auto zc = profileZone!"post.create.target"();
         releaseTargets();
         boundView = image;
         width = w;

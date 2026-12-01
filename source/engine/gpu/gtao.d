@@ -194,6 +194,7 @@ struct GtaoPass {
 
     private void ensurePipelines() nothrow @nogc @trusted {
         if (sm !is null) return;
+        auto zc = profileZone!"gtao.create.pipeline"();
         sm = createShaderModule(device, gtaoShaderSource);
         if (sm is null) fatal("Failed to create the GTAO shader module");
         WGPUBindGroupLayoutEntry[4] e;
@@ -300,6 +301,7 @@ struct GtaoPass {
     }
 
     private WGPUBindGroup group(WGPUTextureView lin, WGPUTextureView ao) nothrow @nogc @trusted {
+        auto zc = profileZone!"gtao.create.bindGroup"();
         WGPUBindGroupEntry[4] e;
         foreach (i, ref x; e) x.binding = cast(uint) i;
         e[0].buffer = ubo;

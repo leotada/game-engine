@@ -13,6 +13,9 @@
   events in a preallocated ring; `profilerRingJson()` dumps them as Chrome Trace JSON with a `"frame N"` marker
   per frame, `profilerRingVisit` walks them without allocating (`stopProfilerRing`, `profilerRingFrameCount`,
   `profilerRingOverflow`).
+- **First-use creation zones:** lazy pipeline, bind group and target creation inside the frame now has its own
+  zone (`scene.create.pipeline`, `shadow.create.pipeline`, `post.create.*`, `sprite.create.bindGroup`,
+  `ui.create.bindGroup`, ...), so first-use spikes are named.
 
 ### Window and display queries (`docs/window-and-displays.md`)
 

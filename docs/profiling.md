@@ -140,6 +140,28 @@ that no scope covers (pass load/store, clears) is not in it.
 | UI | `ui.flush` | (inside `gpu.ui`) |
 | Physics | `physics.step` | `box3d.*` samples from `b3World_GetProfile` (`box3d.step` is Box3D's total; `constraints`, `integrate*`, `warmStart`, `solveImpulses`, ... nest inside `solve`) |
 
+### First-use creation zones
+
+GPU objects built lazily inside a frame get a zone of their own, so a first-use spike names its cause
+instead of hiding in the enclosing pass (for example `scene.end.additive.batches` taking 12 ms the
+first time an additive material is drawn):
+
+| Zone | Where |
+|---|---|
+| `scene.create.pipeline` | `Scene3DTextured` render-state / vertex-color / skinned pipeline variants (includes compiling a vertex-color shader module) |
+| `scene.create.bindGroup` | skin palette bind group (rebuilt when the palette buffer grows) |
+| `shadow.create.pipeline` | surface-shader shadow pipelines (displaced, table), alpha-masked caster pipelines |
+| `post.create.pipeline`, `post.create.bindGroup`, `post.create.target` | SMAA / CMAA2 pipelines, post bind groups, CMAA2 targets |
+| `gtao.create.*`, `volumetric.create.*` | GTAO and volumetric pipelines and bind groups |
+| `staticCull.create.bindGroup`, `staticCull.create.view` | GPU static culling tables and per-view buffers |
+| `renderer.create.snapshotTargets`, `renderer.create.opaqueSnapshot` | scene snapshot targets and the opaque snapshot pipeline |
+| `sprite.create.bindGroup`, `ui.create.bindGroup` | per-texture bind groups of the sprite and UI batches |
+| `water.create.bindGroup`, `water.create.target`, `terrain.create.pipeline` | water surface bind groups and simulation targets, terrain pipeline variants |
+
+A zone's place in the report tree is fixed by where it is first seen, so a creation zone shows under
+the pass that first needed it; the trace shows every occurrence where it happened. The per-frame
+counts of created objects are in [GPU frame counters](#gpu-frame-counters).
+
 `renderer.submit` is CPU time: wgpu-native validates and records the Vulkan/Metal/DX12 commands at
 submit, so a large value there means expensive command recording, not GPU work.
 

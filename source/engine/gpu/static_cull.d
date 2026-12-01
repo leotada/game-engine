@@ -5,6 +5,7 @@
 /// indirect record per (group, LOD), so every vertex shader works unchanged.
 module engine.gpu.static_cull;
 
+import engine.devtools.profiler : profileZone;
 import bindings.wgpu;
 import engine.core.log;
 import engine.core.pod : isPod, Pod;
@@ -433,6 +434,7 @@ struct StaticGpuData {
             if (tableChunks[i] == chunk) return tableBindGroups[i];
         auto chunkBuf = surfaceChunkBuffer(chunk);
         if (tableCount >= tableBindGroups.length || chunkBuf is null) return null;
+        auto zc = profileZone!"staticCull.create.bindGroup"();
         WGPUBindGroupEntry[2] e;
         e[0].binding = SHADOW_TABLE_PARAMS_BINDING;
         e[0].buffer = chunkBuf;
@@ -504,6 +506,7 @@ struct StaticGpuData {
     private void ensureView(WGPUDevice device, WGPUBindGroupLayout layout, uint slot) nothrow @nogc @trusted {
         auto v = &views[slot];
         if (v.bindGroup !is null) return;
+        auto zc = profileZone!"staticCull.create.view"();
         immutable ulong outBytes = cast(ulong) instanceCount * TexInstanceData.sizeof;
         v.lods = createBufferWithUsage(device, instanceCount * 4UL, WGPUBufferUsage.storage);
         v.blockLods = createBufferWithUsage(device, blockCount * 32UL, WGPUBufferUsage.storage);

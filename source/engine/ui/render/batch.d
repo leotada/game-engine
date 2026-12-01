@@ -288,6 +288,7 @@ struct UiBatchRenderer {
     }
 
     private WGPUBindGroup createTextureBindGroup(WGPUTextureView view) nothrow @nogc @trusted {
+        auto zc = profileZone!"ui.create.bindGroup"();
         if (view is null || device is null || bindGroupLayout is null || uniformBuffer is null || sampler is null) {
             return null;
         }

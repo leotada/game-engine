@@ -31,6 +31,7 @@
 ///   // with `shadow.depthView` and `shadow.comparisonSampler` via ShadowMap.
 module engine.gpu.shadow;
 
+import engine.devtools.profiler : profileZone;
 import std.math : abs, PI;
 
 import bindings.wgpu;
@@ -371,6 +372,7 @@ struct TexShadowPipeline {
         if (maskLayout is null) return null;
         immutable idx = (vertexStride == 48 ? 2 : 0) + (doubleSided ? 1 : 0);
         if (maskPipes[idx] is null) {
+            auto zc = profileZone!"shadow.create.pipeline"();
             if (maskModule is null) maskModule = createShaderModule(device, kShadowDepthMaskWgsl, "shadow_depth_mask");
             WGPUVertexAttribute[3] attrs = [
                 { format: WGPUVertexFormat.float32x3, offset: 0,  shaderLocation: 0 },
@@ -388,6 +390,7 @@ struct TexShadowPipeline {
         if (skinnedMaskLayout is null) return null;
         immutable idx = 4 + (doubleSided ? 1 : 0);
         if (maskPipes[idx] is null) {
+            auto zc = profileZone!"shadow.create.pipeline"();
             if (skinnedMaskModule is null)
                 skinnedMaskModule = createShaderModule(device, kShadowDepthSkinnedMaskWgsl, "shadow_depth_skinned_mask");
             WGPUVertexAttribute[5] attrs = [

@@ -342,6 +342,7 @@ struct TerrainRenderer {
     /// Color pipeline; `ambientAlpha` selects the GTAO variant, `decals` the
     /// one that applies the clustered decals, `parallax` their parallax branch.
     private WGPURenderPipeline createMainPipe(bool ambientAlpha, bool decals, bool parallax) nothrow @nogc @trusted {
+        auto zc = profileZone!"terrain.create.pipeline"();
         WGPUVertexAttribute attr = { format: WGPUVertexFormat.float32x4, offset: 0, shaderLocation: 0 };
         WGPUVertexBufferLayout vbl;
         vbl.arrayStride = TerrainChunkInstance.sizeof;

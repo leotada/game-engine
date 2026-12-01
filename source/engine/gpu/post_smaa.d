@@ -137,6 +137,7 @@ struct SmaaPass {
     }
 
     private WGPURenderPipeline makePipe(const(char)* entry, WGPUTextureFormat fmt) nothrow @nogc @trusted {
+        auto zc = profileZone!"post.create.pipeline"();
         WGPUColorTargetState ct;
         ct.format = fmt;
         ct.writeMask = WGPUColorWriteMask.all;

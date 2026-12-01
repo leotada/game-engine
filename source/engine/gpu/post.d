@@ -2,6 +2,7 @@
 /// custom fullscreen passes on an HDR scene RT.
 module engine.gpu.post;
 
+import engine.devtools.profiler : profileZone;
 import bindings.wgpu;
 import engine.assets.cube_lut : CubeLut;
 import engine.core.log;
@@ -468,6 +469,7 @@ struct PostProcessor {
     }
 
     private WGPUBindGroup makeGradedBG(WGPUTextureView scene, WGPUTextureView bloom) nothrow @nogc @trusted {
+        auto zc = profileZone!"post.create.bindGroup"();
         WGPUBindGroupEntry[6] e;
         foreach (i, ref x; e) x.binding = cast(uint) i;
         e[0].buffer = tonemapUBO; e[0].size = TONEMAP_GRADED_BYTES;
@@ -646,6 +648,7 @@ struct PostProcessor {
     }
 
     private WGPUBindGroup makeSceneBG(ref const CustomPostPass cp, WGPUTextureView depthView) nothrow @nogc @trusted {
+        auto zc = profileZone!"post.create.bindGroup"();
         WGPUBindGroupEntry[2 + MAX_POST_INPUTS] e;
         foreach (i, ref x; e) {
             x.binding = cast(uint) i;
@@ -1054,6 +1057,7 @@ struct PostProcessor {
     }
 
     private WGPUBindGroup makeSampleBG(WGPUBindGroupLayout layout, WGPUTextureView tex) nothrow @nogc @trusted {
+        auto zc = profileZone!"post.create.bindGroup"();
         WGPUBindGroupEntry[2] e;
         e[0].binding = 0; e[0].sampler = linearSampler;
         e[1].binding = 1; e[1].textureView = tex;

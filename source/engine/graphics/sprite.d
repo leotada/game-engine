@@ -6,6 +6,7 @@
 /// are `@nogc` and engine storage types satisfy `isPod`.
 module engine.graphics.sprite;
 
+import engine.devtools.profiler : profileZone;
 import std.math : cos, sin;
 
 import bindings.wgpu;
@@ -847,6 +848,7 @@ struct SpriteRenderer {
         }
 
         auto samp = filter == TextureFilter.nearest ? samplerNearest : samplerLinear;
+        auto zc = profileZone!"sprite.create.bindGroup"();
         auto view = cast(WGPUTextureView) viewKey;
         if (samp is null || view is null) return null;
 

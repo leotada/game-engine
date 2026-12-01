@@ -157,6 +157,7 @@ struct VolumetricPass {
 
     private void ensurePipelines(WGPUBindGroupLayout frameLayout) nothrow @nogc @trusted {
         if (sm !is null) return;
+        auto zc = profileZone!"volumetric.create.pipeline"();
         sm = createShaderModule(device, volumetricShaderSource, "volumetric");
         if (sm is null) fatal("Failed to create the volumetric shader module");
         WGPUBindGroupLayoutEntry[3] e;
@@ -232,6 +233,7 @@ struct VolumetricPass {
     }
 
     private WGPUBindGroup group(WGPUTextureView scatter) nothrow @nogc @trusted {
+        auto zc = profileZone!"volumetric.create.bindGroup"();
         WGPUBindGroupEntry[3] e;
         foreach (i, ref x; e) x.binding = cast(uint) i;
         e[0].buffer = ubo;
