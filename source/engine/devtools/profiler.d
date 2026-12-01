@@ -146,6 +146,15 @@ private struct ProfilerState {
     ProfileEvent[] trace;
     size_t traceLen;
     bool tracing;
+    // Flight recorder: `ringFrames + 1` slots of `ringPerFrame` events (the extra slot is the
+    // frame in progress).
+    ProfileEvent[] ring;
+    uint[] ringCount;
+    ulong[] ringFrameIdx;
+    long[] ringFrameStart;
+    uint ringFrames, ringPerFrame, ringSlot, ringFilled;
+    uint ringOverflow;
+    bool ringOn;
     // Frame thread: worker-local zone id -> zone id, per worker slot (reset when the slot's
     // generation changes), and the worker names seen in the trace.
     ushort[MAX_THREAD_ZONES][MAX_PROFILER_THREADS] threadZoneMap;
@@ -438,6 +447,13 @@ void addZoneTime(ushort id, double ms) nothrow @nogc {
 /// Record a finished event for the trace (no-op unless tracing).
 /// `thread` is 0 for the frame thread (see `ProfileEvent.thread`).
 void traceEvent(ushort id, ubyte depth, ZoneKind kind, long startNs, long endNs, ubyte thread = 0) nothrow @nogc {
+    if (prof.ringOn) {
+        auto n = &prof.ringCount[prof.ringSlot];
+        if (*n < prof.ringPerFrame)
+            prof.ring[prof.ringSlot * prof.ringPerFrame + (*n)++] = ProfileEvent(id, depth, kind, thread, startNs, endNs);
+        else
+            ++prof.ringOverflow;
+    }
     if (!prof.tracing || prof.traceLen >= prof.trace.length)
         return;
     prof.trace[prof.traceLen++] = ProfileEvent(id, depth, kind, thread, startNs, endNs);
@@ -489,6 +505,8 @@ void profilerEndFrame() nothrow @nogc {
         if (prof.zones[i].kind != ZoneKind.gpu)
             commit(cast(ushort) i);
     ++prof.frameIndex;
+    if (prof.ringOn)
+        ringAdvance(now);
 }
 
 /// Close a GPU frame (GpuProfiler calls it after reading one frame of timestamps).
@@ -596,6 +614,90 @@ void startProfilerTrace(size_t maxEvents = 1 << 18) {
 }
 
 void stopProfilerTrace() nothrow @nogc { prof.tracing = false; }
+
+/// Start the flight recorder: keep the events of the last `frames` closed frames (at most
+/// `maxEventsPerFrame` each; extra events are counted in `profilerRingOverflow`). Allocates once
+/// (`(frames + 1) * maxEventsPerFrame` events); recording is then allocation-free. Independent
+/// of `startProfilerTrace`. Restarting clears the ring.
+void startProfilerRing(uint frames = 30, uint maxEventsPerFrame = 4096) {
+    assert(frames > 0 && maxEventsPerFrame > 0);
+    immutable slots = frames + 1;
+    if (prof.ringFrames != frames || prof.ringPerFrame != maxEventsPerFrame) {
+        prof.ring = new ProfileEvent[slots * maxEventsPerFrame];
+        prof.ringCount = new uint[slots];
+        prof.ringFrameIdx = new ulong[slots];
+        prof.ringFrameStart = new long[slots];
+        prof.ringFrames = frames;
+        prof.ringPerFrame = maxEventsPerFrame;
+    }
+    prof.ringCount[] = 0;
+    prof.ringSlot = 0;
+    prof.ringFilled = 0;
+    prof.ringOverflow = 0;
+    prof.ringFrameIdx[0] = prof.frameIndex;
+    prof.ringFrameStart[0] = prof.lastFrameNs >= 0 ? prof.lastFrameNs : profilerNowNs();
+    prof.ringOn = true;
+}
+
+/// Stop recording into the ring (its content stays available to `profilerRingJson`).
+void stopProfilerRing() nothrow @nogc { prof.ringOn = false; }
+
+bool profilerRingActive() nothrow @nogc { return prof.ringOn; }
+
+/// Closed frames currently held by the ring (up to the `frames` given to `startProfilerRing`).
+uint profilerRingFrameCount() nothrow @nogc { return prof.ringFilled; }
+
+/// Events dropped because a frame went over `maxEventsPerFrame`.
+uint profilerRingOverflow() nothrow @nogc { return prof.ringOverflow; }
+
+private void ringAdvance(long now) nothrow @nogc {
+    immutable slots = prof.ringFrames + 1;
+    prof.ringSlot = (prof.ringSlot + 1) % slots;
+    prof.ringCount[prof.ringSlot] = 0;
+    prof.ringFrameIdx[prof.ringSlot] = prof.frameIndex;
+    prof.ringFrameStart[prof.ringSlot] = now;
+    if (prof.ringFilled < prof.ringFrames)
+        ++prof.ringFilled;
+}
+
+/// Visit the ring's closed frames, oldest first: `dg(frameIndex, frameStartNs, events)`.
+/// Allocation-free; the events slice is only valid during the call.
+void profilerRingVisit(scope void delegate(ulong frame, long startNs, scope const(ProfileEvent)[] events)
+        nothrow @nogc @safe dg) nothrow @nogc {
+    if (prof.ringFrames == 0)
+        return;
+    immutable slots = prof.ringFrames + 1;
+    foreach (k; 0 .. prof.ringFilled) {
+        immutable s = (prof.ringSlot + slots - prof.ringFilled + k) % slots;
+        dg(prof.ringFrameIdx[s], prof.ringFrameStart[s],
+            prof.ring[s * prof.ringPerFrame .. s * prof.ringPerFrame + prof.ringCount[s]]);
+    }
+}
+
+/// The ring's closed frames as Chrome Trace Event JSON, oldest first, with an instant event
+/// `"frame N"` (`args.index` = N) at the start of each frame. Call it when the game detects a slow
+/// frame (after `profilerEndFrame`, so that frame is in the ring). Allocates.
+string profilerRingJson() {
+    import std.array : appender;
+    import std.format : formattedWrite;
+    ProfileEvent[] events;
+    size_t[] slotsInOrder;
+    if (prof.ringFrames) {
+        immutable slots = prof.ringFrames + 1;
+        foreach (k; 0 .. prof.ringFilled) {
+            immutable sl = (prof.ringSlot + slots - prof.ringFilled + k) % slots;
+            slotsInOrder ~= sl;
+            events ~= prof.ring[sl * prof.ringPerFrame .. sl * prof.ringPerFrame + prof.ringCount[sl]];
+        }
+    }
+    auto o = appender!string();
+    writeTraceJson(o, events, (ref typeof(o) w) {
+        foreach (sl; slotsInOrder)
+            w.formattedWrite(`,{"name":"frame %d","ph":"i","s":"g","pid":1,"tid":1,"ts":%.3f,"args":{"index":%d}}`,
+                prof.ringFrameIdx[sl], prof.ringFrameStart[sl] / 1000.0, prof.ringFrameIdx[sl]);
+    });
+    return o[];
+}
 
 /// Recorded events so far.
 const(ProfileEvent)[] profilerTraceEvents() nothrow @nogc { return prof.trace[0 .. prof.traceLen]; }
@@ -727,4 +829,50 @@ unittest {
         return false;
     });
     assert(seen == 1);
+}
+
+unittest {
+    // Flight recorder: after 1000 frames with N = 30 the ring holds exactly frames 970..999.
+    resetProfilerForTests();
+    enableProfiler(true);
+    scope (exit) enableProfiler(false);
+    startProfilerRing(30, 16);
+    scope (exit) stopProfilerRing();
+    foreach (_; 0 .. 1000) {
+        {
+            auto z = profileZone!"ring.work"();
+        }
+        profilerEndFrame();
+    }
+    assert(profilerRingFrameCount() == 30 && profilerRingOverflow() == 0);
+    ulong first = ulong.max, last, frames;
+    profilerRingVisit((ulong f, long startNs, scope const(ProfileEvent)[] evs) nothrow @nogc @safe {
+        if (first == ulong.max) first = f;
+        last = f;
+        ++frames;
+        assert(evs.length == 2); // ring.work + the root "frame"
+    });
+    assert(first == 970 && last == 999 && frames == 30);
+    import std.algorithm : canFind, count;
+    immutable json = profilerRingJson();
+    assert(json.count(`"name":"ring.work"`) == 30 && json.count(`"name":"frame",`) == 30);
+    assert(json.canFind(`"index":970}`) && json.canFind(`"index":999}`) && !json.canFind(`"index":969}`));
+}
+
+unittest {
+    // Flight recorder: fewer frames than N, and the per-frame cap.
+    resetProfilerForTests();
+    enableProfiler(true);
+    scope (exit) enableProfiler(false);
+    profilerEndFrame(); // the root "frame" event needs a previous frame
+    startProfilerRing(8, 3);
+    scope (exit) stopProfilerRing();
+    foreach (_; 0 .. 5) {
+        foreach (k; 0 .. 4) {
+            auto z = profileZone!"ring.many"();
+        }
+        profilerEndFrame();
+    }
+    assert(profilerRingFrameCount() == 5);
+    assert(profilerRingOverflow() == 5 * 2); // 5 events per frame (4 zones + frame), 3 kept
 }

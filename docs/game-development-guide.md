@@ -765,6 +765,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
   { auto g = gpuFrameScope!"gpu.mypass"(frame); ... } // GPU timestamps around your draws
   overlay.addProfiler(0.05);                    // live tree in DebugOverlay
   foreach (r; profilerReport()) ...;            // stats; startProfilerTrace() + profilerTraceJson() for traces
+  startProfilerRing(30);                        // flight recorder: profilerRingJson() dumps the last 30 frames
   ```
   The engine already instruments the renderer, scene passes, shadows, post, terrain, decals, water, UI and physics. Deep dive: [profiling.md](profiling.md).
 - **WGSL Shader Hot-Reload (`engine.hotreload.shader_reload`):** `ShaderHotReloader` watches `assets/shaders/` (supporting `#include`, `#define`, `#ifdef`) and transactionally swaps pipelines without dropping frames on syntax errors. Deep dive: [multiplatform-and-shaders.md](multiplatform-and-shaders.md).

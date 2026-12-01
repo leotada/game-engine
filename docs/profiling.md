@@ -152,6 +152,28 @@ submit, so a large value there means expensive command recording, not GPU work.
 - `startProfilerTrace(maxEvents)` / `stopProfilerTrace()` / `profilerTraceJson()` produce Chrome Trace
   Event JSON: CPU zones on thread 1, GPU scopes on thread 2, each registered worker on its own thread. GPU events are aligned to their frame's
   submit time, which is an approximation; their durations are exact.
+- **Flight recorder:** `startProfilerRing(frames, maxEventsPerFrame)` keeps the events of the last
+  `frames` closed frames in a preallocated ring (one allocation at start, nothing per frame).
+  `profilerRingJson()` dumps them on demand as Chrome Trace JSON, oldest first, with an instant event
+  `"frame N"` at the start of each frame; `profilerRingVisit(dg)` walks them without allocating. It runs
+  independently of `startProfilerTrace`. See [Catching a hitch](#catching-a-hitch-with-the-flight-recorder).
+
+### Catching a hitch with the flight recorder
+
+```d
+enableProfiler(true);
+startProfilerRing(30);                       // last 30 frames, up to 4096 events each
+
+// every frame, after App.endFrame (which calls profilerEndFrame):
+if (lastFrameMs > 33 && !dumped) {
+    std.file.write("hitch.json", profilerRingJson());  // the slow frame and the 29 before it
+    dumped = true;
+}
+```
+
+Events over `maxEventsPerFrame` in one frame are dropped and counted in `profilerRingOverflow()`.
+GPU events arrive 2-3 frames late, so they land in the frame where they were read back; dump a few
+frames after the hitch to include its GPU scopes.
 
 ## Costs and limits
 

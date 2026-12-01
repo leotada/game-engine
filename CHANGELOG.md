@@ -9,6 +9,10 @@
   `"<thread>.<zone>"` sample rows (report, `profilerVisit`, overlay) and into the trace on a track per thread.
   `JobQueue` workers register themselves; `JobQueue.start` takes an optional `name` ("jobs").
   `ProfileEvent.thread` and `profilerThreadDropped()` are new.
+- **Flight recorder:** `startProfilerRing(frames = 30, maxEventsPerFrame = 4096)` keeps the last N frames of
+  events in a preallocated ring; `profilerRingJson()` dumps them as Chrome Trace JSON with a `"frame N"` marker
+  per frame, `profilerRingVisit` walks them without allocating (`stopProfilerRing`, `profilerRingFrameCount`,
+  `profilerRingOverflow`).
 
 ### Window and display queries (`docs/window-and-displays.md`)
 
