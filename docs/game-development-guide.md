@@ -767,7 +767,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
   foreach (r; profilerReport()) ...;            // stats; startProfilerTrace() + profilerTraceJson() for traces
   startProfilerRing(30);                        // flight recorder: profilerRingJson() dumps the last 30 frames
   ```
-  The engine already instruments the renderer, scene passes, shadows, post, terrain, decals, water, UI and physics. Deep dive: [profiling.md](profiling.md).
+  The engine already instruments the renderer, scene passes, shadows, post, terrain, decals, water, UI and physics; zones inside `JobQueue` jobs show up per worker, lazy GPU object creation has `*.create.*` zones, and `gpuFrameStats()` / `gpu.count.*` give the per-frame wgpu call counts. Recipes: [profiling-guide.md](profiling-guide.md); reference: [profiling.md](profiling.md).
 - **WGSL Shader Hot-Reload (`engine.hotreload.shader_reload`):** `ShaderHotReloader` watches `assets/shaders/` (supporting `#include`, `#define`, `#ifdef`) and transactionally swaps pipelines without dropping frames on syntax errors. Deep dive: [multiplatform-and-shaders.md](multiplatform-and-shaders.md).
 - **Scene rendering (editor + player):** both draw scenes with the shared `SceneRenderer` (OpenPBR, glTF/GLB mesh assets, scene lights with shadows, culling, LOD); `game-engine-player --headless-frames=600 --render --assert-no-gc` checks zero GC with real rendering. See [editor-guide.md §2.3.1](editor-guide.md).
 - **Visual Editor (`dub run --config=editor`):** Unity/Godot-style docked editor with Hierarchy, Scene/Game View, reflected Inspector, Project Browser (128-bit GUIDs + `.meta`), Console, Prefabs (`*.prefab.json`), Scenes (`*.scene.json`), and non-destructive Play/Pause/Step mode. Deep dive: [editor-guide.md](editor-guide.md).

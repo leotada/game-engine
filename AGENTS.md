@@ -27,6 +27,7 @@ This is a commercial-grade 3D game engine written in **D**, targeting Bevy Engin
 - **Do NOT** add dub dependencies for bindbc-sdl, bindbc-wgpu, or similar. We control our own bindings.
 - When adding new WGPU/SDL3 functions, match the C header signatures exactly. Use `const(T)*` for C's `const T*` — never `T const*` (not valid D syntax).
 - Opaque handles are `alias WGPUFoo = void*`.
+- Exception to "declarations only": the WGPU calls counted per frame (draws, dispatches, pipeline / bind group / buffer binds, passes, queue writes, object creation) are declared as `pragma(mangle, "wgpuX") ... wgpuX_(...)` plus an inlined `extern (D)` wrapper `wgpuX` that bumps `wgpuCallStats` (read through `engine.gpu.frame_stats`). Give a new function of those kinds the same treatment.
 
 ### Architecture
 

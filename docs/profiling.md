@@ -4,6 +4,9 @@ The engine ships a native frame profiler (`engine.devtools.profiler`) and a GPU 
 (`engine.gpu.gpu_profiler`). Together they break a frame down into hierarchical CPU zones, per-pass GPU
 times and Box3D's own step profile, with percentiles and an optional Chrome/Perfetto trace.
 
+This page is the reference. For step-by-step recipes (slow frames, hitches, worker threads,
+comparisons) start with the [profiling guide](profiling-guide.md).
+
 ## Quick start
 
 ```d
