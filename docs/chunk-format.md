@@ -122,15 +122,15 @@ binary blocks (`encodeChunkWithComponents`) to keep the main thread free of JSON
 
 ## Tool
 
-`dub build --config=gesc` builds `game-engine-gesc`:
+`dub build --config=gesc` builds `dawnforge-gesc`:
 
 ```
-game-engine-gesc encode <in.scene.json> <out.gesc> [--level=6]
-game-engine-gesc decode <in.gesc> <out.scene.json>
-game-engine-gesc info   <file.gesc>
-game-engine-gesc verify <file.gesc> ...
-game-engine-gesc split  <in.scene.json> <outDir> [--cell-size=256] [--level=6] [--json]
-game-engine-gesc bench  <in.scene.json>
+dawnforge-gesc encode <in.scene.json> <out.gesc> [--level=6]
+dawnforge-gesc decode <in.gesc> <out.scene.json>
+dawnforge-gesc info   <file.gesc>
+dawnforge-gesc verify <file.gesc> ...
+dawnforge-gesc split  <in.scene.json> <outDir> [--cell-size=256] [--level=6] [--json]
+dawnforge-gesc bench  <in.scene.json>
 ```
 
 `decode` refuses files that carry binary component blocks (the tool does not link `chunk_components` yet; keep the
@@ -151,7 +151,7 @@ files with `decode` + `encode` or rebuild them from the JSON source, which stays
   checksum; table fields are bounds-checked on decode, so a flipped bit there is either rejected or harmless padding.
 - **Failed chunks:** a chunk that fails to decode goes `active` with zero entities, counts as a load and is retried on
   every reload (two warning lines each time). The rest of the world keeps streaming.
-- **CLI tool:** `game-engine-gesc` does not link the component layer (it does not know game types). `decode` refuses
+- **CLI tool:** `dawnforge-gesc` does not link the component layer (it does not know game types). `decode` refuses
   files with binary component blocks and `encode` cannot cook them; call `encodeChunkWithComponents` from the game.
 - **Pak:** `scenePath` values must equal the pak keys (for example `Assets/world/x.gesc`). The engine does not mount
   the embedded pak at startup (`mountAssetPak`); the game must. Do not unmount a pak while workers are streaming.

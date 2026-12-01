@@ -43,7 +43,7 @@ struct BuildExportOptions {
 
     ExportTarget target = ExportTarget.linuxX86_64;
     string binaryName = "game-player";
-    string appTitle = "Game Engine Player";
+    string appTitle = "Dawnforge Player";
     string appId = "com.gameengine.player";
     string appVersion = "1.0.0";
     string iconPath = "";
@@ -400,7 +400,7 @@ struct ExportPipeline {
         return args;
     }
 
-    /// Resolve the game-engine root directory containing `source/engine/app.d`.
+    /// Resolve the Dawnforge root directory containing `source/engine/app.d`.
     static string resolveEngineDir(string explicitDir = "") @trusted {
         string[] candidates;
         if (explicitDir.length > 0) candidates ~= absolutePath(explicitDir);
@@ -825,7 +825,7 @@ struct ExportPipeline {
     }
 
     static string renderWebShellHtml(scope const(char)[] shellTemplate, const ref BuildExportOptions opts) pure {
-        immutable title = opts.appTitle.length > 0 ? opts.appTitle : "Game Engine Player";
+        immutable title = opts.appTitle.length > 0 ? opts.appTitle : "Dawnforge Player";
         string[] gameArgs;
         if (opts.startScene.length > 0) gameArgs ~= "--scene=" ~ opts.startScene;
         return shellTemplate.idup
@@ -841,7 +841,7 @@ struct ExportPipeline {
             return;
         }
         write(dest,
-            "Game Engine Third-Party Licenses\n\n"
+            "Dawnforge Third-Party Licenses\n\n"
             ~ "- SDL3, SDL3_image, SDL3_ttf: zlib License (https://libsdl.org)\n"
             ~ "- FreeType 2: FreeType License (FTL) (https://freetype.org)\n"
             ~ "- meshoptimizer: MIT License\n");
@@ -871,7 +871,7 @@ struct ExportPipeline {
 
     static void writeLinuxDesktopEntry(string destDir, const ref BuildExportOptions opts) @trusted {
         immutable binName = opts.binaryName.length > 0 ? opts.binaryName : "game-player";
-        immutable title = opts.appTitle.length > 0 ? opts.appTitle : "Game Engine Player";
+        immutable title = opts.appTitle.length > 0 ? opts.appTitle : "Dawnforge Player";
         immutable sceneArg = opts.startScene.length > 0
             ? " --scene=" ~ opts.startScene
             : "";
@@ -888,7 +888,7 @@ struct ExportPipeline {
 
     static void writeMacOsInfoPlist(string plistPath, const ref BuildExportOptions opts) @trusted {
         immutable binName = opts.binaryName.length > 0 ? opts.binaryName : "game-player";
-        immutable title = escapeXml(opts.appTitle.length > 0 ? opts.appTitle : "Game Engine Player");
+        immutable title = escapeXml(opts.appTitle.length > 0 ? opts.appTitle : "Dawnforge Player");
         immutable bundleId = escapeXml(opts.appId.length > 0 ? opts.appId : "com.gameengine.player");
         immutable ver = escapeXml(opts.appVersion.length > 0 ? opts.appVersion : "1.0.0");
 
@@ -1211,8 +1211,8 @@ struct ExportPipeline {
 
             if (tgt == ExportTarget.linuxX86_64) {
                 immutable produced = opts.useStaticDeps
-                    ? "game-engine-player-static"
-                    : (symGc ? "game-engine-player-symgc" : "game-engine-player");
+                    ? "dawnforge-player-static"
+                    : (symGc ? "dawnforge-player-symgc" : "dawnforge-player");
                 immutable destBin = buildPath(opts.outputDir, binName);
                 if (exists(produced)) {
                     copy(produced, destBin);

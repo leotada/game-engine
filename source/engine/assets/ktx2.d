@@ -91,7 +91,7 @@ ubyte[] writeKtx2(ref const Ktx2Image img, int zstdLevel = 0) {
         put32(dfd, 0);
         put32(dfd, img.codec == TextureCodec.rgba8 ? 255 : uint.max);
     }
-    immutable char[] writer = "KTXwriter\0game-engine-texc\0";
+    immutable char[] writer = "KTXwriter\0dawnforge-texc\0";
     ubyte[] kvd;
     put32(kvd, cast(uint) writer.length);
     foreach (c; writer) kvd ~= cast(ubyte) c;

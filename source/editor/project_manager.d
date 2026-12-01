@@ -29,7 +29,7 @@ struct ProjectManager {
 
         UiNodeId rootNode = ui.createNode(parent, mainStyle);
 
-        label(ui, rootNode, "Game Engine — Gerenciador de Projetos", theme.colors.text);
+        label(ui, rootNode, "Dawnforge — Gerenciador de Projetos", theme.colors.text);
 
         // Action buttons
         UiStyle btnRow;

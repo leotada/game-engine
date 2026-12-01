@@ -102,7 +102,7 @@ class ExportWorldTests(unittest.TestCase):
 
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REAL_GESC = os.path.join(REPO, "game-engine-gesc")
+REAL_GESC = os.path.join(REPO, "dawnforge-gesc")
 
 
 class GescFormatTests(unittest.TestCase):
@@ -167,7 +167,7 @@ class GescFormatTests(unittest.TestCase):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None)
         self.assertTrue(all(c["scenePath"].endswith(".scene.json") for c in r["chunks"]))
 
-    @unittest.skipUnless(os.path.isfile(REAL_GESC), "game-engine-gesc not built (dub build --config=gesc)")
+    @unittest.skipUnless(os.path.isfile(REAL_GESC), "dawnforge-gesc not built (dub build --config=gesc)")
     def test_gesc_round_trip_with_real_tool(self):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None,
                             fmt="gesc", gesc_tool=REAL_GESC)

@@ -1,9 +1,9 @@
 {
     "name": "external-game-example",
-    "description": "Minimal external game project consuming game-engine as a DUB path dependency",
+    "description": "Minimal external game project consuming dawnforge as a DUB path dependency",
     "license": "MIT",
     "targetType": "executable",
     "dependencies": {
-        "game-engine": { "path": "../.." }
+        "dawnforge": { "path": "../.." }
     }
 }

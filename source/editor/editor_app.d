@@ -219,7 +219,7 @@ struct EditorApp {
         theme = UiTheme.init;
 
         if (!headless) {
-            app = App.create("Game Engine Editor — Unity/Godot style", 1280, 768);
+            app = App.create("Dawnforge Editor", 1280, 768);
             uiRenderer.init(app.gpu.getDevice(), app.gpu.getQueue(), app.gpu.getFormat(), font);
             sceneRenderer = SceneRenderer.create(app.gpu);
             sceneRenderer.enableWater(app.gpu, app.renderer);

@@ -1,4 +1,4 @@
-/// Minimal example demonstrating an external DUB project depending on `game-engine`.
+/// Minimal example demonstrating an external DUB project depending on `dawnforge`.
 module app;
 
 import engine;

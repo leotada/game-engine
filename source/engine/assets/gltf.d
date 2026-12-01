@@ -87,7 +87,7 @@ struct GltfImportOptions {
     bool specularAa = false;
     /// Import `COLOR_0` and multiply it into base color and opacity.
     bool vertexColors = false;
-    /// Use the `.ktx2` files written by `game-engine-texc gltf` beside the images
+    /// Use the `.ktx2` files written by `dawnforge-texc gltf` beside the images
     /// (`<model>.image<N>.ktx2` for embedded ones). Missing files load as usual.
     bool compressedTextures = false;
 }
@@ -899,7 +899,7 @@ string gltfSidecarBase(ref GltfDocument doc, int imageIndex) @trusted {
     return doc.path.stripExtension ~ ".image" ~ imageIndex.to!string ~ ".bin";
 }
 
-/// `.ktx2` file with the specular-AA bake of a material (`game-engine-texc gltf --specular-aa`).
+/// `.ktx2` file with the specular-AA bake of a material (`dawnforge-texc gltf --specular-aa`).
 string gltfSpecularAaPath(ref GltfDocument doc, int material) {
     import std.conv : to;
     return doc.path.stripExtension ~ ".material" ~ material.to!string ~ ".specaa.ktx2";

@@ -83,7 +83,7 @@ As a result, fields edited in the prefab file reach every instance, while values
 - **Editor** (`dub run --config=editor`): always on, except in headless mode.
   - Models, prefabs and tunables reload while editing and during Play.
   - The open scene is reopened when it changes on disk. This does not happen for the editor's own saves, while there are unsaved edits (a warning is logged instead), or during Play.
-- **Player**: opt in with `game-engine-player --hot-reload`.
+- **Player**: opt in with `dawnforge-player --hot-reload`.
   - Assets, prefabs and tunables reload live.
   - An edited root scene restarts the simulation on the new file. For streamed (`ChunkManifest`) worlds, a root-scene edit needs a restart.
   - `--headless-frames` runs ignore the flag, so `--assert-no-gc` stays at 0 bytes.
@@ -204,7 +204,7 @@ flatpak run org.blender.Blender -b $PWD/level01.blend -P $PWD/tools/blender_expo
     --name=level01 --project-root=$PWD
 ```
 
-For large worlds, convert the exported chunks to `.gesc` (`game-engine-gesc encode|split`, or
+For large worlds, convert the exported chunks to `.gesc` (`dawnforge-gesc encode|split`, or
 `encodeChunkWithComponents` from your game's own tool so that its component types are cooked as binary blocks).
 The `.scene.json` output stays the editable source. See [chunk-format.md](chunk-format.md).
 
@@ -228,11 +228,11 @@ Each object goes to the cell that contains its origin: `floor(x / cellSize), flo
 The default output is JSON only. With `--format=gesc` the exporter still writes every `chunk_<x>_<z>.scene.json` (the editable source) and also encodes each one to `chunk_<x>_<z>.gesc` ([GESC](chunk-format.md): columnar, zstd, CRC-checked). Each `.gesc` is verified right after encoding. The root manifest `scenePath` entries then point at the `.gesc` files, which `WorldStreamer` loads by content; the root scene stays JSON. `export_report.json` lists both `scenePath` (streamed file) and `sourcePath` (JSON source) per chunk.
 
 ```bash
-dub build --config=gesc    # once: builds ./game-engine-gesc
+dub build --config=gesc    # once: builds ./dawnforge-gesc
 blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01 --format=gesc
 ```
 
-The tool is looked up in this order: `--gesc-tool=PATH`, `$GAME_ENGINE_GESC`, `<project-root>/game-engine-gesc`, `<repo>/game-engine-gesc`, then `PATH`. If none exists (or `--gesc-tool` is not executable) the export stops before writing anything with an error that says how to build it. Chunk size is the existing `--cell-size`: the exporter already emits one chunk per cell, so no separate split step is needed. `--gesc-level` sets the zstd level (default 6).
+The tool is looked up in this order: `--gesc-tool=PATH`, `$GAME_ENGINE_GESC`, `<project-root>/dawnforge-gesc`, `<repo>/dawnforge-gesc`, then `PATH`. If none exists (or `--gesc-tool` is not executable) the export stops before writing anything with an error that says how to build it. Chunk size is the existing `--cell-size`: the exporter already emits one chunk per cell, so no separate split step is needed. `--gesc-level` sets the zstd level (default 6).
 
 ### 5.2 Custom properties
 
@@ -256,7 +256,7 @@ to per-entity inserts). Pre-cooked `.gesc` chunks with binary component blocks s
 see [chunk-format.md](chunk-format.md). On the 22.5 MB / 55 k-entity Viatura VI map (debug build) decode +
 apply drops from about 540 ms to about 105 ms.
 
-The output is a regular v2 world. Open the root scene in the editor, or run `game-engine-player --scene=assets/world/level01.scene.json`. The player starts `WorldStreamer` from the manifest.
+The output is a regular v2 world. Open the root scene in the editor, or run `dawnforge-player --scene=assets/world/level01.scene.json`. The player starts `WorldStreamer` from the manifest.
 
 `--build-test-level` generates `assets/world/ow8_test_level`: forest, desert and snow biomes over 3 × 3 cells of 256 m, with a Bézier main road, a closed traffic loop, a river, dynamic crates and a sun. `engine.scene.world_export_tests` validates every chunk, model and spline, and streams the whole level through `WorldStreamer` (load all, partial unload, full unload with shared models released). The backend has Python tests: `python3 -m unittest tools/test_blender_export_scene.py`.
 

@@ -4,7 +4,7 @@
 
 ## Objective
 
-Bring `game-engine` to production readiness for semi-open-world 3D action and vehicle games (3 km × 3 km / 9 km² multi-biome maps, vehicle destruction, ragdolls, 3D spatial/VHF radio audio, dynamic AI navigation, circular minimap HUD, day/night + rain weather, and seamless world chunk streaming) while strictly preserving the engine's core invariants:
+Bring Dawnforge to production readiness for semi-open-world 3D action and vehicle games (3 km × 3 km / 9 km² multi-biome maps, vehicle destruction, ragdolls, 3D spatial/VHF radio audio, dynamic AI navigation, circular minimap HUD, day/night + rain weather, and seamless world chunk streaming) while strictly preserving the engine's core invariants:
 
 - **Safety & DIP1000:** Every module starts with `@safe:`, C interop is wrapped in minimal `@trusted` blocks, and `-preview=dip1000` compiles cleanly.
 - **Zero-GC Frame Loop:** Everything inside `engine/` executed between `pollEvents()` and `endFrame()` remains `nothrow @nogc`.

@@ -1,6 +1,6 @@
 /// GPU texture + sampler wrappers and a minimal in-engine TGA loader.
 /// Textures are RGBA8Unorm by default; `TextureDesc.srgb` selects RGBA8UnormSrgb for color maps.
-/// KTX2 files hold BC7 / BC5 blocks (`game-engine-texc`).
+/// KTX2 files hold BC7 / BC5 blocks (`dawnforge-texc`).
 module engine.graphics.texture;
 
 import bindings.wgpu;
@@ -441,7 +441,7 @@ struct TextureDesc {
     /// this cutoff that level 0 has, so masked foliage and fences do not thin
     /// out with distance.
     float alphaCoverage = 0;
-    /// Use `<name>.ktx2` beside the image when it exists (`game-engine-texc`). Its
+    /// Use `<name>.ktx2` beside the image when it exists (`dawnforge-texc`). Its
     /// mips are used as they are; `srgb` still selects how colors are read.
     bool compressed = false;
 

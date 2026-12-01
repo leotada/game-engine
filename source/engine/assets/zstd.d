@@ -245,8 +245,8 @@ version (unittest) {
     immutable dir = tempDir();
     foreach (lv; [1, 3, 6, 9]) {
         foreach (data; [fixtureText(), fixtureRandom(), fixtureMulti(), new ubyte[0], new ubyte[70_000]]) {
-            immutable zf = buildPath(dir, "game-engine-zstd-interop.zst");
-            immutable of = buildPath(dir, "game-engine-zstd-interop.out");
+            immutable zf = buildPath(dir, "dawnforge-zstd-interop.zst");
+            immutable of = buildPath(dir, "dawnforge-zstd-interop.out");
             scope (exit) {
                 if (exists(zf)) remove(zf);
                 if (exists(of)) remove(of);

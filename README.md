@@ -1,6 +1,6 @@
-# Game Engine
+# Dawnforge
 
-A 3D game engine written in **D**, built on **WebGPU (wgpu-native)** and **SDL3**.
+Dawnforge is a 3D game engine written in **D**, built on **WebGPU (wgpu-native)** and **SDL3**.
 
 It ships a physically based renderer, an ECS, physics, skeletal animation, navigation, audio, a visual editor and
 a release exporter. The engine core is `@safe` by default and keeps the garbage collector out of the frame loop,
@@ -205,7 +205,7 @@ To use the engine from your own repository, add it as a DUB dependency (see
 ```json
 {
     "name": "my-game",
-    "dependencies": { "game-engine": { "path": "../game-engine" } }
+    "dependencies": { "dawnforge": { "path": "../dawnforge" } }
 }
 ```
 

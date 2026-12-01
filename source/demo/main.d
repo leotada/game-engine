@@ -10,7 +10,7 @@ version (Symgc_cards) {
 }
 
 void main() {
-    auto app = App.create("Game Engine Demo", 1280, 720);
+    auto app = App.create("Dawnforge Demo", 1280, 720);
     scope(exit) app.destroy();
 
     while (app.running) {

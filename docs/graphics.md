@@ -575,7 +575,7 @@ renderer.render(app.gpu, world, frame, camera, lightSettings, viewportHeight);
 
 - Mesh entities load their asset's glTF/GLB once into a cached `GltfAsset` (failures are remembered and drawn as a cube); primitives use built-in `TexMesh`es. `MaterialOverride.baseColor` / `geometryOpacity` become the instance tint.
 - Scene lights are packed with `packLightsFromWorld`; a scene without lights gets a default sun. Shadows, culling and LOD are the `Scene3DTextured` ones.
-- Zero GC once every referenced asset is loaded: `game-engine-player --headless-frames=600 --render --assert-no-gc` renders 600 real frames and asserts 0 bytes.
+- Zero GC once every referenced asset is loaded: `dawnforge-player --headless-frames=600 --render --assert-no-gc` renders 600 real frames and asserts 0 bytes.
 - `FrameContext.resumeScenePass` (after shadow passes) re-applies the last `setViewport` rectangle, so panel viewports and split screens keep their rectangle.
 - `.meta` `settings.lod` (`enabled`, `maxLods`, `ratio`, `maxError`) builds LOD chains in every glTF loader (`lodImportFor`, `uploadImportedMesh`).
 
@@ -1334,12 +1334,12 @@ load. Write them with the conversion tool (pure D encoder, every core):
 
 ```bash
 dub build --config=texc --compiler=ldc2 --build=release
-./game-engine-texc encode wall.png wall.ktx2 --srgb            # color, mips averaged in linear light
-./game-engine-texc encode leaf.png leaf.ktx2 --srgb --alpha-cutoff=0.5   # coverage-preserving mips
-./game-engine-texc encode wall_n.png wall_n.ktx2 --normal      # BC5
-./game-engine-texc gltf car.glb --specular-aa --zstd=3         # every image of a model
-./game-engine-texc info wall.ktx2
-./game-engine-texc verify wall.ktx2 wall.png                   # PSNR
+./dawnforge-texc encode wall.png wall.ktx2 --srgb            # color, mips averaged in linear light
+./dawnforge-texc encode leaf.png leaf.ktx2 --srgb --alpha-cutoff=0.5   # coverage-preserving mips
+./dawnforge-texc encode wall_n.png wall_n.ktx2 --normal      # BC5
+./dawnforge-texc gltf car.glb --specular-aa --zstd=3         # every image of a model
+./dawnforge-texc info wall.ktx2
+./dawnforge-texc verify wall.ktx2 wall.png                   # PSNR
 ```
 
 ```d

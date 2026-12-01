@@ -1,6 +1,6 @@
-# AI Agent Instructions — Game Engine (D)
+# AI Agent Instructions — Dawnforge (D game engine)
 
-This is a commercial-grade 3D game engine written in **D**, targeting Bevy Engine (Rust) quality. Read this before making any changes.
+Dawnforge is a commercial-grade 3D game engine written in **D**, targeting Bevy Engine (Rust) quality. Read this before making any changes.
 
 ## Project Identity
 
@@ -231,7 +231,7 @@ tools/
 ├── build_sdl3_deps.sh  # Build static SDL3, SDL3_image, SDL3_ttf, FreeType libs per target
 ├── export_main.d       # CLI multiplatform game release exporter (`--config=export`)
 ├── lint.d              # GC-safe storage lint
-├── gesc_main.d         # `game-engine-gesc` CLI for `.gesc` chunks (`--config=gesc`; vendor/zipd = pure-D zstd codec)
+├── gesc_main.d         # `dawnforge-gesc` CLI for `.gesc` chunks (`--config=gesc`; vendor/zipd = pure-D zstd codec)
 ├── web/shell.html      # Emscripten WebGPU HTML shell template
 ├── web/engine_web.js   # Emscripten JS library (JSPI frame pacing)
 └── player/             # Standalone player entrypoint (player_main.d)
@@ -247,8 +247,8 @@ tools/
 ## Build Commands
 
 ```bash
-dub build --config=editor            # Visual Game Engine Editor (Unity/Godot style)
-dub run --config=editor              # Run Visual Game Engine Editor
+dub build --config=editor            # Dawnforge visual editor (Unity/Godot style)
+dub run --config=editor              # Run Dawnforge visual editor
 dub run --config=editor -- --headless-frames=600 --assert-no-gc # Assert zero GC allocations in editor loop
 dub build --config=player            # Build standalone game player
 dub build --config=player-static --compiler=ldc2 --build=release # Build statically linked release player
@@ -258,8 +258,8 @@ dub test --config=export             # Run exporter unit tests (incl. ldd static
 dub run --config=outdoor -- --headless-frames=600 --assert-no-gc # OW-3 outdoor scene (terrain, sky, decals)
 dub run --config=ui-gallery          # UI widget & docking testbed
 dub run --config=lint                # Run GC-safe storage lint
-dub build --config=gesc              # Build the `game-engine-gesc` chunk tool (debug or release)
-dub build --config=texc --compiler=ldc2 --build=release # Build the `game-engine-texc` texture compressor (PNG → KTX2 BC7/BC5)
+dub build --config=gesc              # Build the `dawnforge-gesc` chunk tool (debug or release)
+dub build --config=texc --compiler=ldc2 --build=release # Build the `dawnforge-texc` texture compressor (PNG → KTX2 BC7/BC5)
 dub run --config=render-check        # GPU pixel checks of the renderer (--check=<name>; needs a window/GPU)
 dub run --config=surface-shadow-check # GPU check: surface-shader displace animates shadows (needs a window/GPU)
 dub test --config=library            # Run all unit tests

@@ -1,5 +1,5 @@
 {
-    "name": "game-engine",
+    "name": "dawnforge",
     "description": "Modern 3D game engine in D — WGPU + SDL3",
     "authors": ["Leonardo Tada"],
     "copyright": "Copyright © 2022-2026, Leonardo Tada",
@@ -31,14 +31,14 @@
         {
             "name": "demo",
             "targetType": "executable",
-            "targetName": "game-engine-demo",
+            "targetName": "dawnforge-demo",
             "mainSourceFile": "source/demo/main.d",
             "excludedSourceFiles": ["source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
         },
         {
             "name": "benchmark",
             "targetType": "executable",
-            "targetName": "game-engine-benchmark",
+            "targetName": "dawnforge-benchmark",
             "mainSourceFile": "source/demo/benchmark.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
             "dflags-release-ldc": ["-O3", "-mcpu=native"],
@@ -47,7 +47,7 @@
         {
             "name": "benchmark-symgc",
             "targetType": "executable",
-            "targetName": "game-engine-benchmark-symgc",
+            "targetName": "dawnforge-benchmark-symgc",
             "mainSourceFile": "source/demo/benchmark.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
             "versions": ["Symgc_cards", "Symgc_druntime_hooks"],
@@ -57,7 +57,7 @@
         {
             "name": "benchmark2",
             "targetType": "executable",
-            "targetName": "game-engine-benchmark2",
+            "targetName": "dawnforge-benchmark2",
             "mainSourceFile": "source/demo/benchmark2.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
             "dflags-release-ldc": ["-O3", "-mcpu=native"],
@@ -73,21 +73,21 @@
         {
             "name": "showcase",
             "targetType": "executable",
-            "targetName": "game-engine-showcase",
+            "targetName": "dawnforge-showcase",
             "mainSourceFile": "source/demo/showcase.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
         },
         {
             "name": "editor",
             "targetType": "executable",
-            "targetName": "game-engine-editor",
+            "targetName": "dawnforge-editor",
             "mainSourceFile": "source/editor/main.d",
             "sourcePaths": ["source/engine", "source/bindings", "source/editor"]
         },
         {
             "name": "player",
             "targetType": "executable",
-            "targetName": "game-engine-player",
+            "targetName": "dawnforge-player",
             "mainSourceFile": "tools/player/player_main.d",
             "sourcePaths": ["source/engine", "source/bindings", "tools/player"],
             "importPaths": ["source", "source/bindings/box3d", "source/bindings/recast", "tools/player"]
@@ -95,7 +95,7 @@
         {
             "name": "player-static",
             "targetType": "executable",
-            "targetName": "game-engine-player-static",
+            "targetName": "dawnforge-player-static",
             "mainSourceFile": "tools/player/player_main.d",
             "sourcePaths": ["source/engine", "source/bindings", "tools/player"],
             "importPaths": ["source", "source/bindings/box3d", "source/bindings/recast", "tools/player"],
@@ -127,7 +127,7 @@
         {
             "name": "player-symgc",
             "targetType": "executable",
-            "targetName": "game-engine-player-symgc",
+            "targetName": "dawnforge-player-symgc",
             "mainSourceFile": "tools/player/player_main.d",
             "sourcePaths": ["source/engine", "source/bindings", "tools/player"],
             "importPaths": ["source", "source/bindings/box3d", "source/bindings/recast", "tools/player"],
@@ -138,7 +138,7 @@
         {
             "name": "export",
             "targetType": "executable",
-            "targetName": "game-engine-export",
+            "targetName": "dawnforge-export",
             "mainSourceFile": "tools/export_main.d",
             "sourcePaths": ["source/engine", "source/bindings", "source/editor", "tools"],
             "importPaths": ["source", "source/bindings/box3d", "source/bindings/recast", "source/editor", "tools"],
@@ -158,7 +158,7 @@
         {
             "name": "pak",
             "targetType": "executable",
-            "targetName": "game-engine-pak",
+            "targetName": "dawnforge-pak",
             "mainSourceFile": "tools/pak_main.d",
             "sourcePaths": ["tools"],
             "importPaths": ["source", "tools"],
@@ -184,58 +184,58 @@
         {
             "name": "pbr",
             "targetType": "executable",
-            "targetName": "game-engine-pbr",
+            "targetName": "dawnforge-pbr",
             "mainSourceFile": "source/demo/pbr.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
         },
         {
             "name": "openworld-bench",
             "targetType": "executable",
-            "targetName": "game-engine-openworld-bench",
+            "targetName": "dawnforge-openworld-bench",
             "mainSourceFile": "source/demo/openworld_bench.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
         },
         {
             "name": "outdoor",
             "targetType": "executable",
-            "targetName": "game-engine-outdoor",
+            "targetName": "dawnforge-outdoor",
             "mainSourceFile": "source/demo/outdoor.d"
         },
         {
             "name": "water",
             "targetType": "executable",
-            "targetName": "game-engine-water",
+            "targetName": "dawnforge-water",
             "mainSourceFile": "source/demo/water.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
         },
         {
             "name": "clustered-bench",
             "targetType": "executable",
-            "targetName": "game-engine-clustered-bench",
+            "targetName": "dawnforge-clustered-bench",
             "mainSourceFile": "source/demo/clustered_bench.d"
         },
         {
             "name": "surface-shadow-check",
             "targetType": "executable",
-            "targetName": "game-engine-surface-shadow-check",
+            "targetName": "dawnforge-surface-shadow-check",
             "mainSourceFile": "source/demo/surface_shadow_check.d"
         },
         {
             "name": "render-check",
             "targetType": "executable",
-            "targetName": "game-engine-render-check",
+            "targetName": "dawnforge-render-check",
             "mainSourceFile": "source/demo/render_check.d"
         },
         {
             "name": "texc",
             "targetType": "executable",
-            "targetName": "game-engine-texc",
+            "targetName": "dawnforge-texc",
             "mainSourceFile": "tools/texc_main.d"
         },
         {
             "name": "test-physics",
             "targetType": "executable",
-            "targetName": "game-engine-test-physics",
+            "targetName": "dawnforge-test-physics",
             "mainSourceFile": "source/demo/test_physics.d",
             "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
             "libs": ["box3d"],
@@ -245,7 +245,7 @@
         {
             "name": "test-physics-box3d",
             "targetType": "executable",
-            "targetName": "game-engine-test-physics-box3d",
+            "targetName": "dawnforge-test-physics-box3d",
             "mainSourceFile": "source/demo/test_physics_box3d.d",
             "sourcePaths": ["source/engine/physics", "source/bindings/box3d"],
             "importPaths": ["source", "source/bindings/box3d"],
@@ -265,7 +265,7 @@
         {
             "name": "gc-benchmark",
             "targetType": "executable",
-            "targetName": "game-engine-gc-benchmark",
+            "targetName": "dawnforge-gc-benchmark",
             "mainSourceFile": "source/demo/gc_benchmark.d",
             "sourcePaths": ["source/demo"],
             "importPaths": ["source"],
@@ -298,13 +298,13 @@
         {
             "name": "library",
             "targetType": "library",
-            "targetName": "game-engine",
+            "targetName": "dawnforge",
             "excludedSourceFiles": ["source/demo/*", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
         },
         {
             "name": "lint",
             "targetType": "executable",
-            "targetName": "game-engine-lint",
+            "targetName": "dawnforge-lint",
             "mainSourceFile": "tools/lint.d",
             "sourcePaths": ["tools"],
             "importPaths": ["tools"],
@@ -324,7 +324,7 @@
         {
             "name": "test-animation",
             "targetType": "executable",
-            "targetName": "game-engine-test-animation",
+            "targetName": "dawnforge-test-animation",
             "mainSourceFile": "source/demo/test_animation.d",
             "sourcePaths": ["source/engine/animation", "source/demo"],
             "importPaths": ["source"],
@@ -337,7 +337,7 @@
         {
             "name": "gesc",
             "targetType": "executable",
-            "targetName": "game-engine-gesc",
+            "targetName": "dawnforge-gesc",
             "mainSourceFile": "tools/gesc_main.d",
             "sourcePaths": [],
             "importPaths": ["source", "vendor/zipd"],
@@ -368,7 +368,7 @@
         {
             "name": "test-scene",
             "targetType": "executable",
-            "targetName": "game-engine-test-scene",
+            "targetName": "dawnforge-test-scene",
             "mainSourceFile": "source/demo/test_scene.d",
             "sourcePaths": ["source/demo"],
             "importPaths": ["source"],
@@ -399,7 +399,7 @@
         {
             "name": "test-asset",
             "targetType": "executable",
-            "targetName": "game-engine-test-asset",
+            "targetName": "dawnforge-test-asset",
             "mainSourceFile": "source/demo/test_asset.d",
             "sourcePaths": ["source/demo"],
             "importPaths": ["source"],
@@ -430,7 +430,7 @@
         {
             "name": "anim",
             "targetType": "executable",
-            "targetName": "game-engine-anim",
+            "targetName": "dawnforge-anim",
             "mainSourceFile": "source/demo/anim_demo.d",
             "sourcePaths": ["source/engine/animation"],
             "importPaths": ["source"],
@@ -442,7 +442,7 @@
         {
             "name": "anim-bench",
             "targetType": "executable",
-            "targetName": "game-engine-anim-bench",
+            "targetName": "dawnforge-anim-bench",
             "mainSourceFile": "source/demo/anim_demo.d",
             "sourcePaths": ["source/engine/animation"],
             "importPaths": ["source"],
@@ -455,25 +455,25 @@
         {
             "name": "anim-viewer",
             "targetType": "executable",
-            "targetName": "game-engine-anim-viewer",
+            "targetName": "dawnforge-anim-viewer",
             "mainSourceFile": "source/demo/anim_viewer.d"
         },
         {
             "name": "ui-gallery",
             "targetType": "executable",
-            "targetName": "game-engine-ui-gallery",
+            "targetName": "dawnforge-ui-gallery",
             "mainSourceFile": "source/demo/ui_gallery.d"
         },
         {
             "name": "gamepad",
             "targetType": "executable",
-            "targetName": "game-engine-gamepad",
+            "targetName": "dawnforge-gamepad",
             "mainSourceFile": "source/demo/gamepad.d"
         },
         {
             "name": "ecs-bench",
             "targetType": "executable",
-            "targetName": "game-engine-ecs-bench",
+            "targetName": "dawnforge-ecs-bench",
             "mainSourceFile": "tools/benchmarks/ecs_benchmark.d",
             "sourcePaths": ["source/engine", "source/bindings", "tools/benchmarks"],
             "importPaths": ["source", "source/bindings/box3d", "tools/benchmarks"]

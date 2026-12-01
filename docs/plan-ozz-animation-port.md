@@ -15,7 +15,7 @@
 
 ## Implementation status
 
-Run with `dub build --config=test-animation && ./game-engine-test-animation` (builds with
+Run with `dub build --config=test-animation && ./dawnforge-test-animation` (builds with
 unittests, no window/GPU), or compile only the port:
 `dmd -unittest -main -preview=dip1000 -Isource source/engine/animation/{,io/,math/,ecs/}*.d` plus the engine modules the ECS layer imports (see the `test-animation` sources); also green under LDC2 and with `-version=EngineAnimScalarMath`.
 

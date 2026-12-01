@@ -1,5 +1,5 @@
 /// Standalone CLI packer for `GEPK` v1 encrypted/obfuscated asset containers.
-/// Usage: game-engine-pak --input=Assets --output=build/assets.pak [--prefix=Assets] [--key=0x...] [--verify]
+/// Usage: dawnforge-pak --input=Assets --output=build/assets.pak [--prefix=Assets] [--key=0x...] [--verify]
 module tools.pak_main;
 
 import core.stdc.stdlib : exit;
@@ -23,8 +23,8 @@ private void writeErr(A...)(string fmt, A args) @trusted {
 }
 
 private void printUsage() {
-    writeln("Game Engine Asset Packer (GEPK v1)");
-    writeln("Usage: game-engine-pak --input=<dir> --output=<file> [options]");
+    writeln("Dawnforge Asset Packer (GEPK v1)");
+    writeln("Usage: dawnforge-pak --input=<dir> --output=<file> [options]");
     writeln("Options:");
     writeln("  --input=<dir>     Source asset directory to pack");
     writeln("  --output=<file>   Destination .pak file path");

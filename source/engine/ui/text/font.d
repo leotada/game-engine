@@ -842,7 +842,7 @@ unittest {
         import std.path : buildPath;
         import std.conv : to;
         import std.process : thisProcessID;
-        immutable cachePath = buildPath(tempDir(), "game-engine-font-cache-test-" ~ thisProcessID.to!string ~ ".bin");
+        immutable cachePath = buildPath(tempDir(), "dawnforge-font-cache-test-" ~ thisProcessID.to!string ~ ".bin");
         scope (exit) if (exists(cachePath)) remove(cachePath);
         enum ttfPath = "assets/fonts/default.ttf";
         Font plain, baked, cached;

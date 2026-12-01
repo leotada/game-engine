@@ -4318,7 +4318,7 @@ private bool checkBc(ref App app) {
     }
 
     // A picture: source against its compressed files, through every loading path.
-    auto dir = buildPath(tempDir(), "game-engine-bc-check");
+    auto dir = buildPath(tempDir(), "dawnforge-bc-check");
     mkdirRecurse(dir);
     scope(exit) if (dir.exists) rmdirRecurse(dir);
     immutable uint P = bench ? 2048 : 512;

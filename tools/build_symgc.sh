@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/build_symgc.sh — Builds libsymgc-cards.a from vendor/symgc for multiplatform game-engine targets.
+# tools/build_symgc.sh — Builds libsymgc-cards.a from vendor/symgc for multiplatform Dawnforge targets.
 #
 # Usage:
 #   tools/build_symgc.sh [dmd|ldc2] [target-triple]

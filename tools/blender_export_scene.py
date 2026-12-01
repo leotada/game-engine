@@ -52,9 +52,9 @@ Options (after ``--``):
     --dump-json=FILE      also write the neutral description gathered from Blender
     --format=json|gesc    chunk output (default json). ``gesc`` keeps every ``.scene.json`` as the
                           editable source and also encodes each chunk to ``chunk_<x>_<z>.gesc`` with
-                          the ``game-engine-gesc`` tool; the root manifest then points at the ``.gesc``
-    --gesc-tool=PATH      game-engine-gesc executable (default: $GAME_ENGINE_GESC, then
-                          <project-root>/game-engine-gesc, <repo>/game-engine-gesc, then PATH;
+                          the ``dawnforge-gesc`` tool; the root manifest then points at the ``.gesc``
+    --gesc-tool=PATH      dawnforge-gesc executable (default: $GAME_ENGINE_GESC, then
+                          <project-root>/dawnforge-gesc, <repo>/dawnforge-gesc, then PATH;
                           build it with ``dub build --config=gesc``)
     --gesc-level=N        zstd level for ``--format=gesc`` (default 6)
 
@@ -318,14 +318,14 @@ def model_asset_json(name, glb_path, hull_points):
     }
 
 
-GESC_TOOL_NAME = "game-engine-gesc"
+GESC_TOOL_NAME = "dawnforge-gesc"
 
 
 def find_gesc_tool(explicit=None, project_root="."):
-    """Locate the ``game-engine-gesc`` executable or raise ``FileNotFoundError``.
+    """Locate the ``dawnforge-gesc`` executable or raise ``FileNotFoundError``.
 
-    Order: explicit path, ``$GAME_ENGINE_GESC``, ``<project_root>/game-engine-gesc``,
-    ``<repo>/game-engine-gesc`` (next to ``tools/``), then ``PATH``.
+    Order: explicit path, ``$GAME_ENGINE_GESC``, ``<project_root>/dawnforge-gesc``,
+    ``<repo>/dawnforge-gesc`` (next to ``tools/``), then ``PATH``.
     """
     if explicit and not (os.path.isfile(explicit) and os.access(explicit, os.X_OK)):
         raise FileNotFoundError("--gesc-tool=%s is not an executable file (build the tool with "

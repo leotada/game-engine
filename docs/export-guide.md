@@ -313,7 +313,7 @@ dub run --config=export -- --target=<id> [options]
 | **GIF** | `decodeImageFile`, `IMG_LoadAnimation_IO`, `gltf.d` | — | Enabled | Enabled |
 | **WEBP** | `decodeImageFile`, `decodeImageBytes`, `Texture.fromImageFile`, `gltf.d` | — | Disabled by default in static script (`-DSDLIMAGE_WEBP=OFF`) | Host-dependent (enabled on Fedora system `libSDL3_image.so.0`) |
 | **AVIF** | `decodeImageFile`, `decodeImageBytes`, `Texture.fromImageFile`, `gltf.d` | `IMG_SaveAVIF` | Disabled by default in static script (`-DSDLIMAGE_AVIF=OFF`) | Host-dependent |
-| **KTX2 (BC7 / BC5)** | `Texture.fromKtx2Bytes`, `TextureDesc.compressed`, `GltfImportOptions.compressedTextures` | `game-engine-texc` (`dub build --config=texc`) | Always (pure D) | Always |
+| **KTX2 (BC7 / BC5)** | `Texture.fromKtx2Bytes`, `TextureDesc.compressed`, `GltfImportOptions.compressedTextures` | `dawnforge-texc` (`dub build --config=texc`) | Always (pure D) | Always |
 
 `.ktx2` files are ordinary assets: put them beside the images before exporting. Loading falls back to RGBA8 when the GPU has no BC support. A complete export with `.ktx2` files was not run yet. See [graphics.md](graphics.md#block-compressed-textures-bc7-bc5).
 
@@ -333,11 +333,11 @@ dub run --config=export -- --target=<id> [options]
 
 ### 6.1 Encrypted / Obfuscated Asset Containers (`GEPK` v1)
 
-Games built on `game-engine` can pack their asset directory into a single encrypted binary container (`GEPK` v1) using `engine.assets.pak` and the standalone `game-engine-pak` CLI:
+Games built on Dawnforge can pack their asset directory into a single encrypted binary container (`GEPK` v1) using `engine.assets.pak` and the standalone `dawnforge-pak` CLI:
 
 ```bash
 dub build --config=pak --compiler=dmd
-./game-engine-pak --input=/path/to/game/Assets --output=build/assets.pak --key=0x454F544F56455354 --verify
+./dawnforge-pak --input=/path/to/game/Assets --output=build/assets.pak --key=0x454F544F56455354 --verify
 ```
 
 - **Path Hashing (`FNV-1a 64-bit`):** Normalized forward-slash relative paths are hashed; no plaintext filenames or directory names are written to the `.pak` table of contents.
@@ -346,13 +346,13 @@ dub build --config=pak --compiler=dmd
 
 ### 6.2 Exporting External Games (`--project`) with Embedded Assets & ELF Verification
 
-`ExportPipeline` (`game-engine-export`) can compile external D game repositories directly against the engine sources and static archives, pack and verify their assets, embed `assets.pak` inside the binary (`-J` + `-version=ProtectedAssets`), and validate the resulting Linux ELF binary:
+`ExportPipeline` (`dawnforge-export`) can compile external D game repositories directly against the engine sources and static archives, pack and verify their assets, embed `assets.pak` inside the binary (`-J` + `-version=ProtectedAssets`), and validate the resulting Linux ELF binary:
 
 ```bash
 dub run --config=export --compiler=dmd -- \
   --target=linux-x86_64 \
   --project=/path/to/my-game \
-  --engine=/path/to/game-engine \
+  --engine=/path/to/dawnforge \
   --source=source \
   --assets=Assets \
   --protect-assets \

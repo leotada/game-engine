@@ -393,7 +393,7 @@ Scenes render into `rgba16Float` HDR and resolve into the swapchain inside `app.
 - **Quality AA & sharpening:** `app.post.aaMode = AaMode.fxaaQuality` (edge search, `fxaaSubpix`, `fxaaEdgeThreshold`), `AaMode.smaa` or `AaMode.cmaa2`; `MaterialFlags.geometricSpecularAa` and `GltfImportOptions.specularAa` for sparkling highlights; and `app.post.sharpness = 0.5f` (contrast adaptive sharpening after any AA mode, 0 = off). See [graphics.md](graphics.md#antialiasing-and-sharpening).
 - **Vertex color:** `mesh.setVertexColors(gpu, colors)` (linear RGBA8) or `GltfImportOptions.vertexColors` (`COLOR_0`). See [graphics.md](graphics.md#vertex-color).
 - **Thin geometry:** `MaterialFlags.thin` with `thinRadius` keeps wires at least one pixel wide. See [graphics.md](graphics.md#thin-geometry).
-- **Compressed textures:** `game-engine-texc gltf car.glb` (or `encode a.png a.ktx2 --srgb`), then `GltfImportOptions.compressedTextures` or `TextureDesc.compressed`. A quarter of the memory. See [graphics.md](graphics.md#block-compressed-textures-bc7-bc5).
+- **Compressed textures:** `dawnforge-texc gltf car.glb` (or `encode a.png a.ktx2 --srgb`), then `GltfImportOptions.compressedTextures` or `TextureDesc.compressed`. A quarter of the memory. See [graphics.md](graphics.md#block-compressed-textures-bc7-bc5).
 - **Custom fullscreen WGSL passes:** Inject passes at `PostStage.beforeTonemap` (HDR), `PostStage.afterTonemap` (LDR pre-UI), or `PostStage.afterUi`:
 
 ```d
@@ -769,7 +769,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
   ```
   The engine already instruments the renderer, scene passes, shadows, post, terrain, decals, water, UI and physics; zones inside `JobQueue` jobs show up per worker, lazy GPU object creation has `*.create.*` zones, and `gpuFrameStats()` / `gpu.count.*` give the per-frame wgpu call counts. Recipes: [profiling-guide.md](profiling-guide.md); reference: [profiling.md](profiling.md).
 - **WGSL Shader Hot-Reload (`engine.hotreload.shader_reload`):** `ShaderHotReloader` watches `assets/shaders/` (supporting `#include`, `#define`, `#ifdef`) and transactionally swaps pipelines without dropping frames on syntax errors. Deep dive: [multiplatform-and-shaders.md](multiplatform-and-shaders.md).
-- **Scene rendering (editor + player):** both draw scenes with the shared `SceneRenderer` (OpenPBR, glTF/GLB mesh assets, scene lights with shadows, culling, LOD); `game-engine-player --headless-frames=600 --render --assert-no-gc` checks zero GC with real rendering. See [editor-guide.md §2.3.1](editor-guide.md).
+- **Scene rendering (editor + player):** both draw scenes with the shared `SceneRenderer` (OpenPBR, glTF/GLB mesh assets, scene lights with shadows, culling, LOD); `dawnforge-player --headless-frames=600 --render --assert-no-gc` checks zero GC with real rendering. See [editor-guide.md §2.3.1](editor-guide.md).
 - **Visual Editor (`dub run --config=editor`):** Unity/Godot-style docked editor with Hierarchy, Scene/Game View, reflected Inspector, Project Browser (128-bit GUIDs + `.meta`), Console, Prefabs (`*.prefab.json`), Scenes (`*.scene.json`), and non-destructive Play/Pause/Step mode. Deep dive: [editor-guide.md](editor-guide.md).
 - **Additive Scenes, Prefabs & World Chunk Streaming (`OW-7`):**
   - **Generational Handles (`engine.ecs`):** `auto h = world.handle(e);` pairs `EntityId` with a generation counter (`world.aliveHandle(h)`) so recycled IDs never alias stale references.
@@ -786,7 +786,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
     ```
     Deep dive: [plan-open-world-readiness.md](plan-open-world-readiness.md).
   - **Batched ECS insertion & binary chunks:** `world.spawnBatch(n)` / `world.setBatch(ids, comps)` (and `RawComponentStore.addBatch`) insert many entities/components in one pass. Chunks may be `.gesc` files; `encodeChunkWithComponents(scene, world.types, world.strings)` cooks your registered custom components into binary blocks (mapped by type name, tolerant of added/removed/renamed fields, `@entityRef uint` fields remapped), and `applyChunk` loads them. Details: [chunk-format.md](chunk-format.md), [world-pipeline-guide.md §5.3](world-pipeline-guide.md).
-  - **GC-free decode, pak streaming & compression:** on the worker, `.gesc` chunks are decoded without the GC (`readChunkNoGc`); only `applyChunk` runs on the main thread. When an asset pak is mounted (`mountAssetPak`), chunks are read from it (disk fallback otherwise) and export packs them (`--pak-dir=<dir>` for extra chunk folders). Compression is the pure-D `zipd` codec behind `engine.assets.zstd` (levels 1..9). Cook your own component types with `encodeChunkWithComponents` to avoid per-chunk JSON parsing; the `game-engine-gesc` CLI does not know game types. See [chunk-format.md](chunk-format.md) and [export-guide.md](export-guide.md).
+  - **GC-free decode, pak streaming & compression:** on the worker, `.gesc` chunks are decoded without the GC (`readChunkNoGc`); only `applyChunk` runs on the main thread. When an asset pak is mounted (`mountAssetPak`), chunks are read from it (disk fallback otherwise) and export packs them (`--pak-dir=<dir>` for extra chunk folders). Compression is the pure-D `zipd` codec behind `engine.assets.zstd` (levels 1..9). Cook your own component types with `encodeChunkWithComponents` to avoid per-chunk JSON parsing; the `dawnforge-gesc` CLI does not know game types. See [chunk-format.md](chunk-format.md) and [export-guide.md](export-guide.md).
 - **Asset & Tunable Hot-Reload (`OW-8`, `engine.hotreload`):** in the editor (always) and in the player (`--hot-reload`), edits to models/images/`.meta`, `*.prefab.json` (live instances rebuilt, per-instance overrides kept), the open `*.scene.json`, and `*.tune.json` apply within ~0.2 s. Failed loads keep the previous version. In your own loop:
   ```d
   TunableRegistry tunables;
@@ -803,7 +803,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
 - **Road Splines & Blender World Export (`OW-8`):** `Spline3` (`engine.math.spline`) gives centripetal Catmull-Rom / Bézier curves with `rebuild()` (arc-length LUT), then `@nogc` `sampleAtDistance`, `frameAtDistance`, `closestPoint` (distance + lateral offset) and `extrudeRibbon` (road mesh → `TexMesh.fromData`). `*.splines.json` sets load via `loadSplineSetFile(sceneSplineSetPath(root))`. `tools/blender_export_scene.py` exports a Blender scene to GLB models + chunked v2 scenes + splines for `WorldStreamer`:
   ```bash
   blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01 --cell-size=256
-  game-engine-player --scene=assets/world/level01.scene.json
+  dawnforge-player --scene=assets/world/level01.scene.json
   ```
   Add `--format=gesc` (after `dub build --config=gesc`) to also emit compact binary `.gesc` chunks; see [docs/world-pipeline-guide.md](world-pipeline-guide.md) 5.1.1.
   Deep dive (custom properties `ge_physics` / `ge_surface` / `ge_role`, file layout, prefab reload rules): [world-pipeline-guide.md](world-pipeline-guide.md).
@@ -835,13 +835,13 @@ dub test --config=library            # Engine unit test suite
 
 ### 14.2 External DUB Dependency
 
-Consume `game-engine` from a separate game repository (see [examples/external-game/dub.json](../examples/external-game/dub.json)):
+Consume `dawnforge` from a separate game repository (see [examples/external-game/dub.json](../examples/external-game/dub.json)):
 
 ```json
 {
     "name": "my-game",
     "dependencies": {
-        "game-engine": { "path": "../path/to/game-engine" }
+        "dawnforge": { "path": "../path/to/dawnforge" }
     }
 }
 ```
@@ -857,7 +857,7 @@ dub run --config=export --compiler=dmd -- --check-toolchains
 dub run --config=export --compiler=dmd -- --target=linux-x86_64 --project=../my-game --assets=Assets --protect-assets --embed-pak
 ```
 
-For standalone asset packing outside `export`, use `dub build --config=pak --compiler=dmd` (`game-engine-pak`) and mount via `mountAssetPak(import("assets.pak"), key, false)` at startup.
+For standalone asset packing outside `export`, use `dub build --config=pak --compiler=dmd` (`dawnforge-pak`) and mount via `mountAssetPak(import("assets.pak"), key, false)` at startup.
 
 | `--target=<value>` | Aliases | LLVM Triple | Bundle Output |
 |:---|:---|:---|:---|

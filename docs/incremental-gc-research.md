@@ -350,7 +350,7 @@ Reference: option parsing lives in
 Per-process override at runtime:
 
 ```bash
-DRT_GCOPT="fork:1 parallel:8 precise:1 profile:1" ./bin/game-engine-benchmark
+DRT_GCOPT="fork:1 parallel:8 precise:1 profile:1" ./bin/dawnforge-benchmark
 ```
 
 ### 7.2 Manual frame-budgeted scheduling pattern
@@ -396,9 +396,9 @@ a reference implementation of the Approach C scheduler.
 
 ```bash
 dub build --config=gc-benchmark
-DRT_GCOPT="profile:1 precise:1" ./game-engine-gc-benchmark all 1200
+DRT_GCOPT="profile:1 precise:1" ./dawnforge-gc-benchmark all 1200
 DRT_GCOPT="profile:1 precise:1 fork:1 parallel:8" \
-    ./game-engine-gc-benchmark default 6000
+    ./dawnforge-gc-benchmark default 6000
 ```
 
 Sample output on this engine's workload (1200 frames, debug build, DMD,
@@ -431,9 +431,9 @@ set settles around 30–50 MB, with ~1–2 MB allocated *per frame*.
 
 ```bash
 DRT_GCOPT="profile:1 precise:1" \
-    ./game-engine-gc-benchmark all 1200 --openworld
+    ./dawnforge-gc-benchmark all 1200 --openworld
 DRT_GCOPT="profile:1 precise:1 fork:1 parallel:8" \
-    ./game-engine-gc-benchmark default 3000 --openworld
+    ./dawnforge-gc-benchmark default 3000 --openworld
 ```
 
 Sample output (1200 frames, debug build, DMD, Linux x86_64):
@@ -479,9 +479,9 @@ Live heap settles around 60–100 MB, allocation rate ~3–5 MB/frame, and
 
 ```bash
 DRT_GCOPT="profile:1 precise:1" \
-    ./game-engine-gc-benchmark all 1200 --worst
+    ./dawnforge-gc-benchmark all 1200 --worst
 DRT_GCOPT="profile:1 precise:1 fork:1 parallel:8" \
-    ./game-engine-gc-benchmark default 1200 --worst
+    ./dawnforge-gc-benchmark default 1200 --worst
 ```
 
 Sample output (1200 frames, debug build, DMD, Linux x86_64):
@@ -559,7 +559,7 @@ compile time — the bad pattern is now a **build error**.
 
 ```bash
 DRT_GCOPT="profile:1 precise:1" \
-    ./game-engine-gc-benchmark default 1200 --worst-safe
+    ./dawnforge-gc-benchmark default 1200 --worst-safe
 ```
 
 Results (1200 frames, `default` GC, `precise:1`, debug build, DMD, Linux x86_64):

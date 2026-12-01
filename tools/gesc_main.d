@@ -1,11 +1,11 @@
-/// `game-engine-gesc`: convert, inspect, verify and split scene chunks (GESC, see `engine.scene.chunk_binary`).
+/// `dawnforge-gesc`: convert, inspect, verify and split scene chunks (GESC, see `engine.scene.chunk_binary`).
 ///
-///   game-engine-gesc encode <in.scene.json> <out.gesc> [--level=6]
-///   game-engine-gesc decode <in.gesc> <out.scene.json>
-///   game-engine-gesc info   <file.gesc>
-///   game-engine-gesc verify <file.gesc> [more.gesc ...]
-///   game-engine-gesc split  <in.scene.json> <outDir> [--cell-size=256] [--level=6] [--json]
-///   game-engine-gesc bench  <in.scene.json>
+///   dawnforge-gesc encode <in.scene.json> <out.gesc> [--level=6]
+///   dawnforge-gesc decode <in.gesc> <out.scene.json>
+///   dawnforge-gesc info   <file.gesc>
+///   dawnforge-gesc verify <file.gesc> [more.gesc ...]
+///   dawnforge-gesc split  <in.scene.json> <outDir> [--cell-size=256] [--level=6] [--json]
+///   dawnforge-gesc bench  <in.scene.json>
 module gesc_main;
 
 import std.algorithm : sort;
@@ -37,7 +37,7 @@ int main(string[] args) {
             pos ~= a;
     }
     if (pos.length == 0) {
-        stderr.writeln("usage: game-engine-gesc encode|decode|info|verify|split|bench ... (see tools/gesc_main.d)");
+        stderr.writeln("usage: dawnforge-gesc encode|decode|info|verify|split|bench ... (see tools/gesc_main.d)");
         return 2;
     }
     try {

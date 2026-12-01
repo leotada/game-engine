@@ -44,7 +44,7 @@ private bool parseHexU64(scope const(char)[] s, out ulong val) pure nothrow @nog
 }
 
 private void printUsage() {
-    writeln("Game Engine Release Exporter");
+    writeln("Dawnforge Release Exporter");
     writeln("Usage: dub run --config=export -- [options]");
     writeln("Options:");
     writeln("  --target=<id>        linux-x86_64 | linux-arm64 | windows-x86_64 |");

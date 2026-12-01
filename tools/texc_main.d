@@ -1,10 +1,10 @@
-/// `game-engine-texc`: compress images to KTX2 (BC7, BC5) with mips.
+/// `dawnforge-texc`: compress images to KTX2 (BC7, BC5) with mips.
 ///
-///   game-engine-texc encode <in.png> <out.ktx2> [--srgb] [--normal] [--format=auto|bc7|bc5|rgba8]
+///   dawnforge-texc encode <in.png> <out.ktx2> [--srgb] [--normal] [--format=auto|bc7|bc5|rgba8]
 ///                    [--alpha-cutoff=0.5] [--no-mips] [--zstd=3] [--quality=fast|normal|high]
-///   game-engine-texc gltf   <model.gltf|glb> [--linear-color] [--specular-aa] [--zstd=3] [--quality=normal]
-///   game-engine-texc info   <file.ktx2> [more.ktx2 ...]
-///   game-engine-texc verify <file.ktx2> <source image>
+///   dawnforge-texc gltf   <model.gltf|glb> [--linear-color] [--specular-aa] [--zstd=3] [--quality=normal]
+///   dawnforge-texc info   <file.ktx2> [more.ktx2 ...]
+///   dawnforge-texc verify <file.ktx2> <source image>
 ///
 /// `gltf` writes the files read by `GltfImportOptions.compressedTextures`.
 module texc_main;
@@ -207,7 +207,7 @@ int run(string[] pos, Options o) {
             return 0;
         default:
     }
-    stderrLine("usage: game-engine-texc encode|gltf|info|verify ... (see tools/texc_main.d)");
+    stderrLine("usage: dawnforge-texc encode|gltf|info|verify ... (see tools/texc_main.d)");
     return 2;
 }
 
