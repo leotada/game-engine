@@ -1,6 +1,6 @@
 # Port Plan: ozz-animation Runtime + glTF Offline Pipeline → Pure D (`engine.animation`)
 
-> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 done; OZ-16 … OZ-22 next);
+> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-16 done; OZ-17 … OZ-22 next);
 > see [Implementation status](#implementation-status).
 > User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
@@ -40,7 +40,7 @@ unittests, no window/GPU), or compile only the port:
 | OZ-13 | done | `ecs/` stores + hot reload, Inspector-annotated components, `PosePool`, `@nogc` systems (incl. `ikSystem`, `lookAtSystem`), skeleton debug draw, overlay line, `gltf_skin.d`, `"ozz"` importer id, `gltf2ozz` wrapper + editor button, headless `--config=anim`, windowed `--config=anim-viewer` with GPU skinning (`gpu/skinned.d`, `assets/shaders/skinned.wgsl`, procedural `bone_mesh.d`). The viewer starts and runs without GPU validation errors; the GPU-skinned output is verified through the engine's frame readback (`--capture`, `docs/images/anim-viewer.png`) plus a CPU test. |
 | OZ-14 | done (section 10 targets met for the measured stages) | `anim-bench` config (DMD, functional), `tools/ozz/bench.sh` (LDC) vs the C++ `golden_gen --bench` built with clang `-O3 -msse4.1`: sampling ~1.0x, blending ~1.1x, local-to-model ~1.1x (pab), <= 1.03x (ruby). Optimizations: SHUFPS transpose/broadcasts, forced inlining, `rcpps`/`rsqrtps` on LDC, narrow `@trusted` unchecked loops. Random seeks ~0.9x, 3 layers + additive ~0.97x, skinning ~0.92x (`tools/ozz/bench_jobs.sh`). [animation-guide.md](animation-guide.md) written. DMD `-inline` crashes on `math/soa.d` (compiler bug, documented). |
 | OZ-15 | done | `io/archive_writer.d` (`OutputArchive`, little-endian), `writeSoaTransform`, `encodeGV4Stream`, `floatToHalf`; `saveSkeleton` / `saveAnimation` / `saveTrack!T` beside their loaders. load → save is byte-identical on every vendored fixture (big-endian inputs re-save as their LE twins). Oracle and fixtures: `tools/ozz/golden/{offline_gen.cc,build_offline.sh,gen_offline.sh}`, `assets/animation/test/{gltf,offline}/`. |
-| OZ-16 | not started | `RawSkeleton` + `SkeletonBuilder`. |
+| OZ-16 | done | `offline/raw_skeleton.d` (`RawJoint` tree, DF/BF iteration), `offline/skeleton_builder.d` (`buildSkeleton`), `offline/fmath.d` (bit-exact emulation of upstream's SSE4.1 `Dot4` / `NormalizeSafe4`), `makeSkeleton` in `skeleton.d`, `.raw` dump reader in `testing.d`; lint exempts `animation/offline/`. Byte-identical on the 5 synthetic skeletons. |
 | OZ-17 | not started | `RawAnimation` + `AnimationBuilder` (key compression, iframes). |
 | OZ-18 | not started | `AnimationOptimizer` (keyframe reduction) + `raw_animation_utils`. |
 | OZ-19 | not started | Native glTF importer (`gltf2ozz` equivalent). |
@@ -873,7 +873,7 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 
 ## 15. Offline Pipeline (OZ-15 … OZ-22)
 
-> **Status:** in progress: OZ-15 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
+> **Status:** in progress: OZ-15 … OZ-16 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
 > conventions as §4 except where §15.4 says otherwise.
 
 ### 15.1 Why

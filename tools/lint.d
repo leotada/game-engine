@@ -58,6 +58,9 @@ void main() @trusted
             || rel.canFind("animation/gltf_skin.d")
             || rel.canFind("animation/track.d")
             || rel.canFind("animation/io/archive.d")
+            || rel.canFind("animation/io/archive_writer.d")
+            // Offline pipeline (plan §15): import-time raw data, never in engine storage.
+            || rel.canFind("animation/offline/")
             || rel.canFind("attrs.d"))
             continue;
 

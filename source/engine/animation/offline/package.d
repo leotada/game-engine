@@ -1,0 +1,7 @@
+/// Offline animation pipeline (plan-ozz-animation-port.md §15): raw data, builders and importers
+/// that turn source content into runtime `.ozz` archives. Import-time only: never reached from
+/// the frame path, GC allowed.
+module engine.animation.offline;
+
+public import engine.animation.offline.raw_skeleton;
+public import engine.animation.offline.skeleton_builder;

@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   side the native glTF → `.ozz` pipeline needs. Loading then saving any vendored archive is
   byte-identical. The offline oracle (`tools/ozz/golden/offline_gen.cc`, upstream `gltf2ozz` runs
   over four Khronos samples) and its fixtures are committed under `assets/animation/test/`.
+- **Offline skeleton building (OZ-16).** `engine.animation.offline`: `RawSkeleton` (joint tree) and
+  `buildSkeleton`, byte-identical to upstream's `SkeletonBuilder`.
 
 ### Changed
 
