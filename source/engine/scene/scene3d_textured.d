@@ -480,6 +480,7 @@ struct Scene3DTextured {
     private enum MAX_VARIANTS = 128;
     private PipelineVariant[MAX_VARIANTS] variants;
     private uint variantCount = 0;
+    private bool variantTableFullWarned;
 
     private enum MAX_SURFACE_SHADERS = 16;
     /// Draw the shadow casters of GPU-culled static buffers that share a surface
@@ -2550,7 +2551,6 @@ struct Scene3DTextured {
         frameStats.lodHistogram[b.lod < 3 ? b.lod : 3] += b.colorCount;
     }
 
-    /// Pipeline for a surface shader id + render state, built on first use.
     /// Render state of a color draw. While GTAO runs, opaque surfaces write their
     /// ambient share to alpha.
     private RenderState drawState(ref const Material m, bool meshClosed = false) const nothrow @nogc {
@@ -2584,72 +2584,76 @@ struct Scene3DTextured {
     /// True while opaque hooks should write `1 - ambient share` to alpha.
     package(engine) bool writesAmbientAlpha() const nothrow @nogc { return ambientAlphaPass != 0; }
 
+    /// Color pipeline of a mesh draw (stride 32 or 48), built on first use.
     private WGPURenderPipeline pipelineFor(uint shaderId, RenderState state, bool tangent, bool colored = false) @trusted {
-        if (shaderId > surfaceShaderCount) shaderId = 0;
-        if (colored) return coloredPipelineFor(shaderId, state, tangent ? 1 : 0);
-        if (state.isDefault) {
-            if (shaderId == 0) return tangent ? pipeline.pipelineTangent : pipeline.pipeline;
-            auto custom = &surfaceShaders[shaderId - 1];
-            return tangent ? custom.pipelineTangent : custom.pipeline;
-        }
-        auto module32 = shaderId == 0 ? pipeline.shaderModule : surfaceShaders[shaderId - 1].shaderModule;
-        auto module48 = shaderId == 0 ? pipeline.shaderModuleTangent : surfaceShaders[shaderId - 1].shaderModuleTangent;
-        foreach (ref v; variants[0 .. variantCount]) {
-            if (v.shaderId == shaderId && v.state == state && !v.colored) {
-                if (v.pipeline is null) {
-                    auto zc = profileZone!"scene.create.pipeline"();
-                    v.pipeline = createTexturedDrawPipeline(device, module32, pipeline.pipelineLayout,
-                                                            Renderer.sceneFormat(), 32, false, state);
-                }
-                if (v.pipelineTangent is null) {
-                    auto zc = profileZone!"scene.create.pipeline"();
-                    v.pipelineTangent = createTexturedDrawPipeline(device, module48, pipeline.pipelineLayout,
-                                                                   Renderer.sceneFormat(), 48, true, state);
-                }
-                return tangent ? v.pipelineTangent : v.pipeline;
-            }
-        }
-        if (variantCount >= MAX_VARIANTS) {
-            warn("Textured pipeline variant table full; drawing with the default render state");
-            return pipelineFor(shaderId, RenderState.init, tangent);
-        }
-        PipelineVariant v;
-        v.shaderId = shaderId;
-        v.state = state;
-        auto zc = profileZone!"scene.create.pipeline"();
-        v.pipeline = createTexturedDrawPipeline(device, module32, pipeline.pipelineLayout,
-                                                Renderer.sceneFormat(), 32, false, state);
-        v.pipelineTangent = createTexturedDrawPipeline(device, module48, pipeline.pipelineLayout,
-                                                       Renderer.sceneFormat(), 48, true, state);
-        variants[variantCount++] = v;
-        return tangent ? v.pipelineTangent : v.pipeline;
+        return colorPipeline(shaderId, state, tangent ? 1 : 0, colored);
     }
 
-    /// Vertex-color pipeline, built on first use. `layout`: 0 = stride 32, 1 = tangent, 2 = skinned.
-    private WGPURenderPipeline coloredPipelineFor(uint shaderId, RenderState state, uint layout) @trusted {
-        PipelineVariant* v;
-        foreach (ref c; variants[0 .. variantCount])
-            if (c.colored && c.shaderId == shaderId && c.state == state) { v = &c; break; }
+    /// Skinned PBR pipeline for `state` (stock shader), built on first use.
+    private WGPURenderPipeline skinnedPipelineFor(RenderState state, bool colored = false) @trusted {
+        return colorPipeline(0, state, 2, colored);
+    }
+
+    /// Color pipeline of one variant. `layout`: 0 = stride 32, 1 = stride 48 (tangent),
+    /// 2 = skinned (stock shader only). Non-colored default-state draws use the pipelines
+    /// built with the shader; any other variant is built on first use, one layout at a time.
+    private WGPURenderPipeline colorPipeline(uint shaderId, RenderState state, uint layout, bool colored) @trusted {
+        if (shaderId > surfaceShaderCount || layout == 2) shaderId = 0;
+        if (!colored && state.isDefault) return defaultColorPipeline(shaderId, layout);
+        auto v = findVariant(shaderId, state, colored, true);
         if (v is null) {
-            if (variantCount >= MAX_VARIANTS) {
-                warn("Textured pipeline variant table full; drawing without vertex color");
-                return layout == 2 ? skinnedPipelineFor(state) : pipelineFor(shaderId, state, layout == 1);
+            if (!variantTableFullWarned) {
+                warn("Textured pipeline variant table full (", MAX_VARIANTS,
+                     "); drawing with a fallback render state");
+                variantTableFullWarned = true;
             }
-            v = &variants[variantCount++];
-            *v = PipelineVariant(shaderId, state, true);
+            return colored ? colorPipeline(shaderId, state, layout, false) : defaultColorPipeline(shaderId, layout);
         }
-        auto slot = layout == 0 ? &v.pipeline : layout == 1 ? &v.pipelineTangent : &v.pipelineSkinned;
+        auto slot = variantSlot(*v, layout);
         if (*slot is null) {
             auto zc = profileZone!"scene.create.pipeline"(); // includes compiling the vertex-color module
-            auto mod = coloredModule(shaderId, layout);
-            if (mod is null) return null;
-            *slot = layout == 2
-                ? createSkinnedTexturedDrawPipeline(device, mod, pipeline.skinnedPipelineLayout,
-                                                    Renderer.sceneFormat(), state, true)
-                : createTexturedDrawPipeline(device, mod, pipeline.pipelineLayout, Renderer.sceneFormat(),
-                                             layout == 1 ? 48 : 32, layout == 1, state, true);
+            *slot = buildColorPipeline(shaderId, state, layout, colored);
         }
         return *slot;
+    }
+
+    /// Pipeline built with the shader for the default render state.
+    private WGPURenderPipeline defaultColorPipeline(uint shaderId, uint layout) nothrow @nogc {
+        if (layout == 2) return pipeline.pipelineSkinned;
+        if (shaderId == 0) return layout == 1 ? pipeline.pipelineTangent : pipeline.pipeline;
+        auto custom = &surfaceShaders[shaderId - 1];
+        return layout == 1 ? custom.pipelineTangent : custom.pipeline;
+    }
+
+    /// Variant entry of (shader, state, colored); added when `add` is set and the table has room.
+    private PipelineVariant* findVariant(uint shaderId, RenderState state, bool colored, bool add)
+    nothrow @nogc return @trusted {
+        foreach (ref v; variants[0 .. variantCount])
+            if (v.shaderId == shaderId && v.colored == colored && v.state == state) return &v;
+        if (!add || variantCount >= MAX_VARIANTS) return null;
+        auto v = &variants[variantCount++];
+        *v = PipelineVariant(shaderId, state, colored);
+        return v;
+    }
+
+    private static WGPURenderPipeline* variantSlot(return ref PipelineVariant v, uint layout) nothrow @nogc {
+        return layout == 0 ? &v.pipeline : layout == 1 ? &v.pipelineTangent : &v.pipelineSkinned;
+    }
+
+    /// Build one color pipeline (no caching).
+    private WGPURenderPipeline buildColorPipeline(uint shaderId, RenderState state, uint layout, bool colored) @trusted {
+        WGPUShaderModule mod;
+        if (colored) mod = coloredModule(shaderId, layout);
+        else if (layout == 2) mod = pipeline.shaderModuleSkinned;
+        else if (shaderId == 0) mod = layout == 1 ? pipeline.shaderModuleTangent : pipeline.shaderModule;
+        else mod = layout == 1 ? surfaceShaders[shaderId - 1].shaderModuleTangent
+                               : surfaceShaders[shaderId - 1].shaderModule;
+        if (mod is null) return null;
+        return layout == 2
+            ? createSkinnedTexturedDrawPipeline(device, mod, pipeline.skinnedPipelineLayout,
+                                                Renderer.sceneFormat(), state, colored)
+            : createTexturedDrawPipeline(device, mod, pipeline.pipelineLayout, Renderer.sceneFormat(),
+                                         layout == 1 ? 48 : 32, layout == 1, state, colored);
     }
 
     private WGPUShaderModule coloredModule(uint shaderId, uint layout) @trusted {
@@ -2666,36 +2670,6 @@ struct Scene3DTextured {
             c.modules[layout] = createShaderModule(device, withVertexColor(src), "vertex_color");
         }
         return c.modules[layout];
-    }
-
-    /// Skinned PBR pipeline for `state`, built on first use.
-    private WGPURenderPipeline skinnedPipelineFor(RenderState state, bool colored = false) @trusted {
-        if (colored) return coloredPipelineFor(0, state, 2);
-        if (state.isDefault) return pipeline.pipelineSkinned;
-        foreach (ref v; variants[0 .. variantCount]) {
-            if (v.shaderId == 0 && v.state == state && !v.colored) {
-                if (v.pipelineSkinned is null) {
-                    auto zc = profileZone!"scene.create.pipeline"();
-                    v.pipelineSkinned = createSkinnedTexturedDrawPipeline(
-                        device, pipeline.shaderModuleSkinned, pipeline.skinnedPipelineLayout,
-                        Renderer.sceneFormat(), state);
-                }
-                return v.pipelineSkinned;
-            }
-        }
-        if (variantCount >= MAX_VARIANTS) {
-            warn("Textured pipeline variant table full; drawing skinned mesh with default render state");
-            return pipeline.pipelineSkinned;
-        }
-        PipelineVariant v;
-        v.shaderId = 0;
-        v.state = state;
-        auto zc = profileZone!"scene.create.pipeline"();
-        v.pipelineSkinned = createSkinnedTexturedDrawPipeline(
-            device, pipeline.shaderModuleSkinned, pipeline.skinnedPipelineLayout,
-            Renderer.sceneFormat(), state);
-        variants[variantCount++] = v;
-        return v.pipelineSkinned;
     }
 
     /// Drop cached variants of one shader (after a hot reload).
