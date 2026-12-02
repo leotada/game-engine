@@ -35,3 +35,18 @@ checked with a looser tolerance. See `golden_tests.d`.
 `tools/ozz/bench.sh [characters] [frames] [pab|ruby] [ldc flags]` builds the D pipeline with LDC
 and runs it; `golden_gen ... --bench` runs the same scenario (2-clip blend, continuous playback)
 in C++. The reference numbers in the guide use `clang++ -O3 -msse4.1` (build.sh uses g++ -O2 by default).
+
+## Offline pipeline oracle (plan §15, OZ-15 … OZ-22)
+
+`offline_gen.cc` runs deterministic synthetic inputs through upstream's offline builders,
+optimizers, additive builder and motion extractor; `gltf2ozz` (built with upstream's CMake, FBX
+off) converts the vendored glTF samples once per config in `offline_configs/`. The D tests compare
+their own output with these files byte for byte.
+
+```sh
+tools/ozz/golden/build_offline.sh /tmp/ozz /tmp/ozz-oracle   # offline_gen + gltf2ozz
+tools/ozz/golden/gen_offline.sh   /tmp/ozz /tmp/ozz-oracle   # rewrites assets/animation/test/{gltf,offline}
+```
+
+The system g++ targets `x86-64-v2` (SSE4.2, no FMA), so no multiply-add contraction happens in the
+oracle. The `.raw` dump format is documented at the top of `offline_gen.cc`.

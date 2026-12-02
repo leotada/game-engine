@@ -44,6 +44,22 @@ Distributed under CC-BY-SA 3.0
 Procedural grid, sphere, torus, UV-seam, and soup meshes are generated in
 tests and are not separate licensed assets. No scanned mesh is committed.
 
+`assets/animation/test/gltf/` holds Khronos glTF 2.0 sample models, copied from
+ozz-animation's `media/gltf/khronos/` (744eb9d); they feed the offline animation
+pipeline tests. They were donated by Cesium for glTF testing:
+
+```
+box_animated.gltf, cesium_man.gltf, rigged_simple.gltf
+https://github.com/KhronosGroup/glTF-Sample-Models/tree/master/2.0
+Distributed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+interpolation_test.gltf, interpolation_test.bin
+Distributed under CC0
+```
+
+The `.ozz` archives under `assets/animation/test/offline/` are generated from those
+models and from synthetic data by `tools/ozz/golden/gen_offline.sh`.
+
 ## SDL3, SDL3_image, and SDL3_ttf
 
 Windowing, input, audio, image decoding (`SDL3_image` 3.2.4), and font
