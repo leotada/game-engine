@@ -436,6 +436,46 @@ struct PostProcessor {
         if (tex !is null) { wgpuTextureRelease(tex); tex = null; }
     }
 
+    /// CMAA2 filters the LDR target in place: it needs storage usage.
+    private void ensureLdrStorage() nothrow @nogc @trusted {
+        if (ldrStorage || width == 0 || height == 0) return;
+        ldrRT.release();
+        ldrRT = createRT(device, width, height, WGPUTextureFormat.rgba8Unorm, WGPUTextureUsage.storageBinding);
+        ldrStorage = true;
+    }
+
+    /// Build the pipelines the current `settings` use (tone map variant, auto exposure,
+    /// AA filter, sharpening), so the next frames build none. Call again after changing
+    /// the settings; what exists already is skipped.
+    package(engine) void prewarm() nothrow @nogc @trusted {
+        immutable useLut = lutView !is null && settings.lutStrength > 0;
+        if (settings.autoExposure.enabled) autoExposure.prewarm();
+        if (settings.autoExposure.enabled || useLut) ensureGraded();
+        immutable mode = settings.effectiveAa();
+        immutable sharpen = settings.sharpness > 0;
+        if (mode == AaMode.off && !sharpen) {
+            ensureTonemapSurfacePipe();
+            return;
+        }
+        if (mode == AaMode.cmaa2) ensureLdrStorage();
+        if (mode == AaMode.fxaa && sharpen && fxaaLdrPipe is null)
+            fxaaLdrPipe = makeFSPipeline(device, samplePL, fxaaSM, WGPUTextureFormat.rgba8Unorm, false);
+        aa.prewarm(mode == AaMode.fxaaQuality, mode == AaMode.smaa, mode == AaMode.cmaa2, sharpen);
+    }
+
+    /// Whether `prewarm` has nothing left to build for the current settings.
+    package(engine) bool prewarmed() const nothrow @nogc {
+        immutable useLut = lutView !is null && settings.lutStrength > 0;
+        if (settings.autoExposure.enabled && !autoExposure.prewarmed()) return false;
+        if ((settings.autoExposure.enabled || useLut) && gradedSM is null) return false;
+        immutable mode = settings.effectiveAa();
+        immutable sharpen = settings.sharpness > 0;
+        if (mode == AaMode.off && !sharpen) return tonemapToSurfacePipe !is null;
+        if (mode == AaMode.cmaa2 && !ldrStorage && width != 0) return false;
+        if (mode == AaMode.fxaa && sharpen && fxaaLdrPipe is null) return false;
+        return aa.prewarmed(mode == AaMode.fxaaQuality, mode == AaMode.smaa, mode == AaMode.cmaa2, sharpen);
+    }
+
     private void ensureGraded() nothrow @nogc @trusted {
         if (gradedSM !is null) return;
         gradedSM = createShaderModule(device, tonemapGradedShaderSource, "tonemap_graded");
@@ -908,11 +948,7 @@ struct PostProcessor {
 
         immutable mode = settings.effectiveAa();
         immutable sharpen = settings.sharpness > 0;
-        if (mode == AaMode.cmaa2 && !ldrStorage) {
-            ldrRT.release();
-            ldrRT = createRT(device, width, height, WGPUTextureFormat.rgba8Unorm, WGPUTextureUsage.storageBinding);
-            ldrStorage = true;
-        }
+        if (mode == AaMode.cmaa2) ensureLdrStorage();
         if (mode == AaMode.off && !sharpen) {
             ensureTonemapSurfacePipe();
             auto g = gpuScope!"gpu.post.tonemap"(encoder);

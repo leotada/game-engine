@@ -151,6 +151,26 @@ struct Renderer {
         frame.resumeScenePass();
     }
 
+    /// Build the post-processing pipelines the current `postSettings` use (`PipelineWarmup`).
+    package(engine) void prewarmPost() nothrow @nogc { post.prewarm(); }
+    package(engine) bool postPrewarmed() const nothrow @nogc { return post.prewarmed(); }
+
+    /// Build the GTAO pipelines now (`PipelineWarmup`).
+    package(engine) void prewarmAmbientOcclusion() nothrow @nogc { gtao.prewarm(); }
+    package(engine) bool ambientOcclusionPrewarmed() const nothrow @nogc { return gtao.prewarmed(); }
+
+    /// Build the volumetric pipelines now; `frameLayout` is the scene's group-0 layout.
+    package(engine) void prewarmVolumetrics(WGPUBindGroupLayout frameLayout) nothrow @nogc {
+        volumetric.prewarm(frameLayout);
+    }
+    package(engine) bool volumetricsPrewarmed() const nothrow @nogc { return volumetric.prewarmed(); }
+
+    /// Build the opaque snapshot (refraction, SSR, soft particles) pipelines now.
+    package(engine) void prewarmOpaqueSnapshot() nothrow @nogc { ensureOpaqueSnapshot(); }
+    package(engine) bool opaqueSnapshotPrewarmed() const nothrow @nogc {
+        return opaqueDownPipe !is null && depthCopyPipe !is null;
+    }
+
     /// Format used by Scene3D / Scene3DTextured / gizmos color targets.
     static WGPUTextureFormat sceneFormat() nothrow @nogc {
         return SCENE_COLOR_FORMAT;

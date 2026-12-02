@@ -37,7 +37,7 @@ import engine.gpu.post : PostSceneCamera;
 import engine.gpu.static_cull : CULL_DISTANCE, CULL_SHADOW, CullViewUbo, INDIRECT_STRIDE, MeshPool,
     StaticCuller, StaticGpuData;
 import engine.scene.pipeline_warmup : MeshLayout, PipelineCreatedHook, PipelineCreateInfo, PipelineKey,
-    PipelineKind, describe;
+    PipelineKind, WarmupDraw, describe;
 import engine.scene.static_instances : collectVisibleRuns, markVisibleCells, StaticInstanceBuffer, StaticRun, StaticViewParams;
 import engine.math.mat : Mat4;
 import engine.math.vec : Vec3;
@@ -1663,6 +1663,107 @@ struct Scene3DTextured {
         if (onPipelineCreated !is null) onPipelineCreated(info);
     }
 
+    /// Pipeline keys a draw of `m` on a mesh of `layout` needs, given the renderer settings
+    /// (`aoPass`: the `ambientAlphaPass` the frame will use; `ssrAo`: AO also covers SSR
+    /// materials) and the scene state (attached decals, shadow batching). Mirrors the
+    /// choices of `end`, `drawStatic*` and the shadow encoders.
+    package(engine) void warmupKeys(ref const Material m, MeshLayout layout, bool closed, bool colored,
+                                    WarmupDraw draw, ubyte aoPass, bool ssrAo, bool shadows,
+                                    scope void delegate(PipelineKey) nothrow @nogc @safe sink) const nothrow @nogc {
+        import engine.graphics.material : drawsBackFaces;
+        PipelineKey k;
+        k.kind = PipelineKind.color;
+        k.layout = layout;
+        k.colored = colored;
+        k.shaderId = layout == MeshLayout.skinned || m.surfaceShader > surfaceShaderCount ? 0 : m.surfaceShader;
+        if (draw != WarmupDraw.batch) {
+            // Static buffers draw in the opaque pass, inside the GTAO window.
+            k.state = drawStateWith(m, closed, aoPass);
+            sink(k);
+        } else {
+            immutable pass = renderPassOf(m);
+            if (pass == 0) {
+                k.state = drawStateWith(m, closed, aoPass);
+                sink(k);
+            } else if (pass == 1 && aoPass != 0 && ssrAo && drawStateWith(m, false, aoPass).ambientAlpha) {
+                k.state = drawStateWith(m, closed, aoPass); // AO prepass
+                sink(k);
+                k.state.depthEqual = true;                  // redraw over its own depth
+                sink(k);
+            } else {
+                k.state = drawStateWith(m, closed, 0);
+                sink(k);
+            }
+        }
+        if (!shadows || !m.renderState.depthWrite) return;
+        sink(shadowKey(PipelineKind.shadowBase, 0, MeshLayout.stride32, false));
+        immutable masked = m.renderState.alphaMask;
+        if (layout == MeshLayout.skinned) {
+            if (masked) sink(shadowKey(PipelineKind.shadowMasked, 0, layout, m.renderState.doubleSided));
+            return;
+        }
+        immutable ds = drawsBackFaces(m, closed);
+        immutable id = m.surfaceShader <= surfaceShaderCount ? m.surfaceShader : 0;
+        if (draw == WarmupDraw.staticGpu && batchShadowCasters && !masked && id != 0 && m.surfaceSlot.valid
+                && surfaceShaders[id - 1].shadowTableModules[0] !is null) {
+            sink(shadowKey(PipelineKind.shadowTable, id, layout, ds));
+            return;
+        }
+        if (id != 0 && surfaceShaders[id - 1].displace != DisplaceKind.none)
+            sink(shadowKey(PipelineKind.shadowDisplaced, id, layout, ds, masked));
+        else if (masked)
+            sink(shadowKey(PipelineKind.shadowMasked, 0, layout, ds));
+    }
+
+    /// Whether the pipeline of `key` is built already (no creation).
+    package(engine) bool pipelineReady(ref const PipelineKey key) nothrow @nogc @trusted {
+        immutable tangent = key.layout == MeshLayout.stride48;
+        final switch (key.kind) {
+            case PipelineKind.color:
+                if (!key.colored && key.state.isDefault) return true;
+                auto v = findVariant(key.shaderId, key.state, key.colored, false);
+                return v !is null && *variantSlot(*v, key.layout) !is null;
+            case PipelineKind.shadowBase:
+                return shadowPipeReady;
+            case PipelineKind.shadowMasked:
+                return shadowPipeReady && shadowPipe.maskedReady(key.layout, key.doubleSided);
+            case PipelineKind.shadowDisplaced:
+            case PipelineKind.shadowTable:
+                if (!shadowPipeReady || key.shaderId == 0 || key.shaderId > surfaceShaderCount) return shadowPipeReady;
+                auto custom = &surfaceShaders[key.shaderId - 1];
+                immutable idx = (tangent ? 2u : 0u) + (key.doubleSided ? 1u : 0u);
+                if (key.kind == PipelineKind.shadowTable) return custom.shadowTablePipelines[idx] !is null;
+                return (key.mask ? custom.shadowMaskPipelines[idx] : custom.shadowPipelines[idx]) !is null;
+        }
+    }
+
+    /// Build the pipeline of `key` now (a warmup step: reported with `duringWarmup`).
+    package(engine) void warmPipeline(ref const PipelineKey key) @trusted {
+        warmingUp = true;
+        scope (exit) warmingUp = false;
+        immutable stride = key.layout == MeshLayout.stride48 ? 48u : 32u;
+        final switch (key.kind) {
+            case PipelineKind.color:
+                colorPipeline(key.shaderId, key.state, key.layout, key.colored);
+                break;
+            case PipelineKind.shadowBase:
+                ensureShadowResources();
+                break;
+            case PipelineKind.shadowMasked:
+                ensureShadowResources();
+                maskedShadowPipeline(key.layout, key.doubleSided);
+                break;
+            case PipelineKind.shadowDisplaced:
+                ensureShadowResources();
+                displacedShadowPipeline(key.shaderId, stride, key.doubleSided, key.mask);
+                break;
+            case PipelineKind.shadowTable:
+                ensureShadowResources();
+                tableShadowPipeline(key.shaderId, stride, key.doubleSided);
+                break;
+        }
+    }
+
     /// Render pipelines built by draws (outside warmups) since the scene was created.
     ulong pipelinesOnDemandTotal() const nothrow @nogc { return onDemandTotal; }
 
@@ -2636,6 +2737,11 @@ struct Scene3DTextured {
     /// Render state of a color draw. While GTAO runs, opaque surfaces write their
     /// ambient share to alpha.
     private RenderState drawState(ref const Material m, bool meshClosed = false) const nothrow @nogc {
+        return drawStateWith(m, meshClosed, ambientAlphaPass);
+    }
+
+    /// `drawState` with an explicit `ambientAlphaPass` (0 off, 1 opaque + masked, 2 also default blend).
+    private RenderState drawStateWith(ref const Material m, bool meshClosed, ubyte aoPass) const nothrow @nogc {
         import engine.graphics.material : drawsBackFaces;
         RenderState s = m.renderState;
         s.doubleSided = drawsBackFaces(m, meshClosed);
@@ -2645,9 +2751,9 @@ struct Scene3DTextured {
         // Blended surfaces without depth write (puddles, particles) receive no decals.
         s.decals = decalsAttached && !m.sprite && s.depthWrite;
         s.decalParallax = s.decals && decalParallax;
-        if (ambientAlphaPass != 0 && !m.transmissive && s.depthWrite
+        if (aoPass != 0 && !m.transmissive && s.depthWrite
                 && (s.blend == BlendMode.opaque || s.alphaMask
-                    || (s.blend == BlendMode.alpha && ambientAlphaPass == 2)))
+                    || (s.blend == BlendMode.alpha && aoPass == 2)))
             s.ambientAlpha = true;
         return s;
     }
@@ -3662,4 +3768,103 @@ package(engine) uint renderPassOf(ref const Material m) pure nothrow @nogc {
     Material additiveMat;
     additiveMat.renderState = RenderState(BlendMode.additive, false);
     assert(renderPassOf(additiveMat) == 3);
+}
+
+version (unittest) private struct KeySink {
+    PipelineKey[8] keys;
+    uint count;
+    void put(PipelineKey k) nothrow @nogc @safe { keys[count++] = k; }
+}
+
+@("scene3d.warmupKeys.colorVariants") @system unittest {
+    auto scene = new Scene3DTextured;
+    KeySink sink;
+    void collect(ref const Material m, MeshLayout layout, bool closed, WarmupDraw draw, ubyte aoPass,
+                 bool ssrAo, bool shadows = false) {
+        sink = KeySink.init;
+        scene.warmupKeys(m, layout, closed, false, draw, aoPass, ssrAo, shadows, (k) { sink.put(k); });
+    }
+
+    Material opaque;
+    opaque.renderState.blend = BlendMode.opaque;
+    collect(opaque, MeshLayout.stride32, false, WarmupDraw.batch, 0, false);
+    assert(sink.count == 1 && sink.keys[0].kind == PipelineKind.color);
+    assert(sink.keys[0].state.blend == BlendMode.opaque && !sink.keys[0].state.ambientAlpha);
+
+    // Decals and GTAO both change the state of an opaque material.
+    scene.decalsAttached = true;
+    collect(opaque, MeshLayout.stride48, false, WarmupDraw.batch, 1, true);
+    assert(sink.count == 1 && sink.keys[0].layout == MeshLayout.stride48);
+    assert(sink.keys[0].state.decals && sink.keys[0].state.ambientAlpha);
+
+    // The default blend joins GTAO only with treatDefaultBlendAsOpaque (aoPass 2).
+    Material plain;
+    collect(plain, MeshLayout.stride32, false, WarmupDraw.batch, 1, true);
+    assert(sink.count == 1 && !sink.keys[0].state.ambientAlpha);
+    collect(plain, MeshLayout.stride32, false, WarmupDraw.batch, 2, true);
+    assert(sink.count == 1 && sink.keys[0].state.ambientAlpha);
+
+    // SSR materials under GTAO: prepass variant plus the depth-equal redraw.
+    Material ssr;
+    ssr.ssr = true;
+    ssr.renderState.blend = BlendMode.opaque;
+    collect(ssr, MeshLayout.stride32, false, WarmupDraw.batch, 1, true);
+    assert(sink.count == 2);
+    assert(sink.keys[0].state.ambientAlpha && !sink.keys[0].state.depthEqual);
+    assert(sink.keys[1].state.ambientAlpha && sink.keys[1].state.depthEqual);
+    collect(ssr, MeshLayout.stride32, false, WarmupDraw.batch, 1, false);
+    assert(sink.count == 1 && !sink.keys[0].state.ambientAlpha);
+    // Static buffers draw every material in the opaque pass, inside the GTAO window.
+    collect(ssr, MeshLayout.stride32, false, WarmupDraw.staticGpu, 1, false);
+    assert(sink.count == 1 && sink.keys[0].state.ambientAlpha);
+
+    // Blended surfaces without depth write get neither decals nor GTAO.
+    Material spark;
+    spark.renderState = RenderState(BlendMode.additive, false);
+    collect(spark, MeshLayout.stride32, false, WarmupDraw.batch, 2, true);
+    assert(sink.count == 1 && !sink.keys[0].state.decals && !sink.keys[0].state.ambientAlpha);
+    assert(sink.keys[0].state.blend == BlendMode.additive);
+
+    // A closed mesh drops back faces unless the material asks for them.
+    Material leaf;
+    leaf.renderState.doubleSided = true;
+    collect(leaf, MeshLayout.stride32, true, WarmupDraw.batch, 0, false);
+    assert(!sink.keys[0].state.doubleSided);
+    collect(leaf, MeshLayout.stride32, false, WarmupDraw.batch, 0, false);
+    assert(sink.keys[0].state.doubleSided);
+
+    // Skinned meshes always use the stock shader.
+    Material skin;
+    skin.surfaceShader = 5;
+    collect(skin, MeshLayout.skinned, false, WarmupDraw.batch, 0, false);
+    assert(sink.keys[0].shaderId == 0 && sink.keys[0].layout == MeshLayout.skinned);
+}
+
+@("scene3d.warmupKeys.shadowVariants") @system unittest {
+    auto scene = new Scene3DTextured;
+    KeySink sink;
+    void collect(ref const Material m, MeshLayout layout, bool closed) {
+        sink = KeySink.init;
+        scene.warmupKeys(m, layout, closed, false, WarmupDraw.batch, 0, false, true, (k) { sink.put(k); });
+    }
+
+    Material opaque;
+    collect(opaque, MeshLayout.stride32, false);
+    assert(sink.count == 2 && sink.keys[1].kind == PipelineKind.shadowBase);
+
+    Material masked;
+    masked.renderState.alphaMask = true;
+    masked.renderState.doubleSided = true;
+    collect(masked, MeshLayout.stride48, true);
+    assert(sink.count == 3 && sink.keys[2].kind == PipelineKind.shadowMasked);
+    assert(sink.keys[2].layout == MeshLayout.stride48 && !sink.keys[2].doubleSided);
+    // Skinned casters keep the material's culling.
+    collect(masked, MeshLayout.skinned, true);
+    assert(sink.count == 3 && sink.keys[2].layout == MeshLayout.skinned && sink.keys[2].doubleSided);
+
+    // No depth write, no shadow.
+    Material glow;
+    glow.renderState = RenderState(BlendMode.additive, false);
+    collect(glow, MeshLayout.stride32, false);
+    assert(sink.count == 1);
 }

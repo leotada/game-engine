@@ -80,7 +80,8 @@ struct TerrainRenderer {
     private WGPUShaderModule mainModule, shadowModule;
     private WGPUBindGroupLayout mainLayout, shadowLayout;
     private WGPUPipelineLayout mainPipeLayout, shadowPipeLayout;
-    /// Color pipelines by variant: bit 0 = GTAO alpha, bit 1 = decals; created on first use.
+    /// Color pipelines by variant: bit 0 = GTAO alpha, bit 1 = decals, bit 2 = decal parallax
+    /// (only with bit 1); created on first use or by `PipelineWarmup`.
     private WGPURenderPipeline[8] mainPipes;
     private WGPURenderPipeline shadowPipe;
     private WGPUBindGroup mainBg, shadowBg;
@@ -196,14 +197,33 @@ struct TerrainRenderer {
         stats_.visibleChunks = vis;
     }
 
+    /// Variant index of `mainPipes` for these flags.
+    private static uint mainVariant(bool ambientAlpha, bool decals, bool parallax) pure nothrow @nogc {
+        return (ambientAlpha ? 1 : 0) | (decals ? 2 : 0) | (decals && parallax ? 4 : 0);
+    }
+
+    /// Whether the color pipeline a frame with these flags draws with is built.
+    /// `ambientAlpha`: GTAO runs; decals and parallax come from the attached scene.
+    package(engine) bool mainPipeReady(bool ambientAlpha) const nothrow @nogc {
+        if (scene is null) return true;
+        return mainPipes[mainVariant(ambientAlpha, scene.receivesDecals, scene.receivesDecalParallax)] !is null;
+    }
+
+    /// Build that pipeline now (`PipelineWarmup`).
+    package(engine) void prewarm(bool ambientAlpha) nothrow @nogc {
+        if (scene is null) return;
+        immutable d = scene.receivesDecals, p = scene.receivesDecalParallax;
+        immutable v = mainVariant(ambientAlpha, d, p);
+        if (mainPipes[v] is null) mainPipes[v] = createMainPipe(ambientAlpha, d, d && p);
+    }
+
     private void drawOpaque(ref FrameContext frame) nothrow @nogc @trusted {
         if (terrain is null || scene is null || !frame.valid) return;
         auto ch = &terrain.chunks;
         if (ch.visibleCount == 0) return;
         auto z = profileZone!"terrain.draw"();
         auto g = gpuFrameScope!"gpu.terrain"(frame);
-        immutable variant = (scene.writesAmbientAlpha ? 1 : 0) | (scene.receivesDecals ? 2 : 0)
-                          | (scene.receivesDecalParallax ? 4 : 0);
+        immutable variant = mainVariant(scene.writesAmbientAlpha, scene.receivesDecals, scene.receivesDecalParallax);
         if (mainPipes[variant] is null)
             mainPipes[variant] = createMainPipe((variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0);
         frame.setPipeline(mainPipes[variant]);

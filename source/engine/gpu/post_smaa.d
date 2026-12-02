@@ -90,6 +90,17 @@ struct SmaaPass {
         wgpuBindGroupRelease(bg);
     }
 
+    /// Build the pipelines and tables of a later `run` with the same `toSurface` / `dstFormat`.
+    package(engine) void prewarm(bool toSurface, WGPUTextureFormat dstFormat) nothrow @nogc {
+        ensure();
+        immutable slot = toSurface ? 0 : 1;
+        if (blendPipe[slot] is null) blendPipe[slot] = makePipe("fs_blend", dstFormat);
+    }
+
+    package(engine) bool prewarmed(bool toSurface) const nothrow @nogc {
+        return sm !is null && blendPipe[toSurface ? 0 : 1] !is null;
+    }
+
     private void ensure() nothrow @nogc @trusted {
         if (sm !is null) return;
         sm = createShaderModule(device, smaaShaderSource);

@@ -122,6 +122,11 @@ struct AutoExposurePass {
         wgpuComputePassEncoderRelease(pass);
     }
 
+    /// Build the compute pipelines now instead of on the first `run`.
+    package(engine) void prewarm() nothrow @nogc { ensurePipelines(); }
+
+    package(engine) bool prewarmed() const nothrow @nogc { return sm !is null; }
+
     private void ensurePipelines() nothrow @nogc @trusted {
         if (sm !is null) return;
         sm = createShaderModule(device, autoExposureShaderSource, "auto_exposure");

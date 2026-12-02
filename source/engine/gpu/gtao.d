@@ -192,6 +192,13 @@ struct GtaoPass {
         wgpuRenderPassEncoderRelease(rp);
     }
 
+    /// Build the pipelines now instead of on the first `run` (loading screens).
+    package(engine) void prewarm() nothrow @nogc {
+        if (device !is null) ensurePipelines();
+    }
+
+    package(engine) bool prewarmed() const nothrow @nogc { return sm !is null; }
+
     private void ensurePipelines() nothrow @nogc @trusted {
         if (sm !is null) return;
         auto zc = profileZone!"gtao.create.pipeline"();

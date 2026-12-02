@@ -155,6 +155,14 @@ struct VolumetricPass {
         wgpuRenderPassEncoderRelease(rp);
     }
 
+    /// Build the pipelines now instead of on the first `run` (loading screens).
+    /// `frameLayout` is the scene's group-0 layout (`Scene3DTextured.frameLayout`).
+    package(engine) void prewarm(WGPUBindGroupLayout frameLayout) nothrow @nogc {
+        if (device !is null && frameLayout !is null) ensurePipelines(frameLayout);
+    }
+
+    package(engine) bool prewarmed() const nothrow @nogc { return sm !is null; }
+
     private void ensurePipelines(WGPUBindGroupLayout frameLayout) nothrow @nogc @trusted {
         if (sm !is null) return;
         auto zc = profileZone!"volumetric.create.pipeline"();

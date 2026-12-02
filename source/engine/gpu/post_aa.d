@@ -129,6 +129,27 @@ struct PostAa {
         cmaa2Pass.run(encoder, image, w, h, threshold);
     }
 
+    /// Build the pipelines a later frame uses with these choices: which AA filter runs
+    /// and whether sharpening follows it (the filter then writes the LDR format).
+    package(engine) void prewarm(bool fxaaQualityOn, bool smaaOn, bool cmaa2On, bool sharpen) nothrow @nogc {
+        immutable fmt = sharpen ? WGPUTextureFormat.rgba8Unorm : surfaceFormat;
+        immutable slot = sharpen ? 1 : 0;
+        if (fxaaQualityOn && !fxaaHq.ensure(device, pl, fxaaHqShaderSource, fmt, slot))
+            fatal("Failed to create AA pipeline");
+        if (smaaOn) smaaPass.prewarm(!sharpen, fmt);
+        if (cmaa2On) cmaa2Pass.prewarm();
+        if (sharpen && !cas.ensure(device, pl, casShaderSource, surfaceFormat, 0))
+            fatal("Failed to create AA pipeline");
+    }
+
+    package(engine) bool prewarmed(bool fxaaQualityOn, bool smaaOn, bool cmaa2On, bool sharpen) const nothrow @nogc {
+        immutable slot = sharpen ? 1 : 0;
+        return (!fxaaQualityOn || fxaaHq.pipe[slot] !is null)
+            && (!smaaOn || smaaPass.prewarmed(!sharpen))
+            && (!cmaa2On || cmaa2Pass.prewarmed())
+            && (!sharpen || cas.pipe[0] !is null);
+    }
+
     /// Drop everything sized after the target (resize).
     package(engine) void releaseTargets() nothrow @nogc {
         smaaPass.releaseTargets();
