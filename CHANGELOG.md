@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   compression, iframes), byte-identical to upstream's `AnimationBuilder`.
 - **Offline keyframe reduction (OZ-18).** `AnimationOptimizer` (hierarchy-aware RDP decimation with
   per-joint overrides) and raw-animation sampling helpers, byte-identical to upstream.
+- **Native glTF animation importer (OZ-19).** `engine.animation.offline.importGltf` /
+  `importGltfAnimations` turn a `.gltf`/`.glb` into skeleton and clip `.ozz` archives without the
+  C++ `gltf2ozz` (LINEAR/STEP/CUBICSPLINE channels, matrix nodes, clip wildcards, optimizer
+  overrides), byte-identical to upstream. glTF parsing helpers now live in
+  `engine.animation.gltf_common`.
 
 ### Changed
 

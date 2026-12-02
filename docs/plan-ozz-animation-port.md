@@ -1,6 +1,6 @@
 # Port Plan: ozz-animation Runtime + glTF Offline Pipeline → Pure D (`engine.animation`)
 
-> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-18 done; OZ-19 … OZ-22 next);
+> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-19 done; OZ-20 … OZ-22 next);
 > see [Implementation status](#implementation-status).
 > User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
@@ -43,7 +43,7 @@ unittests, no window/GPU), or compile only the port:
 | OZ-16 | done | `offline/raw_skeleton.d` (`RawJoint` tree, DF/BF iteration), `offline/skeleton_builder.d` (`buildSkeleton`), `offline/fmath.d` (bit-exact emulation of upstream's SSE4.1 `Dot4` / `NormalizeSafe4`), `makeSkeleton` in `skeleton.d`, `.raw` dump reader in `testing.d`; lint exempts `animation/offline/`. Byte-identical on the 5 synthetic skeletons. |
 | OZ-17 | done | `offline/raw_animation.d`, `offline/animation_builder.d` (`buildAnimation(raw, iframeInterval, out Animation)`): first/last key fix-up, quaternion fix-up, total-order sort (+ key injection past `kMaxPreviousOffset`), unique timepoints, half / smallest-three compression (constants pinned as bit patterns), GV4 iframes. Byte-identical on the 8 synthetic clips; the built clip samples back to its raw keys. |
 | OZ-18 | done | `offline/raw_animation_utils.d` (raw sampling, time points), `offline/decimate.d` (RDP), `offline/animation_optimizer.d` (`AnimationOptimizer.optimize`, hierarchical length/scale/tolerance, per-joint overrides). Byte-identical on 6 synthetic cases and on cesium_man's raw clip. |
-| OZ-19 | not started | Native glTF importer (`gltf2ozz` equivalent). |
+| OZ-19 | done | `gltf_common.d` (shared container/accessor helpers), `offline/settings.d` (`AnimImportSettings`, wildcards, output names), `offline/gltf_import.d` (`importGltf`, `importGltfAnimations`), `ToAffine` in `offline/fmath.d`. Byte-identical on 4 glTFs × 5 setting sets. |
 | OZ-20 | not started | Engine integration: asset importer, editor, `dawnforge-animc`; external `gltf2ozz` wrapper removed. |
 | OZ-21 | not started | `AdditiveAnimationBuilder`. |
 | OZ-22 | not started | Raw tracks + `TrackBuilder` / `TrackOptimizer` + `MotionExtractor` (root motion from glTF). |
@@ -873,7 +873,7 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 
 ## 15. Offline Pipeline (OZ-15 … OZ-22)
 
-> **Status:** in progress: OZ-15 … OZ-18 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
+> **Status:** in progress: OZ-15 … OZ-19 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
 > conventions as §4 except where §15.4 says otherwise.
 
 ### 15.1 Why
@@ -1035,17 +1035,25 @@ clips taken from the vendored glTFs. Needed for byte parity with `gltf2ozz` defa
 
 #### OZ-19 — Native glTF Importer
 
-- [ ] Shared glTF helpers extracted from `gltf_skin.d` (§15.4).
-- [ ] Skeleton import following `gltf2ozz`: default scene, skin root joints
+- [x] Shared glTF helpers extracted from `gltf_skin.d` (§15.4).
+- [x] Skeleton import following `gltf2ozz`: default scene, skin root joints
       (`FindSkinRootJointIndices`), node TRS / matrix decomposition (`CreateNodeTransform`), name
       fix-ups for empty or duplicate names.
-- [ ] Animation import: per-channel `LINEAR` / `STEP` / `CUBICSPLINE` sampling as upstream
+- [x] Animation import: per-channel `LINEAR` / `STEP` / `CUBICSPLINE` sampling as upstream
       (`samplingRate` for cubic splines), rest-pose keys for unanimated joints, duration from the
       input accessors, clip selection by wildcard, output naming (§15.3).
-- [ ] `AnimImportSettings` (OZ-17/18 fields) and `importGltfAnimations(path, settings, outDir)`.
+- [x] `AnimImportSettings` (OZ-17/18 fields) and `importGltfAnimations(path, settings, outDir)`.
 
 **DoD:** for every vendored glTF × setting set, outputs are byte-identical to upstream
 `gltf2ozz`; malformed inputs fail with messages.
+
+**Delivered:** sets `default`, `no_optimize`, `iframe0`, `rate60` and `override` match upstream
+byte for byte on all four glTFs (`rigged_simple` exercises the matrix decomposition, ported from
+the SSE `ToAffine` path). Deviations: accessors honour `byteStride` (upstream ignores it), a
+negative sampling rate also means 30 Hz, and a one-key `CUBICSPLINE` channel yields that key
+(upstream reads out of bounds). The `.meta` JSON (de)serialization of the settings moves to
+OZ-20, next to the asset database that consumes it. `additive` and `motion` settings fail with a
+message until OZ-21/OZ-22.
 
 #### OZ-20 — Engine Integration
 

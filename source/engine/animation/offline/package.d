@@ -5,7 +5,9 @@ module engine.animation.offline;
 
 public import engine.animation.offline.animation_builder;
 public import engine.animation.offline.animation_optimizer;
+public import engine.animation.offline.gltf_import;
 public import engine.animation.offline.raw_animation;
 public import engine.animation.offline.raw_animation_utils;
 public import engine.animation.offline.raw_skeleton;
+public import engine.animation.offline.settings;
 public import engine.animation.offline.skeleton_builder;

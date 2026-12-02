@@ -70,6 +70,32 @@ float[] extractTimePoints(ref const RawAnimation animation, const(int)[] joints 
     return times;
 }
 
+/// Evenly spaced sampling times over `[0, duration]` at `frequency` Hz, the last one clamped to
+/// `duration` (upstream `FixedRateSamplingTime`).
+struct FixedRateSamplingTime {
+    float duration;
+    float period;
+    size_t numKeys;
+
+    this(float duration, float frequency) pure nothrow @nogc @trusted {
+        import core.stdc.math : ceilf;
+        this.duration = duration;
+        this.period = 1.0f / frequency;
+        this.numKeys = cast(size_t) ceilf(1.0f + duration * frequency);
+    }
+
+    float time(size_t key) const pure nothrow @nogc {
+        immutable float t = cast(float) key * period;
+        return (t < duration) ? t : duration; // math::Min
+    }
+}
+
+unittest {
+    auto f = FixedRateSamplingTime(1.0f, 30.0f);
+    assert(f.numKeys == 31);
+    assert(f.time(0) == 0 && f.time(30) == 1.0f && f.time(31) == 1.0f);
+}
+
 unittest {
     RawJointTrack t;
     t.translations = [TranslationKey(0, Vec3(0, 0, 0)), TranslationKey(1, Vec3(2, 4, 6))];
