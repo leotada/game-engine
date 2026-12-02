@@ -10,6 +10,7 @@ module engine.animation.clip;
 
 import core.atomic : atomicOp;
 import engine.animation.io.archive;
+import engine.animation.io.archive_writer;
 import engine.animation.io.group_varint;
 import engine.animation.keyframe;
 
@@ -223,6 +224,43 @@ bool loadAnimation(ref InputArchive ar, out Animation anim) {
     return true;
 }
 
+private void writeCtrl(ref OutputArchive ar, const ref KeyframesCtrl c, bool wideRatios) {
+    foreach (r; c.ratios) {
+        if (wideRatios) ar.write!ushort(r);
+        else ar.write!ubyte(cast(ubyte) r);
+    }
+    ar.writeArray(c.previouses);
+    ar.writeBytes(c.iframeEntries);
+    ar.writeArray(c.iframeDesc);
+    ar.write!float(c.iframeInterval);
+}
+
+/// Writes `anim` (tag, version 7): the inverse of `loadAnimation`, so ratios are narrowed back to
+/// `u8` when there are 255 timepoints or fewer. Import-time only.
+void saveAnimation(ref OutputArchive ar, ref const Animation anim) {
+    ar.beginObject(animationTag, 7);
+    ar.write!float(anim.duration);
+    ar.write!uint(cast(uint) anim.numTracks);
+    ar.write!uint(cast(uint) anim.name.length);
+    ar.write!uint(cast(uint) anim.timepoints.length);
+    ar.write!uint(cast(uint) anim.translations.length);
+    ar.write!uint(cast(uint) anim.rotations.length);
+    ar.write!uint(cast(uint) anim.scales.length);
+    foreach (ref c; [anim.translationsCtrl, anim.rotationsCtrl, anim.scalesCtrl]) {
+        ar.write!uint(cast(uint) c.iframeEntries.length);
+        ar.write!uint(cast(uint) c.iframeDesc.length);
+    }
+    ar.writeBytes(cast(const(ubyte)[]) anim.name);
+    ar.writeArray(anim.timepoints);
+    immutable wide = anim.timepoints.length > ubyte.max;
+    writeCtrl(ar, anim.translationsCtrl, wide);
+    foreach (ref k; anim.translations) ar.writeArray(k.values[]);
+    writeCtrl(ar, anim.rotationsCtrl, wide);
+    foreach (ref k; anim.rotations) ar.writeArray(k.values[]);
+    writeCtrl(ar, anim.scalesCtrl, wide);
+    foreach (ref k; anim.scales) ar.writeArray(k.values[]);
+}
+
 /// Number of keyframes of the given track (`track` in `[0, numTracks)`), per component.
 int countTranslationKeyframes(ref const Animation a, int track) {
     return countKeys(a.translationsCtrl, a.numTracks, track);
@@ -282,6 +320,23 @@ unittest {
     assert(a.translations == b.translations && a.rotations == b.rotations && a.scales == b.scales);
     assert(a.rotationsCtrl.iframeDesc == b.rotationsCtrl.iframeDesc);
     assert(a.uid != b.uid);
+}
+
+unittest {
+    // load -> save is byte-identical; big-endian input re-saves as its little-endian twin.
+    import engine.animation.testing : loadFixture;
+    foreach (name; ["pab/walk.ozz", "pab/jog.ozz", "pab/run.ozz", "pab/crossarms.ozz",
+                    "pab/crackhead_additive.ozz", "ruby_animation.ozz", "robot_animation.ozz",
+                    "versioning/animation_v7_le.ozz", "versioning/animation_v7_be.ozz"]) {
+        auto ar = InputArchive(loadFixture(name));
+        Animation a;
+        assert(loadAnimation(ar, a), name);
+        OutputArchive o;
+        saveAnimation(o, a);
+        immutable expected = name == "versioning/animation_v7_be.ozz"
+            ? "versioning/animation_v7_le.ozz" : name;
+        assert(o.data == loadFixture(expected), name);
+    }
 }
 
 unittest {

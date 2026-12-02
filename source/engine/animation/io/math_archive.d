@@ -1,9 +1,10 @@
 // Ported from ozz-animation (MIT), (c) Guillaume Blanc,
-// src/base/maths/math_archive.cc @ 744eb9d (load side)
-/// Readers for the math types stored inside ozz archives.
+// src/base/maths/math_archive.cc @ 744eb9d
+/// Readers and writers for the math types stored inside ozz archives.
 module engine.animation.io.math_archive;
 
 import engine.animation.io.archive;
+import engine.animation.io.archive_writer;
 import engine.animation.math.simd;
 import engine.animation.math.soa;
 
@@ -31,6 +32,39 @@ SoaTransform readSoaTransform(ref InputArchive ar) @nogc {
     t.scale.y = readSimdFloat4(ar);
     t.scale.z = readSimdFloat4(ar);
     return t;
+}
+
+void writeSimdFloat4(ref OutputArchive ar, SimdFloat4 v) {
+    ar.write!float(v.x);
+    ar.write!float(v.y);
+    ar.write!float(v.z);
+    ar.write!float(v.w);
+}
+
+/// Inverse of `readSoaTransform`.
+void writeSoaTransform(ref OutputArchive ar, const SoaTransform t) {
+    writeSimdFloat4(ar, t.translation.x);
+    writeSimdFloat4(ar, t.translation.y);
+    writeSimdFloat4(ar, t.translation.z);
+    writeSimdFloat4(ar, t.rotation.x);
+    writeSimdFloat4(ar, t.rotation.y);
+    writeSimdFloat4(ar, t.rotation.z);
+    writeSimdFloat4(ar, t.rotation.w);
+    writeSimdFloat4(ar, t.scale.x);
+    writeSimdFloat4(ar, t.scale.y);
+    writeSimdFloat4(ar, t.scale.z);
+}
+
+unittest {
+    SoaTransform t;
+    t.translation.y = SimdFloat4(1, 2, 3, 4);
+    t.rotation.w = SimdFloat4(5, 6, 7, 8);
+    t.scale.z = SimdFloat4(-1, -2, -3, -4);
+    OutputArchive o;
+    writeSoaTransform(o, t);
+    assert(o.data.length == 1 + 160);
+    auto ar = InputArchive(o.data);
+    assert(readSoaTransform(ar) == t && ar.empty);
 }
 
 unittest {

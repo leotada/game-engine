@@ -4,6 +4,7 @@
 module engine.animation.track;
 
 import engine.animation.io.archive;
+import engine.animation.io.archive_writer;
 import engine.animation.math.scalar;
 
 @safe:
@@ -97,6 +98,47 @@ bool loadTrack(T)(ref InputArchive ar, out Track!T track) {
     }
     track = t;
     return true;
+}
+
+private void writeValue(T)(ref OutputArchive ar, const T v) {
+    static if (is(T == float)) ar.write!float(v);
+    else static if (is(T == Vec2)) { ar.write!float(v.x); ar.write!float(v.y); }
+    else static if (is(T == Vec3)) { ar.write!float(v.x); ar.write!float(v.y); ar.write!float(v.z); }
+    else { ar.write!float(v.x); ar.write!float(v.y); ar.write!float(v.z); ar.write!float(v.w); }
+}
+
+/// Writes `track` (version 1): the inverse of `loadTrack`. Import-time only.
+void saveTrack(T)(ref OutputArchive ar, ref const Track!T track) {
+    ar.beginObject(trackTag!T, 1);
+    ar.write!uint(cast(uint) track.ratios.length);
+    ar.write!int(cast(int) track.name.length);
+    ar.writeArray(track.ratios);
+    foreach (v; track.values) writeValue!T(ar, v);
+    ar.writeBytes(track.steps);
+    ar.writeBytes(cast(const(ubyte)[]) track.name);
+}
+
+unittest {
+    // load -> save is byte-identical.
+    import engine.animation.testing : loadFixture;
+    {
+        auto ar = InputArchive(loadFixture("robot_track_grasp.ozz"));
+        FloatTrack t;
+        assert(loadTrack(ar, t));
+        OutputArchive o;
+        saveTrack(o, t);
+        assert(o.data == loadFixture("robot_track_grasp.ozz"));
+    }
+    {
+        auto ar = InputArchive(loadFixture("pab/walk_motion_track.ozz"));
+        Float3Track pos;
+        QuaternionTrack rot;
+        assert(loadTrack(ar, pos) && loadTrack(ar, rot), ar.error);
+        OutputArchive o;
+        saveTrack(o, pos);
+        saveTrack(o, rot);
+        assert(o.data == loadFixture("pab/walk_motion_track.ozz"));
+    }
 }
 
 unittest {

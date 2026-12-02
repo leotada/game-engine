@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **ozz archive writing (OZ-15).** `engine.animation.io.archive_writer.OutputArchive`,
+  `saveSkeleton`, `saveAnimation`, `saveTrack!T`, `encodeGV4Stream` and `floatToHalf`: the write
+  side the native glTF → `.ozz` pipeline needs. Loading then saving any vendored archive is
+  byte-identical. The offline oracle (`tools/ozz/golden/offline_gen.cc`, upstream `gltf2ozz` runs
+  over four Khronos samples) and its fixtures are committed under `assets/animation/test/`.
+
 ### Changed
 
 - **Animation offline pipeline planned.** [plan-ozz-animation-port.md](docs/plan-ozz-animation-port.md)

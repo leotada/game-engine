@@ -4,6 +4,7 @@
 module engine.animation.skeleton;
 
 import engine.animation.io.archive;
+import engine.animation.io.archive_writer;
 import engine.animation.io.math_archive;
 import engine.animation.math.soa;
 
@@ -102,6 +103,40 @@ bool loadSkeleton(ref InputArchive ar, out Skeleton skel) {
     return true;
 }
 
+/// Writes `skel` (tag, version 2): the inverse of `loadSkeleton`. Import-time only.
+void saveSkeleton(ref OutputArchive ar, ref const Skeleton skel) {
+    ar.beginObject(skeletonTag, 2);
+    ar.write!int(skel.numJoints);
+    if (skel.numJoints == 0) return;
+    ar.write!int(cast(int) skel.names_.length);
+    ar.writeBytes(cast(const(ubyte)[]) skel.names_);
+    ar.writeArray(skel.parents);
+    foreach (ref t; skel.restPoses) writeSoaTransform(ar, t);
+}
+
+/// Assembles a skeleton from builder output: depth-first `parents`, SoA `restPoses` and joint
+/// `names` in the same order. Used by `engine.animation.offline.skeleton_builder`.
+package(engine.animation) Skeleton makeSkeleton(short[] parents, SoaTransform[] restPoses,
+                                                const(char[])[] names) pure nothrow {
+    assert(names.length == parents.length);
+    assert(restPoses.length == (parents.length + 3) / 4);
+    Skeleton s;
+    s.parents = parents;
+    s.restPoses = restPoses;
+    s.nameOffsets_ = new uint[names.length];
+    size_t total = 0;
+    foreach (n; names) total += n.length + 1;
+    s.names_ = new char[total];
+    size_t at = 0;
+    foreach (i, n; names) {
+        s.nameOffsets_[i] = cast(uint) at;
+        s.names_[at .. at + n.length] = n[];
+        at += n.length;
+        s.names_[at++] = 0;
+    }
+    return s;
+}
+
 /// Index of the joint named `name`, or -1.
 int findJoint(ref const Skeleton s, const(char)[] name) pure nothrow @nogc {
     foreach (i; 0 .. s.numJoints) {
@@ -140,6 +175,33 @@ unittest {
     assert(loadSkeleton(le, a) && loadSkeleton(be, b));
     assert(a.parents == b.parents && a.restPoses == b.restPoses);
     foreach (i; 0 .. a.numJoints) assert(a.jointName(i) == b.jointName(i));
+}
+
+unittest {
+    // load -> save is byte-identical; big-endian input re-saves as its little-endian twin.
+    foreach (name; ["pab/skeleton.ozz", "ruby_skeleton.ozz", "robot_skeleton.ozz",
+                    "versioning/skeleton_v2_le.ozz", "versioning/skeleton_v2_be.ozz"]) {
+        auto ar = InputArchive(loadFixture(name));
+        Skeleton s;
+        assert(loadSkeleton(ar, s), name);
+        OutputArchive o;
+        saveSkeleton(o, s);
+        immutable expected = name == "versioning/skeleton_v2_be.ozz"
+            ? "versioning/skeleton_v2_le.ozz" : name;
+        assert(o.data == loadFixture(expected), name);
+    }
+}
+
+unittest {
+    // makeSkeleton builds the same names buffer the loader would.
+    auto s = makeSkeleton([cast(short) -1, 0, 0], [SoaTransform.init], ["root", "", "b"]);
+    assert(s.numJoints == 3 && s.jointName(0) == "root" && s.jointName(1) == "" && s.jointName(2) == "b");
+    OutputArchive o;
+    saveSkeleton(o, s);
+    auto ar = InputArchive(o.data);
+    Skeleton back;
+    assert(loadSkeleton(ar, back), ar.error);
+    assert(back.jointName(2) == "b" && back.parents == s.parents);
 }
 
 unittest {
