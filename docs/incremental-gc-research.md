@@ -31,7 +31,7 @@ Two facts shape the rest of this analysis:
    infrastructure returns nothing. Adding incremental marking that depends on
    write barriers therefore requires forking the D compiler.
 2. **This engine already enforces a two-layer GC policy** (see
-   [AGENTS.md](../AGENTS.md), section "GC Policy — Two Layers"). The frame
+   [gc-policy.md](gc-policy.md)). The frame
    path inside `engine/` is `@nogc`; components have no indirections so the
    GC never scans them. *Pause risk is purely a function of gameplay-layer
    allocations.* For a typical D game built on this engine, total GC heap
@@ -277,7 +277,7 @@ struct FrameGcScheduler
 
 ### 4.3 Combine with existing engine policy
 
-The engine's two-layer GC policy ([AGENTS.md](../AGENTS.md)) already keeps
+The engine's two-layer GC policy ([gc-policy.md](gc-policy.md)) already keeps
 the frame path `@nogc` and components free of indirections. Combined with
 the scheduler:
 
@@ -619,7 +619,7 @@ GC-safe refactor takeaways:
   [ref/dmd/druntime/src/core/internal/gc/impl/conservative/gc.d](../ref/dmd/druntime/src/core/internal/gc/impl/conservative/gc.d)
 - GC interface (for plugging in alternative implementations): see
   `ref/dmd/druntime/src/core/internal/gc/impl/manual/` and `proto/`.
-- Engine GC policy: [AGENTS.md](../AGENTS.md), section "GC Policy — Two Layers".
+- Engine GC policy: [gc-policy.md](gc-policy.md).
 - Engine performance principles: [docs/why-this-is-fast.md](why-this-is-fast.md).
 - Boehm-Demers-Weiser GC, incremental mode:
   https://www.hboehm.info/gc/
