@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Docs index.** [docs/README.md](docs/README.md) is now a lookup index: task → doc → code routing, an
   `engine.*` module map, and a catalog of every doc with its size in tokens and its status (four docs were
   missing from it).
+- **Plan status lines.** [plan-navigation-recast.md](docs/plan-navigation-recast.md) (delivered via the C shim),
+  [plan-ozz-animation-port.md](docs/plan-ozz-animation-port.md) (done) and roadmap item #5 (done) no longer
+  claim pending work.
 
 ## [1.1.0] - 2026-12-01
 

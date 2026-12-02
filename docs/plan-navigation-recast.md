@@ -1,6 +1,9 @@
 # Port Plan: Recast Navigation → Pure D (`engine.nav.*`)
 
-> **Status:** pending · Priority: medium · See [roadmap.md](roadmap.md)
+> **Status:** delivered through the vendored C++ `recastnavigation` behind an `extern "C"` shim
+> (`source/bindings/recast/`, `OW-6` of [plan-open-world-readiness.md](plan-open-world-readiness.md));
+> the pure-D port this plan describes is deferred. User docs: [navigation-guide.md](navigation-guide.md).
+> See [roadmap.md](roadmap.md)
 >
 > **Upstream:** <https://github.com/recastnavigation/recastnavigation> — version 1.6.0+,
 > pinned at commit **`9f4ce64`** (2026-02-27). License: **zlib**.

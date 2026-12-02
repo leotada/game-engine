@@ -17,7 +17,7 @@ Prioritization by **dependency unblocking**: gameplay → GC hygiene → graphic
 | 2b | steadygc (symgc) Multiplatform GC | [symgc-multiplatform-integration.md](symgc-multiplatform-integration.md) | **Done** | Compiler card-marking across Linux/Win/Android/macOS/iOS + Windows `GetWriteWatch` Tier 2 |
 | 3 | OpenPBR Surface v1.1 + IBL + Shadows | [plan-openpbr.md](plan-openpbr.md) | **Done** (`PBR-0–5`, `OPBR-1–9`) | Single-pass OpenPBR v1.1 + layer maps (`OPBR-6`) + refractive transmission/volume/dispersion (`OPBR-7`) + SSS/thin-walled translucency (`OPBR-8`) + local parallax `ReflectionProbe`s/SSR (`OPBR-9`) |
 | 4 | Post-processing | [plan-post-processing.md](plan-post-processing.md) | **Done** (PP-1–6) | HDR offscreen + bloom + ACES + FXAA; `App.post` |
-| 5 | Skeletal animation | [plan-animation.md](plan-animation.md) | Medium | glTF loader; engine storage poses must be `isPod` |
+| 5 | Skeletal animation | [plan-animation.md](plan-animation.md) · [animation-guide.md](animation-guide.md) | **Done** (ozz port `OZ-0–14`) | `engine.animation` + GPU skinning; AN-2 glTF animation parsing replaced by the `.ozz` pipeline |
 | 6 | Scene editor / level design | [plan-editor-ux.md](plan-editor-ux.md) | **Done** (v1) | `dub run --config=editor`; multi-light with shadows; hull+mesh; asset DB; multi-select + undo |
 | 7 | Terrain and water editor | [plan-terrain-water.md](plan-terrain-water.md) | Medium | After scene editor; heightfield (P5); brushes + water plane |
 | 7b | Water engine port (demo → `engine/water/`) | [plan-water-engine-port.md](plan-water-engine-port.md) | Implemented | `WaterRenderer`/`WaterBody`, shared wave buffer, compute sim, generic caustics, buoyancy, sky unification; demo keeps game code only |

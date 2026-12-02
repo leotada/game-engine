@@ -1,7 +1,7 @@
 # Port Plan: ozz-animation Runtime → Pure D (`engine.animation`)
 
-> **Status:** in progress · OZ-1, OZ-3 … OZ-8 implemented (scalar reference math only); see
-> [Implementation status](#implementation-status). Priority: medium (roadmap #5, skeletal animation)
+> **Status:** done · OZ-0 … OZ-14 implemented; see [Implementation status](#implementation-status).
+> User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
 > commit `744eb9d` (release **0.17.0**, Aug 2026). License: **MIT**.
 > **Scope:** the **runtime** libraries only (`ozz_base`, `ozz_animation`, `ozz_geometry`).
