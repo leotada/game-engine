@@ -103,6 +103,7 @@ dub run --config=render-check        # GPU pixel checks (--check=<name>; needs a
 dub run --config=surface-shadow-check # surface-shader displace animates shadows (needs GPU)
 dub build --config=gesc              # dawnforge-gesc chunk tool
 dub build --config=texc --compiler=ldc2 --build=release  # dawnforge-texc (PNG → KTX2 BC7/BC5)
+dub build --config=animc            # dawnforge-animc (glTF → .ozz skeleton/clips)
 dub run --config=outdoor             # OW-3 outdoor demo; also ui-gallery, demo, benchmark
 dub build --config=library           # engine as a static library
 ```

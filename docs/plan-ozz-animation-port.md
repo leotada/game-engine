@@ -1,6 +1,6 @@
 # Port Plan: ozz-animation Runtime + glTF Offline Pipeline → Pure D (`engine.animation`)
 
-> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-19 done; OZ-20 … OZ-22 next);
+> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-20 done; OZ-21 … OZ-22 next);
 > see [Implementation status](#implementation-status).
 > User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
@@ -44,7 +44,7 @@ unittests, no window/GPU), or compile only the port:
 | OZ-17 | done | `offline/raw_animation.d`, `offline/animation_builder.d` (`buildAnimation(raw, iframeInterval, out Animation)`): first/last key fix-up, quaternion fix-up, total-order sort (+ key injection past `kMaxPreviousOffset`), unique timepoints, half / smallest-three compression (constants pinned as bit patterns), GV4 iframes. Byte-identical on the 8 synthetic clips; the built clip samples back to its raw keys. |
 | OZ-18 | done | `offline/raw_animation_utils.d` (raw sampling, time points), `offline/decimate.d` (RDP), `offline/animation_optimizer.d` (`AnimationOptimizer.optimize`, hierarchical length/scale/tolerance, per-joint overrides). Byte-identical on 6 synthetic cases and on cesium_man's raw clip. |
 | OZ-19 | done | `gltf_common.d` (shared container/accessor helpers), `offline/settings.d` (`AnimImportSettings`, wildcards, output names), `offline/gltf_import.d` (`importGltf`, `importGltfAnimations`), `ToAffine` in `offline/fmath.d`. Byte-identical on 4 glTFs × 5 setting sets. |
-| OZ-20 | not started | Engine integration: asset importer, editor, `dawnforge-animc`; external `gltf2ozz` wrapper removed. |
+| OZ-20 | done | `AssetDatabase` imports animated glTFs (settings in `.meta` `settings.animation`, reimport when stale), editor **Import animations**, `dawnforge-animc` (`--config=animc`), settings JSON in `offline/settings.d`; `gltf2ozz.d` removed. |
 | OZ-21 | not started | `AdditiveAnimationBuilder`. |
 | OZ-22 | not started | Raw tracks + `TrackBuilder` / `TrackOptimizer` + `MotionExtractor` (root motion from glTF). |
 
@@ -873,7 +873,7 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 
 ## 15. Offline Pipeline (OZ-15 … OZ-22)
 
-> **Status:** in progress: OZ-15 … OZ-19 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
+> **Status:** in progress: OZ-15 … OZ-20 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
 > conventions as §4 except where §15.4 says otherwise.
 
 ### 15.1 Why
@@ -1057,19 +1057,26 @@ message until OZ-21/OZ-22.
 
 #### OZ-20 — Engine Integration
 
-- [ ] Settings live in the glTF's `.meta` sidecar; the asset database regenerates the `.ozz`
+- [x] Settings live in the glTF's `.meta` sidecar; the asset database regenerates the `.ozz`
       outputs when the glTF or its settings change, so the existing `"ozz"` importer and hot
       reload pick them up unchanged.
-- [ ] Editor: the `0xBB30` button calls the native importer (label without "gltf2ozz").
-- [ ] `dawnforge-animc` CLI (`dub build --config=animc`): `--file`, `--out`, `--clip`,
+- [x] Editor: the `0xBB30` button calls the native importer (label without "gltf2ozz").
+- [x] `dawnforge-animc` CLI (`dub build --config=animc`): `--file`, `--out`, `--clip`,
       `--sampling-rate`, `--iframe-interval`, `--no-optimize`, `--tolerance`, `--distance`, plus
       the OZ-21/22 flags when they land.
-- [ ] Remove `engine/animation/gltf2ozz.d` (external-tool wrapper).
-- [ ] Docs: [animation-guide.md](animation-guide.md) pipeline and tools,
+- [x] Remove `engine/animation/gltf2ozz.d` (external-tool wrapper).
+- [x] Docs: [animation-guide.md](animation-guide.md) pipeline and tools,
       `game-development-guide.md` (one line), `CHANGELOG.md`, `AGENTS.md` build commands.
 
 **DoD:** editor, asset import and CLI produce the OZ-19 bytes; `anim-viewer` plays a clip imported
 natively from a vendored glTF; lint and `--assert-no-gc` pass.
+
+**Delivered:** `dawnforge-animc --upstream-names` output `cmp`-matches the oracle; the asset
+database test imports `rigged_simple` into `<stem>_skeleton.ozz` / `<stem>_animation_0.ozz`,
+registers them and skips the import on a rescan. Staleness is judged on the skeleton archive's
+mtime against the glTF and its `.meta`. Deviation: `anim-viewer` is hard-wired to the pab
+fixtures, so no capture was taken; since the archives are byte-identical to upstream's, the
+existing loader and sampling goldens cover playback. `--assert-no-gc` and lint pass.
 
 #### OZ-21 — Additive Animations
 

@@ -66,6 +66,35 @@ bool importGltfAnimations(string path, const AnimImportSettings settings, string
     return true;
 }
 
+/// True if the `.gltf`/`.glb` at `path` declares at least one animation, i.e. has content for
+/// `importGltfAnimations`. False on any read or parse error.
+bool gltfHasAnimations(string path) @trusted nothrow {
+    import std.file : read;
+    try {
+        auto bytes = cast(const(ubyte)[]) read(path);
+        string json;
+        if (bytes.length >= 12 && readU32le(bytes, 0) == GLB_MAGIC) {
+            if (bytes.length < 20 || readU32le(bytes, 16) != GLB_CHUNK_JSON) return false;
+            immutable len = readU32le(bytes, 12);
+            if (20 + cast(size_t) len > bytes.length) return false;
+            json = cast(string) bytes[20 .. 20 + len].idup;
+        } else {
+            json = cast(string) bytes.idup;
+        }
+        auto root = parseJSON(json);
+        if (root.type != JSONType.object) return false;
+        if (auto a = "animations" in root.object) return a.type == JSONType.array && a.array.length > 0;
+        return false;
+    } catch (Exception) {
+        return false;
+    }
+}
+
+unittest {
+    assert(gltfHasAnimations(fixtureDir ~ "gltf/cesium_man.gltf"));
+    assert(!gltfHasAnimations("does/not/exist.gltf"));
+}
+
 private:
 
 struct GNode {

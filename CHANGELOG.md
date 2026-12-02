@@ -25,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   C++ `gltf2ozz` (LINEAR/STEP/CUBICSPLINE channels, matrix nodes, clip wildcards, optimizer
   overrides), byte-identical to upstream. glTF parsing helpers now live in
   `engine.animation.gltf_common`.
+- **glTF animations import without external tools (OZ-20).** The asset database converts animated
+  glTFs under `assets/` to `<stem>_skeleton.ozz` / `<stem>_<clip>.ozz` (settings in the `.meta`
+  sidecar, re-import when stale); `dawnforge-animc` (`dub build --config=animc`) does it from the
+  shell; the editor's **Import animations** button uses the native importer.
 
 ### Changed
 
@@ -33,6 +37,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   pipeline (archive writing, skeleton / animation builders, optimizer, `gltf2ozz` importer, additive
   clips, root-motion tracks) to drop the external `gltf2ozz` tool. `fbx2ozz` and the JSON config
   front end stay out of scope.
+
+### Removed
+
+- `engine.animation.gltf2ozz` (wrapper around upstream's external `gltf2ozz`), replaced by the
+  native importer (OZ-20).
 
 ## [1.1.1] - 2026-12-02
 

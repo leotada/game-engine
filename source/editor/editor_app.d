@@ -793,16 +793,16 @@ struct EditorApp {
             assetDb.scanAssets("assets");
             projectPanel.dirty = true;
         } else if (tag == 0xBB30) {
-            // Converts the selected glTF into .ozz files with upstream's external tool, if installed.
-            import engine.animation.gltf2ozz : convertGltfToOzz;
-            import std.path : dirName;
+            // Imports the selected glTF's skeleton and clips into .ozz files next to it (native
+            // importer, settings from the glTF's .meta).
             string msg;
-            if (convertGltfToOzz(projectPanel.selectedItem, dirName(projectPanel.selectedItem), msg)) {
-                info("gltf2ozz: converted ", projectPanel.selectedItem);
+            string[] written;
+            if (assetDb.importAnimations(projectPanel.selectedItem, msg, written)) {
+                info("animation import: ", projectPanel.selectedItem, " -> ", written.length, " archives");
                 assetDb.scanAssets("assets");
                 projectPanel.dirty = true;
             } else {
-                warn("gltf2ozz: ", msg);
+                warn("animation import: ", msg);
             }
         } else if (tag == 0xBB20) {
             projectPanel.currentDir = "assets";

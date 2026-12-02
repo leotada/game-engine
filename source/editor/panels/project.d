@@ -126,7 +126,7 @@ struct ProjectPanel {
 
         immutable selExt = extension(selectedItem);
         if (selExt == ".gltf" || selExt == ".glb") {
-            UiNodeId ozzBtn = button(ui, bar, "Import with gltf2ozz", theme);
+            UiNodeId ozzBtn = button(ui, bar, "Import animations", theme);
             ui.get(ozzBtn).customTag = 0xBB30;
         }
 

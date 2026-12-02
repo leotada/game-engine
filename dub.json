@@ -234,6 +234,12 @@
             "mainSourceFile": "tools/texc_main.d"
         },
         {
+            "name": "animc",
+            "targetType": "executable",
+            "targetName": "dawnforge-animc",
+            "mainSourceFile": "tools/animc_main.d"
+        },
+        {
             "name": "test-physics",
             "targetType": "executable",
             "targetName": "dawnforge-test-physics",

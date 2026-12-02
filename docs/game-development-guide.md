@@ -666,6 +666,10 @@ auto walk = loadAnimationFile(animAssets.animations, "walk.ozz", err);
 // Optional OW-5 helpers: buildSubtreeMask + AnimLayerOverride, BoneSocket, RagdollAsset + RagdollComponent
 ```
 
+A glTF with animations dropped under `assets/` is converted to `<stem>_skeleton.ozz` +
+`<stem>_<clip>.ozz` by the asset database (settings in its `.meta`); `dawnforge-animc
+--file=model.gltf` does the same from the shell.
+
 Deep dive: [animation-guide.md](animation-guide.md).
 
 ---

@@ -3,6 +3,8 @@
 /// `gltf2ozz` with no config file.
 module engine.animation.offline.settings;
 
+import std.json;
+
 @safe:
 
 /// Per-joint optimizer override; `name` accepts `*` and `?` wildcards. When several patterns
@@ -75,6 +77,127 @@ struct AnimImportSettings {
         s.motion.filename = stem ~ "_*_motion_track.ozz";
         return s;
     }
+}
+
+/// The settings as the `"animation"` object of a glTF's `.meta` sidecar. Output file names are
+/// not stored: the engine always uses `AnimImportSettings.forStem`.
+JSONValue settingsToJson(const AnimImportSettings s) @trusted {
+    JSONValue j = JSONValue(string[string].init);
+    j["clip"] = s.clip;
+    j["samplingRate"] = s.samplingRate;
+    j["iframeInterval"] = s.iframeInterval;
+    j["optimize"] = s.optimize;
+    j["tolerance"] = s.tolerance;
+    j["distance"] = s.distance;
+    JSONValue[] ov;
+    foreach (ref o; s.overrides) {
+        JSONValue e = JSONValue(string[string].init);
+        e["name"] = o.name;
+        e["tolerance"] = o.tolerance;
+        e["distance"] = o.distance;
+        ov ~= e;
+    }
+    j["overrides"] = JSONValue(ov);
+    j["additive"] = s.additive;
+    j["additiveReference"] = s.additiveReference == AdditiveReference.skeleton ? "skeleton" : "animation";
+    JSONValue m = JSONValue(string[string].init);
+    m["enable"] = s.motion.enable;
+    m["jointName"] = s.motion.jointName;
+    m["position"] = componentToJson(s.motion.position);
+    m["rotation"] = componentToJson(s.motion.rotation);
+    j["motion"] = m;
+    return j;
+}
+
+/// Reads settings written by `settingsToJson`; missing keys keep their defaults, and output names
+/// follow `AnimImportSettings.forStem(stem)`. Throws on a malformed value.
+AnimImportSettings settingsFromJson(const JSONValue j, string stem) @trusted {
+    auto s = AnimImportSettings.forStem(stem);
+    if (j.type != JSONType.object) return s;
+    if (auto v = "clip" in j) s.clip = v.str;
+    if (auto v = "samplingRate" in j) s.samplingRate = num(*v);
+    if (auto v = "iframeInterval" in j) s.iframeInterval = num(*v);
+    if (auto v = "optimize" in j) s.optimize = v.boolean;
+    if (auto v = "tolerance" in j) s.tolerance = num(*v);
+    if (auto v = "distance" in j) s.distance = num(*v);
+    if (auto v = "overrides" in j) {
+        foreach (ref e; v.array) {
+            JointOptimizationOverride o;
+            if (auto n = "name" in e) o.name = n.str;
+            if (auto n = "tolerance" in e) o.tolerance = num(*n);
+            if (auto n = "distance" in e) o.distance = num(*n);
+            s.overrides ~= o;
+        }
+    }
+    if (auto v = "additive" in j) s.additive = v.boolean;
+    if (auto v = "additiveReference" in j) {
+        if (v.str == "skeleton") s.additiveReference = AdditiveReference.skeleton;
+        else if (v.str == "animation") s.additiveReference = AdditiveReference.animation;
+        else throw new Exception("animation settings: unknown additiveReference '" ~ v.str ~ "'");
+    }
+    if (auto m = "motion" in j) {
+        if (auto v = "enable" in *m) s.motion.enable = v.boolean;
+        if (auto v = "jointName" in *m) s.motion.jointName = v.str;
+        if (auto v = "position" in *m) componentFromJson(*v, s.motion.position);
+        if (auto v = "rotation" in *m) componentFromJson(*v, s.motion.rotation);
+    }
+    return s;
+}
+
+private float num(const JSONValue v) @trusted {
+    switch (v.type) {
+        case JSONType.float_: return cast(float) v.floating;
+        case JSONType.integer: return cast(float) v.integer;
+        case JSONType.uinteger: return cast(float) v.uinteger;
+        default: throw new Exception("animation settings: number expected");
+    }
+}
+
+private immutable string[3] motionReferenceNames = ["absolute", "skeleton", "animation"];
+
+private JSONValue componentToJson(const MotionComponentSettings c) @trusted {
+    JSONValue j = JSONValue(string[string].init);
+    j["components"] = c.components;
+    j["reference"] = motionReferenceNames[c.reference];
+    j["bake"] = c.bake;
+    j["loop"] = c.loop;
+    j["optimize"] = c.optimize;
+    j["tolerance"] = c.tolerance;
+    return j;
+}
+
+private void componentFromJson(const JSONValue j, ref MotionComponentSettings c) @trusted {
+    if (auto v = "components" in j) c.components = v.str;
+    if (auto v = "reference" in j) {
+        bool found;
+        foreach (i, n; motionReferenceNames) {
+            if (n == v.str) {
+                c.reference = cast(MotionReference) i;
+                found = true;
+            }
+        }
+        if (!found) throw new Exception("animation settings: unknown motion reference '" ~ v.str ~ "'");
+    }
+    if (auto v = "bake" in j) c.bake = v.boolean;
+    if (auto v = "loop" in j) c.loop = v.boolean;
+    if (auto v = "optimize" in j) c.optimize = v.boolean;
+    if (auto v = "tolerance" in j) c.tolerance = num(*v);
+}
+
+unittest {
+    auto s = AnimImportSettings.forStem("hero");
+    s.clip = "Walk*";
+    s.iframeInterval = 0;
+    s.overrides = [JointOptimizationOverride("Hand*", 0.01f, 0.05f)];
+    s.additive = true;
+    s.additiveReference = AdditiveReference.skeleton;
+    s.motion.enable = true;
+    s.motion.rotation.reference = MotionReference.animation;
+    auto back = settingsFromJson(parseJSON(settingsToJson(s).toString()), "hero");
+    assert(back == s);
+    // Missing keys keep the defaults; partial objects are fine.
+    assert(settingsFromJson(parseJSON(`{"optimize":false}`), "x").optimize == false);
+    assert(settingsFromJson(parseJSON(`{}`), "x") == AnimImportSettings.forStem("x"));
 }
 
 /// Upstream `strmatch`: `?` matches one character, `*` any run (possibly empty).

@@ -4,8 +4,9 @@ User-facing guide to `engine.animation`, a pure-D port of the [ozz-animation](ht
 **runtime** (MIT, pinned at `744eb9d`, v0.17.0). Design and porting notes live in
 [plan-ozz-animation-port.md](plan-ozz-animation-port.md).
 
-Animation data is authored offline and converted to `.ozz` archives with upstream's tools
-(`gltf2ozz`, `fbx2ozz`); this engine only **loads and evaluates** them.
+Animation data is authored offline and converted to `.ozz` archives. glTF/GLB files are
+converted by the engine's own importer (`engine.animation.offline`, a byte-exact port of
+upstream's `gltf2ozz`); FBX still needs upstream's `fbx2ozz`.
 
 ## 1. Pipeline
 
@@ -169,6 +170,26 @@ standalone `tools/ozz/bench.sh`.
   `local.rotation * correction`.
 - The runtime does not change handedness or units: they are whatever the source asset used.
 
+### Importing glTF animations
+
+A `.gltf`/`.glb` with animations placed under `assets/` is imported automatically by the asset
+database (`AssetDatabase.scanAssets`): it writes `<stem>_skeleton.ozz` and one `<stem>_<clip>.ozz`
+per clip next to the source, and re-imports when the glTF or its `.meta` is newer than the
+skeleton archive. The settings live in the `.meta` sidecar under `settings.animation` (created
+with the defaults on first scan):
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `clip` | `"*"` | clips to import (`*` / `?` wildcards) |
+| `samplingRate` | `0` (30 Hz) | sampling rate of `CUBICSPLINE` channels |
+| `iframeInterval` | `10` | seconds between seek iframes, `0` for none |
+| `optimize`, `tolerance`, `distance` | `true`, `0.001`, `0.1` | keyframe reduction: max error (m) measured at `distance` (m) from each joint |
+| `overrides` | `[]` | per-joint `{name, tolerance, distance}`, first matching pattern wins |
+| `additive`, `additiveReference`, `motion` | off | additive clips and root motion (OZ-21/22) |
+
+From code: `importGltfAnimations(path, AnimImportSettings.forStem(stem), outDir, message, written)`
+(`engine.animation.offline`); from the shell: `dawnforge-animc --file=model.gltf` (§6).
+
 ## 6. Tools
 
 | Tool | Purpose |
@@ -177,7 +198,8 @@ standalone `tools/ozz/bench.sh`.
 | `dub run --config=anim` / `anim-bench` | headless demo / benchmark (`--assert-no-gc`) |
 | `tools/ozz/bench.sh` | LDC benchmark |
 | `tools/ozz/golden/` | C++ golden generator (see its README) |
-| Editor, Project panel | with a `.gltf` selected, **Import with gltf2ozz** runs upstream's `gltf2ozz` if it is on `PATH` |
+| `dub build --config=animc` | `dawnforge-animc --file=<gltf> [--out=<dir>] [--clip=] [--sampling-rate=] [--iframe-interval=] [--no-optimize] [--tolerance=] [--distance=] [--upstream-names]`: native glTF → `.ozz` |
+| Editor, Project panel | with a `.gltf`/`.glb` selected, **Import animations** re-runs the native importer with the `.meta` settings |
 
 ## 7. GPU skinning
 
@@ -230,5 +252,8 @@ standalone `tools/ozz/bench.sh`.
 - Goldens cover sampling, blending, local-to-model, IK, tracks, triggering, motion blending and
   skinning. Not covered: track types other than float/float3, additive/partial blending paths, and
   the `SamplingJob` on animations other than pab/ruby.
+- The offline pipeline covers glTF only; FBX sources still go through upstream's `fbx2ozz`.
+  User-defined property tracks (`tracks.properties` in upstream configs) are not imported: glTF
+  has none.
 - Per-character jobs are independent but run serially; they are ready for
   [plan-parallel-ecs.md](plan-parallel-ecs.md).

@@ -6,6 +6,8 @@ import std.path : buildPath, extension, baseName, dirName;
 import std.json : JSONValue, parseJSON, JSONType;
 import engine.project.asset_ref : AssetGuid;
 import engine.core.log : info, warn, err;
+import engine.animation.offline.gltf_import : gltfHasAnimations, importGltfAnimations;
+import engine.animation.offline.settings : AnimImportSettings, settingsFromJson, settingsToJson;
 
 @safe:
 
@@ -28,12 +30,23 @@ struct AssetDatabase {
         if (!exists(rootDir)) return;
 
         try {
+            // Collected first: animation imports below add files to the tree being walked.
+            string[] paths;
             foreach (entry; dirEntries(rootDir, SpanMode.depth)) {
                 if (!entry.isFile) continue;
                 string path = entry.name;
                 if (path.length >= 5 && path[$ - 5 .. $] == ".meta") continue;
-
-                registerOrImportAsset(path);
+                paths ~= path;
+            }
+            foreach (path; paths) registerOrImportAsset(path);
+            foreach (path; paths) {
+                if (detectImporter(path) != "gltf" || !animationsStale(path)) continue;
+                string message;
+                string[] written;
+                if (!importAnimations(path, message, written)) continue;
+                foreach (w; written) {
+                    if (w !in pathToGuid) registerOrImportAsset(w);
+                }
             }
         } catch (Exception e) {
             err("AssetDatabase: scan failed: %s", e.msg);
@@ -102,6 +115,57 @@ struct AssetDatabase {
         return true;
     }
 
+    /// Native glTF animation import settings of `gltfPath`: its `.meta` `settings.animation`
+    /// object, else the defaults. Outputs are named `<stem>_skeleton.ozz`, `<stem>_<clip>.ozz`.
+    AnimImportSettings animationSettings(string gltfPath) @trusted {
+        import std.path : stripExtension;
+        immutable stem = baseName(stripExtension(gltfPath));
+        if (auto g = gltfPath in pathToGuid) {
+            if (auto m = (*g).toString() in guidToMeta) {
+                if (m.settings.type == JSONType.object) {
+                    if (auto a = "animation" in m.settings.object) return settingsFromJson(*a, stem);
+                }
+            }
+        }
+        return AnimImportSettings.forStem(stem);
+    }
+
+    /// Imports the skeleton and clips of `gltfPath` into `.ozz` files next to it, with the
+    /// settings of its `.meta`. `written` lists the archives produced.
+    bool importAnimations(string gltfPath, out string message, out string[] written) @trusted {
+        AnimImportSettings settings;
+        try {
+            settings = animationSettings(gltfPath);
+        } catch (Exception e) {
+            message = e.msg;
+            err("AssetDatabase: bad animation settings for %s: %s", gltfPath, e.msg);
+            return false;
+        }
+        if (!importGltfAnimations(gltfPath, settings, dirName(gltfPath), message, written)) {
+            err("AssetDatabase: animation import of %s failed: %s", gltfPath, message);
+            return false;
+        }
+        info("AssetDatabase: imported %d animation archives from %s", cast(int) written.length, gltfPath);
+        return true;
+    }
+
+    /// True when `gltfPath` has animations and its skeleton archive is missing or older than the
+    /// glTF or its `.meta`.
+    bool animationsStale(string gltfPath) @trusted {
+        import std.file : timeLastModified;
+        import std.path : stripExtension;
+        immutable skel = buildPath(dirName(gltfPath), baseName(stripExtension(gltfPath)) ~ "_skeleton.ozz");
+        try {
+            if (exists(skel)) {
+                immutable t = timeLastModified(skel);
+                immutable meta = gltfPath ~ ".meta";
+                if (t >= timeLastModified(gltfPath) && (!exists(meta) || t >= timeLastModified(meta))) return false;
+            }
+        } catch (Exception) {
+        }
+        return gltfHasAnimations(gltfPath);
+    }
+
     private void registerOrImportAsset(string assetPath) @trusted {
         string metaPath = assetPath ~ ".meta";
         AssetMeta meta;
@@ -131,6 +195,10 @@ struct AssetDatabase {
             meta.guid = AssetGuid.generate();
             meta.importer = detectImporter(assetPath);
             meta.settings = JSONValue(string[string].init);
+            if (meta.importer == "gltf" && gltfHasAnimations(assetPath)) {
+                import std.path : stripExtension;
+                meta.settings["animation"] = settingsToJson(AnimImportSettings.forStem(baseName(stripExtension(assetPath))));
+            }
             writeMeta(metaPath, meta);
         }
 
@@ -229,4 +297,30 @@ unittest {
     assert(AssetDatabase.detectImporter("assets/char/skeleton.ozz") == "ozz");
     assert(AssetDatabase.detectImporter("assets/char/walk.ozz") == "ozz");
     assert(AssetDatabase.detectImporter("assets/char/walk.gltf") == "gltf");
+}
+
+unittest {
+    // A glTF with animations gets its .ozz archives generated next to it, with settings in .meta.
+    import std.file : copy, mkdirRecurse, rmdirRecurse, exists, timeLastModified;
+    import std.path : buildPath;
+
+    string dir = "build/test_assets_anim";
+    if (exists(dir)) rmdirRecurse(dir);
+    mkdirRecurse(dir);
+    scope (exit) if (exists(dir)) rmdirRecurse(dir);
+    copy("assets/animation/test/gltf/rigged_simple.gltf", buildPath(dir, "rigged_simple.gltf"));
+
+    AssetDatabase db;
+    db.scanAssets(dir);
+    immutable skel = buildPath(dir, "rigged_simple_skeleton.ozz");
+    immutable clip = buildPath(dir, "rigged_simple_animation_0.ozz");
+    assert(exists(skel) && exists(clip));
+    assert(db.getGuid(skel) != AssetGuid.init && db.getGuid(clip) != AssetGuid.init);
+    assert(readText(buildPath(dir, "rigged_simple.gltf.meta")).parseJSON["settings"]["animation"]["optimize"].boolean);
+    assert(!db.animationsStale(buildPath(dir, "rigged_simple.gltf")));
+
+    // Rescanning keeps the up-to-date outputs untouched.
+    immutable t = timeLastModified(skel);
+    db.scanAssets(dir);
+    assert(timeLastModified(skel) == t);
 }
