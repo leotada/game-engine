@@ -37,7 +37,7 @@ import engine.gpu.post : PostSceneCamera;
 import engine.gpu.static_cull : CULL_DISTANCE, CULL_SHADOW, CullViewUbo, INDIRECT_STRIDE, MeshPool,
     StaticCuller, StaticGpuData;
 import engine.scene.pipeline_warmup : MeshLayout, PipelineCreatedHook, PipelineCreateInfo, PipelineKey,
-    PipelineKind, WarmupDraw, describe;
+    PipelineKind, WarmupDraw, CreateSite, describe, siteName;
 import engine.scene.static_instances : collectVisibleRuns, markVisibleCells, StaticInstanceBuffer, StaticRun, StaticViewParams;
 import engine.math.mat : Mat4;
 import engine.math.vec : Vec3;
@@ -495,8 +495,9 @@ struct Scene3DTextured {
     PipelineCreatedHook onPipelineCreated;
     /// Set while a `PipelineWarmup` builds pipelines: no warning, `duringWarmup` reported.
     package(engine) bool warmingUp;
-    /// Code path building pipelines right now (`PipelineCreateInfo.site`).
-    private string createSite = "scene";
+    /// Code path building pipelines right now (`PipelineCreateInfo.site`); `setup`
+    /// outside `end` and `renderShadows`.
+    private CreateSite createSite = CreateSite.setup;
     private uint onDemandPending;
     private ulong onDemandTotal;
 
@@ -1297,8 +1298,8 @@ struct Scene3DTextured {
                                    float shadowBias,
                                    scope const(GpuPointLight)[] points,
                                    scope const(GpuSpotLight)[] spots) @trusted {
-        createSite = "scene.shadows";
-        scope (exit) createSite = "scene";
+        createSite = CreateSite.shadows;
+        scope (exit) createSite = CreateSite.setup;
         ShadowMap* dirPtr = null;
         bool cascaded = false;
         if (dirEnabled && dirLight.castShadows) {
@@ -1651,14 +1652,16 @@ struct Scene3DTextured {
     private void notePipelineCreated(PipelineKey key, MonoTime t0) nothrow @nogc @trusted {
         PipelineCreateInfo info;
         info.key = key;
-        info.site = warmingUp ? "warmup" : createSite;
+        info.site = warmingUp ? CreateSite.warmup : createSite;
         info.ms = (MonoTime.currTime - t0).total!"usecs" / 1000.0f;
         info.duringWarmup = warmingUp;
-        if (!warmingUp) {
+        info.onDemand = !warmingUp && createSite != CreateSite.setup;
+        if (info.onDemand) {
             onDemandPending++;
             onDemandTotal++;
             char[256] buf;
-            warn("Pipeline created on demand in %s (%.2f ms): %s", info.site, info.ms, describe(key, buf[]));
+            warn("Pipeline created on demand in %s (%.2f ms): %s", siteName(info.site), info.ms,
+                 describe(key, buf[]));
         }
         if (onPipelineCreated !is null) onPipelineCreated(info);
     }
@@ -1676,6 +1679,7 @@ struct Scene3DTextured {
         k.layout = layout;
         k.colored = colored;
         k.shaderId = layout == MeshLayout.skinned || m.surfaceShader > surfaceShaderCount ? 0 : m.surfaceShader;
+        if (draw == WarmupDraw.staticGpu) sink(shadowKey(PipelineKind.staticCull, 0, MeshLayout.stride32, false));
         if (draw != WarmupDraw.batch) {
             // Static buffers draw in the opaque pass, inside the GTAO window.
             k.state = drawStateWith(m, closed, aoPass);
@@ -1725,6 +1729,8 @@ struct Scene3DTextured {
                 return v !is null && *variantSlot(*v, key.layout) !is null;
             case PipelineKind.shadowBase:
                 return shadowPipeReady;
+            case PipelineKind.staticCull:
+                return staticCuller.ready;
             case PipelineKind.shadowMasked:
                 return shadowPipeReady && shadowPipe.maskedReady(key.layout, key.doubleSided);
             case PipelineKind.shadowDisplaced:
@@ -1748,6 +1754,13 @@ struct Scene3DTextured {
                 break;
             case PipelineKind.shadowBase:
                 ensureShadowResources();
+                break;
+            case PipelineKind.staticCull:
+                if (!staticCuller.ready) {
+                    immutable t0 = MonoTime.currTime;
+                    staticCuller.init(device, queue);
+                    notePipelineCreated(shadowKey(PipelineKind.staticCull, 0, MeshLayout.stride32, false), t0);
+                }
                 break;
             case PipelineKind.shadowMasked:
                 ensureShadowResources();
@@ -2089,7 +2102,11 @@ struct Scene3DTextured {
         if (n == 0) return;
         auto zCull = profileZone!"scene.staticCull"();
         auto gCull = gpuScope!"gpu.staticCull"(encoder);
-        if (!staticCuller.ready) staticCuller.init(device, queue);
+        if (!staticCuller.ready) {
+            immutable t0 = MonoTime.currTime;
+            staticCuller.init(device, queue);
+            notePipelineCreated(shadowKey(PipelineKind.staticCull, 0, MeshLayout.stride32, false), t0);
+        }
         if (camera && pending > 0) {
             auto u = CullViewUbo.make(cameraFrustum, lodCameraPos, lodBias, lodFovY, lodScreenHeight,
                                       CULL_DISTANCE, null);
@@ -2345,6 +2362,7 @@ struct Scene3DTextured {
         import std.algorithm.sorting : sort;
 
         if (!frame.valid) return;
+        createSite = CreateSite.end;
         auto zEnd = profileZone!"scene.end"();
         auto zUniforms = profileZone!"scene.end.uniforms"();
 
@@ -2426,7 +2444,7 @@ struct Scene3DTextured {
         // Unrolled so every pass gets its own compile-time zone names.
         static foreach (pass; 0 .. 4) {{
             enum string passName = ["opaque", "ssr", "alpha", "additive"][pass];
-            createSite = "scene.end." ~ passName;
+            createSite = cast(CreateSite) (CreateSite.opaque + pass);
             auto zPass = profileZone!("scene.end." ~ passName)();
             auto gPass = gpuFrameScope!("gpu.scene." ~ passName)(frame);
             auto zSort = profileZone!("scene.end." ~ passName ~ ".sort")();
@@ -2494,7 +2512,7 @@ struct Scene3DTextured {
             }
             if (pass == 0) {
                 {
-                    createSite = "scene.end.opaque.static";
+                    createSite = CreateSite.opaqueStatic;
                     auto zStatic = profileZone!"scene.end.opaque.static"();
                     auto gStatic = gpuFrameScope!"gpu.scene.opaque.static"(frame);
                     foreach (sib; staticBufs[0 .. staticCount]) {
@@ -2514,7 +2532,7 @@ struct Scene3DTextured {
                 if (aoPass && frame.owner.ambientOcclusion.ssrMaterials) {
                     // SSR materials occlude and are occluded too. Without the opaque snapshot their
                     // reflections fall back to the probes here; the color stays for the snapshot.
-                    createSite = "scene.end.opaque.ssrPrepass";
+                    createSite = CreateSite.ssrPrepass;
                     auto zPre = profileZone!"scene.end.opaque.ssrPrepass"();
                     auto gPre = gpuFrameScope!"gpu.scene.opaque.ssrPrepass"(frame);
                     foreach (ref b; batches[0 .. batchCount]) {
@@ -2575,7 +2593,7 @@ struct Scene3DTextured {
             }
         }}
         setSceneSnapshotViews(defaultSceneColorView, defaultShadow2dView);
-        createSite = "scene";
+        createSite = CreateSite.setup;
         frameStats.pipelinesOnDemand += onDemandPending;
         profileCount!"scene.count.pipelinesOnDemand"(onDemandPending);
         onDemandPending = 0;
@@ -3815,8 +3833,11 @@ version (unittest) private struct KeySink {
     collect(ssr, MeshLayout.stride32, false, WarmupDraw.batch, 1, false);
     assert(sink.count == 1 && !sink.keys[0].state.ambientAlpha);
     // Static buffers draw every material in the opaque pass, inside the GTAO window.
-    collect(ssr, MeshLayout.stride32, false, WarmupDraw.staticGpu, 1, false);
+    collect(ssr, MeshLayout.stride32, false, WarmupDraw.staticCpu, 1, false);
     assert(sink.count == 1 && sink.keys[0].state.ambientAlpha);
+    // GPU-culled buffers also need the culling compute pipelines.
+    collect(ssr, MeshLayout.stride32, false, WarmupDraw.staticGpu, 1, false);
+    assert(sink.count == 2 && sink.keys[0].kind == PipelineKind.staticCull && sink.keys[1].state.ambientAlpha);
 
     // Blended surfaces without depth write get neither decals nor GTAO.
     Material spark;

@@ -22,6 +22,8 @@ enum PipelineKind : ubyte {
     shadowDisplaced,
     /// Batched shadow casters of a surface shader (`vs_shadow_table`, GPU-culled static buffers).
     shadowTable,
+    /// The compute pipelines culling GPU-culled static buffers (built together, once).
+    staticCull,
 }
 
 /// Vertex layout of a pipeline.
@@ -47,16 +49,50 @@ struct PipelineKey {
     RenderState state;
 }
 
+/// Code path of the scene that built a pipeline (`PipelineCreateInfo.site`).
+enum CreateSite : ubyte {
+    /// Outside a frame and a warmup (e.g. `TerrainRenderer.create`).
+    setup,
+    /// A `PipelineWarmup` step.
+    warmup,
+    /// `end` before its passes (GPU culling of static buffers).
+    end,
+    /// Batches of the opaque pass (`scene.end.opaque`).
+    opaque,
+    /// Batches of the SSR pass.
+    ssr,
+    /// Batches of the alpha / transmissive pass.
+    alpha,
+    /// Batches of the additive pass.
+    additive,
+    /// Static buffers in the opaque pass.
+    opaqueStatic,
+    /// SSR materials redrawn before GTAO.
+    ssrPrepass,
+    /// `renderShadows`.
+    shadows,
+}
+
+/// Profiler-style name of a `CreateSite` (`"scene.end.opaque"`, `"scene.shadows"`, ...).
+string siteName(CreateSite site) pure nothrow @nogc {
+    static immutable string[10] names = ["setup", "warmup", "scene.end", "scene.end.opaque", "scene.end.ssr",
+        "scene.end.alpha", "scene.end.additive", "scene.end.opaque.static", "scene.end.opaque.ssrPrepass",
+        "scene.shadows"];
+    return names[site];
+}
+
 /// Passed to `Scene3DTextured.onPipelineCreated` after each pipeline the scene builds.
 struct PipelineCreateInfo {
     PipelineKey key;
-    /// Where it was built: `"scene.end.opaque"`, `"scene.end.opaque.static"`,
-    /// `"scene.shadows"`, `"warmup"`, ...
-    string site;
+    /// Where it was built (`siteName` gives the profiler-style name).
+    CreateSite site;
     /// CPU time of the creation, in milliseconds.
     float ms = 0;
-    /// Built by a warmup (expected) rather than by a draw (a hitch).
+    /// Built by a `PipelineWarmup` step.
     bool duringWarmup;
+    /// Built while the scene encoded a frame (`end`, `renderShadows`): a hitch the warmup
+    /// missed. These are the ones logged and counted in `RenderStats.pipelinesOnDemand`.
+    bool onDemand;
 }
 
 /// Hook type of `Scene3DTextured.onPipelineCreated`.
@@ -296,11 +332,12 @@ char[] describe(ref const PipelineKey key, return scope char[] buf) nothrow @nog
         put(name);
         put(v ? "=1" : "=0");
     }
-    static immutable string[5] kinds = ["color", "shadow", "shadowMasked", "shadowDisplaced", "shadowTable"];
+    static immutable string[6] kinds = ["color", "shadow", "shadowMasked", "shadowDisplaced", "shadowTable",
+                                        "staticCull"];
     static immutable string[3] layouts = ["32", "48", "skinned"];
     static immutable string[3] blends = ["alpha", "additive", "opaque"];
     put(kinds[key.kind]);
-    if (key.kind == PipelineKind.shadowBase) return buf[0 .. n];
+    if (key.kind == PipelineKind.shadowBase || key.kind == PipelineKind.staticCull) return buf[0 .. n];
     put(" shader=");
     putUint(key.shaderId);
     put(" layout=");
