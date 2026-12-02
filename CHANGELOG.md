@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Leaner agent instructions.** [AGENTS.md](AGENTS.md) shrinks from ~22 KB to ~10 KB: the GC policy reference
   (primitives, measured numbers, steadygc tiers) moves to [docs/gc-policy.md](docs/gc-policy.md), and the stale
   directory tree gives way to the module map of the docs index. Every rule is kept.
+- **Docs index.** [docs/README.md](docs/README.md) is now a lookup index: task → doc → code routing, an
+  `engine.*` module map, and a catalog of every doc with its size in tokens and its status (four docs were
+  missing from it).
 
 ## [1.1.0] - 2026-12-01
 

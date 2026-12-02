@@ -1,76 +1,164 @@
-# Engine Documentation
+# Documentation Index
 
-Index of documents in `docs/`. Guides describe existing features and architecture; plans describe pending milestones. Overview: [roadmap.md](roadmap.md).
+Entry point for humans and agents. Every file in `docs/` is listed once in the [catalog](#catalog).
+`~tok` is the approximate size in tokens (bytes / 4): for a doc of **8k or more**, read its outline first
+(`grep -n '^##' docs/<doc>.md`) and then only the section you need.
 
-## Guides (Current State)
+Lookup order: [task routing](#task-routing) → [module map](#module-map) → [catalog](#catalog).
+Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.md](../AGENTS.md).
 
-| Document | Description |
+## Task routing
+
+| To… | Read | Code |
+|:---|:---|:---|
+| Start a game, game loop, `App` options | [game-development-guide.md](game-development-guide.md) §1–2 | `source/engine/app.d` |
+| Render 3D: meshes, OpenPBR materials, lights, shadows | [graphics.md](graphics.md) (outline first), guide §3 | `engine/gpu/`, `engine/graphics/`, `engine/scene/scene3d_textured.d` |
+| Write or change a WGSL shader, surface shaders | [multiplatform-and-shaders.md](multiplatform-and-shaders.md), [graphics.md](graphics.md) "Custom Surface Shaders" | `assets/shaders/`, `engine/gpu/shader.d`, `engine/gpu/shaders.d` |
+| Post-processing, AA, GTAO, volumetrics, exposure | [graphics.md](graphics.md) (sections after "Render Checks"), guide §4 | `engine/gpu/post*.d`, `gtao.d`, `volumetric.d`, `auto_exposure.d` |
+| Open-world: culling, LOD, static instancing, streaming, pipeline warmup | [graphics.md](graphics.md) "Open-World Rendering (OW-2)", [world-pipeline-guide.md](world-pipeline-guide.md) | `engine/scene/` (`streamer.d`, `static_instances.d`, `pipeline_warmup.d`) |
+| Outdoor: CSM, fog, sky, weather, decals | [graphics.md](graphics.md) "Outdoor Rendering (OW-3)", guide §3.7 | `engine/scene/cascades.d`, `atmosphere.d`, `time_of_day.d`, `engine/gpu/sky.d`, `engine/graphics/decals.d` |
+| Terrain | [terrain-guide.md](terrain-guide.md) | `engine/terrain/` |
+| Water | [water-guide.md](water-guide.md) | `engine/water/` |
+| 2D sprites, 2D camera | guide §5 | `engine/graphics/sprite.d` |
+| UI widgets, fonts, docking | guide §6, [editor-guide.md](editor-guide.md) | `engine/ui/`, `engine/gpu/text.d` |
+| ECS, components, systems | guide §7, [why-this-is-fast.md](why-this-is-fast.md) | `engine/ecs/` |
+| GC rules, `Pod!T`, `Handle!T`, `StringId`, `FrameArena` | [gc-policy.md](gc-policy.md) | `engine/core/` (`pod.d`, `handle.d`, `strings.d`, `arena.d`), `tools/lint.d` |
+| steadygc (`symgc`) collector | [symgc-multiplatform-integration.md](symgc-multiplatform-integration.md) | `engine/core/gc.d`, `vendor/symgc/` |
+| Jobs, clock, tweens, timers | guide §7.3, §9 | `engine/core/jobs.d`, `clock.d`, `tween.d` |
+| Input, gamepads, action maps | guide §8 | `engine/platform/` |
+| Window size, scale, monitors, fullscreen modes | [window-and-displays.md](window-and-displays.md) | `engine/platform/window.d`, `display.d` |
+| Load assets: images, glTF, KTX2, pak | guide §10, [export-guide.md](export-guide.md) (media formats) | `engine/assets/` |
+| Mesh optimization, LODs, meshlets | guide §10, [plan-meshoptimizer.md](plan-meshoptimizer.md) (outline first) | `engine/meshopt/` |
+| Physics (Box3D) | [physics-quickstart.md](physics-quickstart.md) | `engine/physics/`, `source/bindings/box3d/` |
+| Skeletal animation, IK, ragdoll, GPU skinning | [animation-guide.md](animation-guide.md) | `engine/animation/`, `engine/gpu/skinned.d` |
+| Audio: mixer, DSP, 3D, OGG streaming | [audio-guide.md](audio-guide.md) | `engine/audio/` |
+| Navigation: navmesh, crowds, obstacles | [navigation-guide.md](navigation-guide.md) | `engine/nav/`, `source/bindings/recast/` |
+| Scene files, prefabs, hot-reload, tunables, splines, Blender export | [world-pipeline-guide.md](world-pipeline-guide.md) | `engine/scene/`, `engine/hotreload/`, `tools/blender_export_scene.py` |
+| Binary world chunks (`.gesc`) | [chunk-format.md](chunk-format.md) | `engine/scene/chunk_binary*.d`, `tools/gesc_main.d` |
+| D scripting, reflection UDAs, script hot-reload | [scripting-guide.md](scripting-guide.md) | `engine/script/`, `engine/reflect/`, `engine/hotreload/` |
+| Visual editor | [editor-guide.md](editor-guide.md) | `source/editor/`, `engine/editor/` |
+| Export a release (Linux, Windows, macOS, Web) | [export-guide.md](export-guide.md) | `source/editor/build_export.d`, `tools/export_main.d`, `tools/build_sdl3_deps.sh` |
+| Profile a slow frame / hitch | [profiling-guide.md](profiling-guide.md) (how-to), [profiling.md](profiling.md) (reference) | `engine/devtools/profiler.d`, `engine/gpu/gpu_profiler.d`, `engine/gpu/frame_stats.d` |
+| Add a WGPU / SDL3 binding | [AGENTS.md](../AGENTS.md) "Bindings" | `source/bindings/` |
+| DMD release build crashes (`-inline`) | [dmd-inline-crash.md](dmd-inline-crash.md) | — |
+| Check what is pending | [roadmap.md](roadmap.md) | — |
+| Third-party licenses | [third-party-licenses.md](third-party-licenses.md) | `vendor/*/LICENSE*`, `engine/animation/LICENSE-ozz-animation.md` |
+
+"guide §N" = [game-development-guide.md](game-development-guide.md), section N.
+
+## Module map
+
+`engine/` below means `source/engine/`. Each package has a `package.d` re-export (`import engine.<pkg>;`).
+
+| Package | Contents | Doc |
+|:---|:---|:---|
+| `engine.app` (`app.d`) | `App`: window + GPU + input + run loop | guide §2 |
+| `engine.core` | log, RAII `resource`, `pod`, `podbuf`, `handle`, `strings`, `arena`, `gc`, `jobs`, `clock`, `tween`, `profiling`, `attrs` | [gc-policy.md](gc-policy.md), guide §7, §9 |
+| `engine.ecs` | `World!(...)`, `ComponentStore`, `SceneWorld` | guide §7 |
+| `engine.math` | vec, mat, mat3, quat, bounds, frustum, ray, spline, noise | — |
+| `engine.platform` | window, display, input, input_map, gamepad | [window-and-displays.md](window-and-displays.md), guide §8 |
+| `engine.gpu` | WGPU context, renderer, pipelines, buffers, shaders, shadow, sky, IBL, clustered lights, post / AA / GTAO / volumetric / exposure, skinning, static culling, text, profiler, frame stats | [graphics.md](graphics.md) |
+| `engine.graphics` | mesh, texmesh, texture, material (+ pool, presets), model (glTF), LOD, decals, particles, sprites, primitives | [graphics.md](graphics.md) |
+| `engine.scene` | camera, controllers, scene graph, lights, `Scene3D(Textured)`, scene files v2, prefabs, streamer, spatial grid, static instances, cascades, atmosphere, time of day, splines, GESC chunks, pipeline warmup | [graphics.md](graphics.md), [world-pipeline-guide.md](world-pipeline-guide.md), [chunk-format.md](chunk-format.md) |
+| `engine.assets` | image (SDL3_image), BMP, PNG, glTF (+ optimize), KTX2, BC, cube LUT, pak, zstd (pure-D) | guide §10, [export-guide.md](export-guide.md) |
+| `engine.meshopt` | pure-D meshoptimizer v1.3: indexgen, vcache, overdraw, simplify, codecs, meshlets, tangents | [plan-meshoptimizer.md](plan-meshoptimizer.md) |
+| `engine.terrain` | heightmap chunks, generation, splat, renderer, Box3D colliders | [terrain-guide.md](terrain-guide.md) |
+| `engine.water` | `WaterRenderer`, `WaterBody`, waves, queries, buoyancy, `WaterSurface` | [water-guide.md](water-guide.md) |
+| `engine.physics` | Box3D gameplay API: world, bodies, queries, joints, events, character | [physics-quickstart.md](physics-quickstart.md) |
+| `engine.animation` | ozz-animation runtime port: sampling, blending, IK, tracks, skinning, ragdoll, glTF skins, ECS | [animation-guide.md](animation-guide.md) |
+| `engine.audio` | mixer engine, DSP, spatial, OGG stream | [audio-guide.md](audio-guide.md) |
+| `engine.nav` | Recast/Detour bake, navmesh, crowd, ECS, debug draw | [navigation-guide.md](navigation-guide.md) |
+| `engine.ui` | retained UI tree, style/theme, flexbox layout, SDF text, widgets, docking | guide §6 |
+| `engine.script` | `ScriptContext`, module entry | [scripting-guide.md](scripting-guide.md) |
+| `engine.reflect` | UDAs (`@component`, `@export_`), descriptors, serialize | [scripting-guide.md](scripting-guide.md) |
+| `engine.hotreload` | inotify watcher, build runner, module loader, asset / shader / tunable reload | [world-pipeline-guide.md](world-pipeline-guide.md), [scripting-guide.md](scripting-guide.md) |
+| `engine.project` | `project.json`, `AssetDatabase` (GUIDs + `.meta`), asset refs | [editor-guide.md](editor-guide.md) |
+| `engine.devtools` | gizmos, overlay, profiler, animation overlay | [profiling.md](profiling.md), guide §14 |
+| `engine.editor` | editor-side scene logic: picking, gizmo tool, inspector, commands, scene IO and renderer | [editor-guide.md](editor-guide.md) |
+
+Outside `source/engine/`:
+
+| Path | Contents |
 |:---|:---|
-| [game-development-guide.md](game-development-guide.md) | Concise practical guide to building 2D and 3D games across all engine subsystems |
-| [physics-quickstart.md](physics-quickstart.md) | Box3D gameplay physics API: world, shapes, mass data, sensors, hit events and impact impulse, queries, joints, character |
-| [animation-guide.md](animation-guide.md) | Skeletal animation (`ozz-animation` port), IK, ECS integration, and GPU skinning |
-| [audio-guide.md](audio-guide.md) | 8-bus audio mixer, real-time `@nogc` DSP (VHF radio/biquads), 3D Doppler spatialization, and OGG Vorbis streaming |
-| [navigation-guide.md](navigation-guide.md) | 3D Recast/Detour NavMesh baking (multithreaded, `NavBakeConfig` reference), off-mesh links, `.navmesh` persistence (with the restorable `TileCache`), dynamic obstacles, `NavCrowd`, and ECS integration |
-| [graphics.md](graphics.md) | 3-layer GPU architecture (WGPU), open-world and outdoor rendering (CSM, fog, sky, weather, IBL, world and object decals with quotas, trails, parallax and cutout holes), pipeline warmup for loading screens |
-| [window-and-displays.md](window-and-displays.md) | Window state (pixel vs window-coordinate size, scale, focus) and monitor queries (resolution, refresh rate, bounds, fullscreen modes) |
-| [profiling-guide.md](profiling-guide.md) | How to profile a game: turning it on, instrumenting code, recipes for slow frames, hitches, worker threads and comparisons |
-| [profiling.md](profiling.md) | Frame profiler reference: CPU zones, worker threads, per-pass GPU timestamps, GPU call counters, flight recorder, Perfetto traces |
-| [water-guide.md](water-guide.md) | Water: `WaterRenderer` / `WaterBody`, Gerstner waves, shared GPU wave data, caustics, wet marks, gameplay queries, buoyancy, wet material presets, `WaterSurface` scene component |
-| [terrain-guide.md](terrain-guide.md) | Chunked heightmap terrain: splat layers, LOD/geomorphing, shadows, Box3D colliders, procedural generation |
-| [multiplatform-and-shaders.md](multiplatform-and-shaders.md) | Multiplatform support (Wayland/X11, Win32, Android, Metal) & modular shaders with hot-reload |
-| [editor-guide.md](editor-guide.md) | Visual editor architecture, panels, play mode, and workflow |
-| [world-pipeline-guide.md](world-pipeline-guide.md) | Asset/prefab/scene hot-reload, `*.tune.json` tunables, 3D road splines, `*.splines.json`, and the Blender chunk exporter |
-| [chunk-format.md](chunk-format.md) | GESC binary world-chunk format: columnar entities, zstd (zipd) blocks, binary component blocks (v2), GC-free worker decode, `dawnforge-gesc` tool |
-| [export-guide.md](export-guide.md) | Multiplatform release export (`--target=<id>` specs, CLI flags, static deps, and media formats) |
-| [dmd-inline-crash.md](dmd-inline-crash.md) | DMD 2.113 `-inline` SIGSEGV in the SIMD backend: cause, reproducer, fix |
-| [scripting-guide.md](scripting-guide.md) | D scripting API, reflection attributes, lifecycle, and hot-reload rules |
-| [why-this-is-fast.md](why-this-is-fast.md) | Why the ECS/SoA architecture is fast |
-| [incremental-gc-research.md](incremental-gc-research.md) | Garbage collection research, pause metrics, and benchmarks |
-| [physics-box3d-benchmark.md](physics-box3d-benchmark.md) | JPH-D vs Box3D physics migration benchmark |
+| `source/bindings/` | `extern(C)` bindings: `wgpu.d`, `sdl3.d`, `sdl3_image.d`, `sdl3_ttf.d`, `box3d/`, `recast/` (C++ shim), `stb_vorbis/` |
+| `source/editor/` | editor app: `editor_app.d`, `play_mode.d`, `build_export.d`, `shortcuts.d`, `panels/` |
+| `source/demo/`, `tools/player/` | demos (one `dub.json` config each) and the standalone player |
+| `tools/` | `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
+| `assets/shaders/` | WGSL shaders (`common/` holds shared includes) |
+| `vendor/` | vendored sources (`symgc`, `zipd`, `box3d`, `recastnavigation`, `stb`) |
+| `dub.json` | every build config: `grep -n '"name"' dub.json` |
 
-## Roadmap and Plans
+## Catalog
 
-| Document | Status | Scope |
-|:---|:---|:---|
-| [roadmap.md](roadmap.md) | Active | Work backlog, priorities, and implementation order |
-| [plan-physics-api.md](plan-physics-api.md) | Done (`P0–P6` + `OW-1`) | Complete gameplay API on top of Box3D (#1) |
-| [gc-safe-architecture-plan.md](gc-safe-architecture-plan.md) | Done (#9 deferred) | GC-safe adoption + static lint (#2) |
-| [plan-openpbr.md](plan-openpbr.md) | Phase 1 Done (`PBR-0–5`, `OPBR-1–5`); `OPBR-6–9` pending | Real-time OpenPBR Surface v1.1, IBL, PCF shadows, transmission, SSS & probes (#3) |
-| [plan-meshoptimizer.md](plan-meshoptimizer.md) | Done through M9; M10 not started | Pure-D meshoptimizer v1.3: import optimization, tangents, LODs, codecs, meshlets |
-| [plan-post-processing.md](plan-post-processing.md) | Done | Bloom, tone mapping, FXAA (#4) |
-| [plan-animation.md](plan-animation.md) | Pending | Skeletal animation + glTF skinning (#5) |
-| [plan-editor-ux.md](plan-editor-ux.md) | Delivered (v1) | Full scene editor UX (#6) |
-| [plan-terrain-water.md](plan-terrain-water.md) | Pending | Terrain and water editor (#7) |
-| [plan-water-engine-port.md](plan-water-engine-port.md) | Implemented (`WP-0–10`) | Water demo → `engine.water`: `WaterRenderer`/`WaterBody`, shared wave buffer, generic caustics, buoyancy, wet presets, `WaterSurface` editor component |
-| [plan-water-realism.md](plan-water-realism.md) | Implemented (`WTR-0–6`) | Realistic water optical pipeline (`snapshotOpaque`, refraction, SSR, submerged caustics, horizon skirt, `256×256` JONSWAP + advected foam compute sim) + Before/After benchmarks |
-| [plan-scripting-hot-reload.md](plan-scripting-hot-reload.md) | In Progress (Shaders done) | Asset and data hot-reload (#8) |
-| [plan-parallel-ecs.md](plan-parallel-ecs.md) | Pending | Parallel system scheduler (#9) |
-| [plan-networking.md](plan-networking.md) | Pending | Multiplayer primitives and pluggable platform connectors (#10) |
-| [plan-split-screen.md](plan-split-screen.md) | Pending | Split-screen local co-op: multi-viewport rendering + gamepads (#11) |
-| [plan-sdl3-image-ttf-and-export.md](plan-sdl3-image-ttf-and-export.md) | Delivered | SDL3_image & SDL3_ttf replacement + static multiplatform release export (Linux, Windows, macOS, Web) (#12) |
-| [plan-navigation-recast.md](plan-navigation-recast.md) | Delivered (C shim `OW-6`; pure-D deferred) | 3D NavMesh, TileCache dynamic obstacles & Crowd navigation (`engine.nav`) |
-| [plan-ow3-outdoor-rendering.md](plan-ow3-outdoor-rendering.md) | Done | OW-3 implementation plan: CSM, HDR fog, sky/day-night/runtime IBL/wetness, terrain, decals |
-| [plan-open-world-readiness.md](plan-open-world-readiness.md) | Done (`OW-1..OW-8`) | Semi-open-world 9 km² readiness: Box3D physics (**Done**), open-world rendering (**Done**), CSM/terrain/fog/sky/decals (**Done**), spatial/DSP/OGG audio (**Done**), ragdoll/sockets + UI clip/rotate (**Done**), Recast nav (**Done**), chunk streaming & Windows steadygc (**Done**), asset/tunable hot-reload & Blender splines (**Done**) |
-| [plan-decals-v2.md](plan-decals-v2.md) | Done | Decal parallax, world decal group quotas, continuous trails (UV transform + mitered `DecalTrail`), cutout holes, normal Y fix |
-| [plan-viatura-rendering.md](plan-viatura-rendering.md) | Done (Hi-Z occlusion evaluated, not included) | Opt-in rendering features (#14): sRGB, alpha mask, AA, GTAO, volumetric light, GPU culling, BC7/BC5, particles, thin geometry; follow-up on vegetation cost |
+### Guides and reference — current behavior
 
-## History / Cancelled
+| Doc | ~tok | Covers |
+|:---|---:|:---|
+| [game-development-guide.md](game-development-guide.md) | 15k | Practical overview of every subsystem (§1–15) with short examples; links to the deep dives |
+| [graphics.md](graphics.md) | 30k | 3-layer GPU architecture (WGPU), pipelines, shaders, materials, open-world and outdoor rendering, decals, post effects, opt-in features, pipeline warmup |
+| [multiplatform-and-shaders.md](multiplatform-and-shaders.md) | 2k | Wayland/X11, Win32, Android, Metal surfaces; WGSL preprocessor and shader hot-reload |
+| [window-and-displays.md](window-and-displays.md) | 2k | Window pixel vs window-coordinate size, scale, focus; monitors, refresh rates, fullscreen modes |
+| [terrain-guide.md](terrain-guide.md) | 4k | Chunked heightmap terrain: splat layers, LOD / geomorphing, shadows, Box3D colliders, generation |
+| [water-guide.md](water-guide.md) | 4k | `WaterRenderer` / `WaterBody`, Gerstner waves, caustics, wet marks, queries, buoyancy, `WaterSurface` |
+| [physics-quickstart.md](physics-quickstart.md) | 2k | Box3D API: world, shapes, mass, sensors, hit events, queries, joints, character |
+| [animation-guide.md](animation-guide.md) | 4k | ozz-animation port, IK, ECS integration, GPU skinning |
+| [audio-guide.md](audio-guide.md) | 2k | 8-bus mixer, `@nogc` DSP (VHF radio, biquads), 3D Doppler, OGG Vorbis streaming |
+| [navigation-guide.md](navigation-guide.md) | 3k | Recast/Detour baking (`NavBakeConfig`), off-mesh links, `.navmesh` + `TileCache`, obstacles, `NavCrowd`, ECS |
+| [world-pipeline-guide.md](world-pipeline-guide.md) | 7k | Asset / prefab / scene hot-reload, `*.tune.json` tunables, road splines, Blender chunk exporter |
+| [chunk-format.md](chunk-format.md) | 3k | GESC binary chunks: columnar entities, zstd blocks, v2 component blocks, GC-free decode, `dawnforge-gesc` |
+| [scripting-guide.md](scripting-guide.md) | 2k | D scripting API, reflection attributes, lifecycle, hot-reload rules |
+| [editor-guide.md](editor-guide.md) | 4k | Editor architecture, panels, play mode, workflow |
+| [export-guide.md](export-guide.md) | 7k | Release export (`--target=<id>`), CLI flags, static deps, media formats |
+| [profiling-guide.md](profiling-guide.md) | 2k | How to profile: enable, instrument, recipes for slow frames, hitches, threads, comparisons |
+| [profiling.md](profiling.md) | 5k | Profiler reference: CPU zones, workers, GPU timestamps, call counters, flight recorder, Perfetto |
+| [gc-policy.md](gc-policy.md) | 2k | Two-layer GC model, `Pod!T` / `Handle!T` / `StringId` / `FrameArena`, measured numbers, steadygc tiers |
+| [symgc-multiplatform-integration.md](symgc-multiplatform-integration.md) | 3k | steadygc (`symgc`) runtime hooks and compiler integration per platform |
+| [why-this-is-fast.md](why-this-is-fast.md) | 1k | Why the ECS / SoA layout is fast |
+| [dmd-inline-crash.md](dmd-inline-crash.md) | 1k | DMD 2.113 `-inline` SIGSEGV in the SIMD backend: cause, reproducer, workaround |
+| [third-party-licenses.md](third-party-licenses.md) | 2k | Licenses of ported and vendored code |
 
-| Document | Status | Note |
-|:---|:---|:---|
-| [jph-port-plan.md](jph-port-plan.md) | **Cancelled** | Jolt→D port abandoned; `engine.jph` tree removed in favor of Box3D (physics P6) |
+### Plans — status
 
-## Plan Conventions
+Plans follow the [conventions](#plan-conventions). Done plans are history: read the guide, not the plan.
 
-Every `plan-*.md` document follows:
+| Doc | ~tok | Status | Scope |
+|:---|---:|:---|:---|
+| [roadmap.md](roadmap.md) | 3k | Active | Backlog, priorities, implementation order |
+| [plan-split-screen.md](plan-split-screen.md) | 8k | Pending | Split-screen co-op: multi-viewport rendering + gamepads (#11) |
+| [plan-parallel-ecs.md](plan-parallel-ecs.md) | 1k | Pending | Parallel system scheduler (#9) |
+| [plan-networking.md](plan-networking.md) | 2k | Pending | Multiplayer primitives, platform connectors (#10) |
+| [plan-terrain-water.md](plan-terrain-water.md) | 1k | Pending (water part delivered) | Terrain and water editor tools (#7) |
+| [plan-scripting-hot-reload.md](plan-scripting-hot-reload.md) | 1k | In progress (shaders done) | Asset, data and shader hot-reload (#8) |
+| [plan-meshoptimizer.md](plan-meshoptimizer.md) | 19k | Done through M9; M10 not started | Pure-D meshoptimizer v1.3 port |
+| [plan-openpbr.md](plan-openpbr.md) | 6k | Done (`PBR-0–5`, `OPBR-1–9`) | OpenPBR Surface v1.1, IBL, shadows, transmission, SSS, probes (#3) |
+| [plan-physics-api.md](plan-physics-api.md) | 1k | Done (`P0–P6` + `OW-1`) | Gameplay physics API on Box3D (#1) |
+| [gc-safe-architecture-plan.md](gc-safe-architecture-plan.md) | 4k | Done (#9 deferred) | GC-safe adoption + static lint (#2) |
+| [plan-post-processing.md](plan-post-processing.md) | 1k | Done | Bloom, tone mapping, FXAA (#4) |
+| [plan-animation.md](plan-animation.md) | 1k | Done (via the ozz port; AN-2 replaced by `.ozz`) | Skeletal animation + glTF skinning (#5) |
+| [plan-ozz-animation-port.md](plan-ozz-animation-port.md) | 14k | Done (`OZ-0–14`) | ozz-animation runtime → pure D (`engine.animation`) |
+| [plan-editor-ux.md](plan-editor-ux.md) | 3k | Done (v1) | Scene editor UX (#6) |
+| [plan-water-realism.md](plan-water-realism.md) | 7k | Done (`WTR-0–6`) | Water optics: refraction, SSR, caustics, JONSWAP + foam sim, benchmarks |
+| [plan-water-engine-port.md](plan-water-engine-port.md) | 4k | Done (`WP-0–10`) | Water demo → `engine.water` |
+| [plan-sdl3-image-ttf-and-export.md](plan-sdl3-image-ttf-and-export.md) | 9k | Done | SDL3_image / SDL3_ttf + static multiplatform export (#12) |
+| [plan-navigation-recast.md](plan-navigation-recast.md) | 14k | Done via C shim (`OW-6`); pure-D port deferred | NavMesh, TileCache obstacles, crowds (`engine.nav`) |
+| [plan-open-world-readiness.md](plan-open-world-readiness.md) | 12k | Done (`OW-1..OW-8`) | 9 km² semi-open-world readiness (#13) |
+| [plan-ow3-outdoor-rendering.md](plan-ow3-outdoor-rendering.md) | 6k | Done | OW-3: CSM, fog, sky / weather / IBL / wetness, terrain, decals |
+| [plan-decals-v2.md](plan-decals-v2.md) | 3k | Done | Decal parallax, group quotas, trails, cutout holes |
+| [plan-viatura-rendering.md](plan-viatura-rendering.md) | 2k | Done (Hi-Z evaluated, left out) | Opt-in rendering features requested by Viatura VI (#14) |
 
-1. **Objective**
-2. **Current State** — with actual repository paths (no overclaiming)
-3. **Out of Scope**
-4. **Dependencies**
-5. **Phases** — each with a single-line **Definition of Done (DoD)**
-6. **Acceptance Criteria** (for the entire plan)
-7. **Cross References**
+### Research, history and external requests
 
-**Language**: All documentation, architecture plans, and code comments must be written in English.
-When updating any plan, verify the referenced code before marking anything as completed.
+| Doc | ~tok | Status | Note |
+|:---|---:|:---|:---|
+| [incremental-gc-research.md](incremental-gc-research.md) | 7k | Research | GC pause research and benchmarks; rules derived from it are in [gc-policy.md](gc-policy.md) |
+| [physics-box3d-benchmark.md](physics-box3d-benchmark.md) | 1k | History | JPH-D vs Box3D benchmark behind the physics migration |
+| [jph-port-plan.md](jph-port-plan.md) | 3k | **Cancelled** | Jolt → D port, replaced by Box3D |
+| [Lacunas da Engine.md](Lacunas%20da%20Engine.md) | 8k | External, snapshot 2026-11-17 | Engine gaps found by the game "Echoes of the Outpost" (E1–E23). **Portuguese**, predates the English rule; check the code before trusting an item's state |
+
+## Plan conventions
+
+Every `plan-*.md` has: **Objective** · **Current State** (real repository paths, no overclaiming) · **Out of Scope** ·
+**Dependencies** · **Phases** (each with a one-line Definition of Done) · **Acceptance Criteria** ·
+**Cross References**. Its first lines carry a `> **Status:**` line that matches the catalog above.
+
+Before marking anything done, verify the referenced code. All documentation is in English.
