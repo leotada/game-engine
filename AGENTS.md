@@ -216,7 +216,7 @@ source/
 │   ├── platform/       # SDL3 window wrapper, input state
 │   ├── project/        # project.json, AssetDatabase (128-bit GUIDs + .meta sidecars)
 │   ├── reflect/        # Compile-time reflection, UDAs (@component, @export_), TypeRegistry, serialize
-│   ├── scene/          # Camera, controllers, scene graph, scene_file v2, prefab.d, streamer.d, GESC chunks (chunk_binary.d, chunk_binary_nogc.d, chunk_components.d)
+│   ├── scene/          # Camera, controllers, scene graph, scene_file v2, prefab.d, streamer.d, pipeline_warmup.d (PipelineWarmup, on-demand pipeline reports), GESC chunks (chunk_binary.d, chunk_binary_nogc.d, chunk_components.d)
 │   ├── script/         # ScriptContext, module_entry.d, scripting API
 │   ├── terrain/        # Chunked heightmap terrain: data, generation, splat layers, renderer, Box3D colliders
 │   └── ui/             # Retained-mode UI: tree, flexbox, SDF font atlas, widgets, docking system

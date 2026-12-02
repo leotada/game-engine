@@ -385,6 +385,88 @@ Dynamic draws are grouped into one batch per `(TexMesh*, Material*, lod)` key (s
 
   Show `used`/`peak` in a perf overlay, or assert `peak <= budget` in a headless gate. A non-zero `growths` count means `maxBatches` can be raised to avoid the mid-frame reallocation.
 
+### Pipeline warmup (`engine.scene.pipeline_warmup`)
+
+`Scene3DTextured` builds most render pipelines the first time a draw needs them, on the main thread, while it
+encodes the pass. Each one costs 5-15 ms of CPU, so the first frame that shows a new material, a particle
+effect or a graphics option hitches. `PipelineWarmup` builds them behind a loading screen instead.
+
+**Why there are so many variants.** A color pipeline is keyed by the surface shader id, the full `RenderState`
+the draw resolves to, the vertex layout (stride 32, stride 48 with tangents, skinned) and whether the mesh has
+vertex colors. The state is not only the material's: `drawState` adds
+
+- `decals` (and `decalParallax`) to every lit, depth-writing, non-sprite material once a `DecalRenderer` is
+  attached. So with decals on, no material draws with the default pipelines built by `create` /
+  `createSurfaceShader`;
+- `ambientAlpha` while GTAO runs, for opaque and masked materials (also the default blend with
+  `AoSettings.treatDefaultBlendAsOpaque`). Static buffers always draw inside that window;
+- for SSR materials under GTAO, the prepass variant and a `depthEqual` redraw;
+- `doubleSided` from the mesh (`TexMesh.closed` drops back faces unless `Material.drawClosedBackFaces`);
+- `sprite`, `normalXy` and `thin` from the material flags.
+
+Shadow casters add the stock shadow pipelines, alpha-masked casters (per layout and culling), casters running a
+surface shader's `displace` hook, and the batched `vs_shadow_table` casters of GPU-culled buffers. GPU-culled
+static buffers also need the culling compute pipelines. The terrain has one color pipeline per (GTAO, decals,
+parallax) combination. Post effects (GTAO, volumetric light, auto exposure, the tone map variant, SMAA, CMAA2,
+FXAA quality, sharpening, the opaque snapshot) build theirs when first enabled.
+
+A miss builds only the layout it needs (one pipeline, not the stride-32 and stride-48 pair).
+
+**Usage.** The game lists what it draws; the engine derives the variants from the same functions the draws use,
+so the list never names render states and stays right when the options change:
+
+```d
+import engine.scene.pipeline_warmup : PipelineWarmup;
+
+PipelineWarmup warm;                 // keep it alive across loading frames
+warm.begin(scene, app.renderer);     // after setup: decals attached, AO / SSR / AA options applied
+warm.add(scene, rocks);              // every (mesh, material) group of a StaticInstanceBuffer
+warm.add(scene, crateMesh, crateMat);        // draw / drawMatrix batches
+warm.add(scene, particleQuad, sparkMat);     // particles are batches of a quad
+warm.addSkinned(scene, heroMesh, heroMat);   // drawSkinned
+warm.addTerrain(terrainRenderer);            // attached to the scene
+warm.addEffects(app.renderer);       // GTAO, volumetrics, post chain of the current settings
+while (!warm.step(scene, app.renderer, 4.0)) {   // build for ~4 ms, then return
+    drawLoadingBar(warm.progress);               // 0..1
+}
+```
+
+- `begin` reads the renderer settings (`aoAvailable`, `treatDefaultBlendAsOpaque`, `ssrMaterials`); the
+  scene state (decals, shadow batching, surface shaders) is read by each `add`. Call `begin` again, then the
+  same `add` calls, after the player changes the graphics options: pipelines that exist already are not
+  queued, so only the new variants are built (`total` is 0 when nothing is missing).
+- `step(scene, renderer, budgetMs)` builds queued steps until `budgetMs` has passed, and always at least one,
+  so a budget of 0 advances one step per call. `progress`, `completed` and `total` drive a loading bar;
+  `finish` builds everything at once. A step is one pipeline, or one effect's pipelines.
+- `shadows = false` (before `add`) skips the shadow pipelines when the game draws no shadows.
+- `addEffects(renderer, snapshot)` also queues the opaque snapshot when a material added is SSR, transmissive
+  or soft, or when `snapshot` is set (water, custom passes that read the snapshot).
+- Up to `MAX_WARMUP_TERRAINS` (4) terrains are queued as steps; past that they are built at once. A queued
+  terrain must stay alive until the warmup ends.
+- Building happens on the calling thread: pipeline creation is not asynchronous in wgpu-native (no
+  `wgpuDeviceCreateRenderPipelineAsync` nor pipeline cache in the bindings), so the warmup spreads the cost
+  over loading frames instead.
+- Not covered: water, sky, custom post passes and UI build their pipelines in their own `create` calls, and
+  hot-reloaded surface shaders drop their variants (warm again after a reload).
+
+**Finding what escaped.** Every pipeline the scene builds is reported with a `PipelineKey` (kind, shader id,
+layout, vertex colors, culling, render state):
+
+- Built while encoding a frame (`end`, `renderShadows`): a warning names the code path, the time and the
+  variant, e.g.
+  `Pipeline created on demand in scene.end.opaque.static (6.97 ms): color shader=0 layout=48 colored=0 blend=alpha depthWrite=1 doubleSided=0 mask=0 ao=1 depthEqual=0 decals=1 parallax=1 sprite=0 normalXy=0 thin=0`.
+  It is counted in `RenderStats.pipelinesOnDemand` (that frame), `pipelinesOnDemandTotal()` and the profiler
+  counter `scene.count.pipelinesOnDemand`.
+- `scene.onPipelineCreated = &fn` (`void function(ref const PipelineCreateInfo) nothrow @nogc @safe`) receives
+  every creation, warmup and setup ones included: `key`, `site` (`CreateSite`, `siteName` gives the profiler
+  name), `ms`, `duringWarmup`, `onDemand`. `describe(key, buf)` formats a key.
+- Built outside a frame and a warmup (`site == CreateSite.setup`, e.g. `TerrainRenderer.create` building the
+  shadow pipelines) is neither logged nor counted.
+
+Effect, terrain and post pipelines keep their own `*.create.pipeline` profiler zones (see
+[profiling.md](profiling.md#first-use-creation-zones)); `gpu.count.pipelinesCreated` counts every pipeline of
+the frame. After a complete warmup both stay at 0 during play (the `pipelinewarmup` render check asserts it).
+
 ### LOD chains at load time
 
 `uploadLodMesh(gpu, vertices, indices, shadowIndices, tangents, LodSettings)` (`engine.assets.gltf_optimize`) runs `buildLodChain`, concatenates every level into one index buffer and records each level's `firstIndex`, count and relative error with `TexMesh.setLodChain`. `loadGltfAsset` calls it when `GltfLoadOptions.generateLods` is set. With a chain, shadows use the LOD index ranges instead of the welded shadow index buffer (the vertex buffer is reordered by the simplifier).
@@ -1099,7 +1181,7 @@ dub build --config=benchmark --build=release
 
 | Option | |
 |:---|:---|
-| `--check=<name>` | one check: `unlit`, `srgb`, `aa`, `mask`, `gpucull`, `passinputs`, `ao`, `specaa`, `vcolor`, `volumetric`, `exposure`, `particles`, `bc`, `thin`, `stars` |
+| `--check=<name>` | one check: `unlit`, `srgb`, `aa`, `mask`, `gpucull`, `passinputs`, `ao`, `specaa`, `vcolor`, `volumetric`, `exposure`, `particles`, `bc`, `thin`, `stars`, `antitile`, `shadowbatch`, `backfaces`, `derive`, `thinwall`, `objectlod`, `decals`, `pipelinewarmup` |
 | `--dump=DIR` | also write the frames as PNG |
 | `--bench --size=1920x1080` | profiler zones of each feature (build with LDC release) |
 

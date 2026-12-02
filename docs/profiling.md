@@ -157,7 +157,7 @@ first time an additive material is drawn):
 | `shadow.create.pipeline` | surface-shader shadow pipelines (displaced, table), alpha-masked caster pipelines |
 | `post.create.pipeline`, `post.create.bindGroup`, `post.create.target` | SMAA / CMAA2 pipelines, post bind groups, CMAA2 targets |
 | `gtao.create.*`, `volumetric.create.*` | GTAO and volumetric pipelines and bind groups |
-| `staticCull.create.bindGroup`, `staticCull.create.view` | GPU static culling tables and per-view buffers |
+| `staticCull.create.bindGroup`, `staticCull.create.view` | GPU static culling tables and per-view buffers (the culling compute pipelines themselves are built without a zone on the first GPU-culled frame; they are reported as `staticCull` on-demand creations) |
 | `renderer.create.snapshotTargets`, `renderer.create.opaqueSnapshot` | scene snapshot targets and the opaque snapshot pipeline |
 | `sprite.create.bindGroup`, `ui.create.bindGroup` | per-texture bind groups of the sprite and UI batches |
 | `water.create.bindGroup`, `water.create.target`, `terrain.create.pipeline` | water surface bind groups and simulation targets, terrain pipeline variants |
@@ -165,6 +165,20 @@ first time an additive material is drawn):
 A zone's place in the report tree is fixed by where it is first seen, so a creation zone shows under
 the pass that first needed it; the trace shows every occurrence where it happened. The per-frame
 counts of created objects are in [GPU frame counters](#gpu-frame-counters).
+
+The zone names are fixed, so `scene.create.pipeline` does not say which variant was built. For that,
+`Scene3DTextured` logs a warning per pipeline built while it encodes a frame, with the code path, the
+CPU time and the variant (shader, render state, layout, vertex colors, or the shadow / culling kind):
+
+```
+[WARN ] Pipeline created on demand in scene.end.opaque.static (6.97 ms): color shader=0 layout=48 colored=0 blend=alpha depthWrite=1 doubleSided=0 mask=0 ao=1 depthEqual=0 decals=1 parallax=1 sprite=0 normalXy=0 thin=0
+```
+
+It also counts them in the counter row `scene.count.pipelinesOnDemand` and in
+`RenderStats.pipelinesOnDemand`, and calls `Scene3DTextured.onPipelineCreated` when set. Build these
+pipelines behind a loading screen with `PipelineWarmup`
+([graphics.md › Pipeline warmup](graphics.md#pipeline-warmup-enginescenepipeline_warmup)); after a
+complete warmup `gpu.count.pipelinesCreated` and `scene.count.pipelinesOnDemand` stay at 0 during play.
 
 ## GPU frame counters
 

@@ -7,6 +7,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Pipeline warmup** (`engine.scene.pipeline_warmup`, [graphics.md](docs/graphics.md#pipeline-warmup-enginescenepipeline_warmup)).
+  `PipelineWarmup` builds behind a loading screen the render pipelines that `Scene3DTextured`, the terrain and
+  the post effects otherwise build on the first draw that needs them (a 5-15 ms hitch each). The game adds what
+  it draws (`add` for static buffers, batches and particles, `addSkinned`, `addTerrain`, `addEffects`) and the
+  engine derives the variants from the draw code itself: material render state, mesh layout and vertex colors,
+  closed meshes, attached decals and parallax, GTAO and the materials it covers, the SSR prepass and depth-equal
+  redraw, shadow casters (stock, masked, displaced, batched table), GPU culling, and the GTAO / volumetric / tone
+  map / auto exposure / SMAA / CMAA2 / FXAA quality / sharpening / opaque snapshot passes of the current
+  settings. `step(scene, renderer, budgetMs)` builds within a time budget and `progress` drives a loading bar.
+  Existing pipelines are skipped, so running it again after a graphics options change builds only the new
+  variants.
+- **On-demand pipeline reports.** Each pipeline `Scene3DTextured` builds while encoding a frame is logged with
+  the code path, CPU time and variant (`Pipeline created on demand in scene.end.opaque (6.9 ms): color shader=0
+  layout=48 ... decals=1 ...`), counted in `RenderStats.pipelinesOnDemand`, `pipelinesOnDemandTotal()` and the
+  profiler counter `scene.count.pipelinesOnDemand`, and passed to the optional `onPipelineCreated` hook
+  (`PipelineCreateInfo`: `PipelineKey`, `CreateSite`, time, `duringWarmup`, `onDemand`).
+- `render-check --check=pipelinewarmup`: after the warmup of a scene using every lazy path, 90 frames build no
+  pipeline; a second warmup queues nothing and an options change queues only the new variants.
+
+### Changed
+
+- A missing pipeline variant now builds only the vertex layout the draw needs, instead of the stride-32 and
+  stride-48 pipelines together: each on-demand creation costs one pipeline instead of two.
+- A full variant table (128 entries) is warned about once, instead of on every draw.
+
 ## [1.0.1] - 2026-11-30
 
 ### Changed

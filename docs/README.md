@@ -11,7 +11,7 @@ Index of documents in `docs/`. Guides describe existing features and architectur
 | [animation-guide.md](animation-guide.md) | Skeletal animation (`ozz-animation` port), IK, ECS integration, and GPU skinning |
 | [audio-guide.md](audio-guide.md) | 8-bus audio mixer, real-time `@nogc` DSP (VHF radio/biquads), 3D Doppler spatialization, and OGG Vorbis streaming |
 | [navigation-guide.md](navigation-guide.md) | 3D Recast/Detour NavMesh baking (multithreaded, `NavBakeConfig` reference), off-mesh links, `.navmesh` persistence (with the restorable `TileCache`), dynamic obstacles, `NavCrowd`, and ECS integration |
-| [graphics.md](graphics.md) | 3-layer GPU architecture (WGPU), open-world and outdoor rendering (CSM, fog, sky, weather, IBL, world and object decals with quotas, trails, parallax and cutout holes) |
+| [graphics.md](graphics.md) | 3-layer GPU architecture (WGPU), open-world and outdoor rendering (CSM, fog, sky, weather, IBL, world and object decals with quotas, trails, parallax and cutout holes), pipeline warmup for loading screens |
 | [window-and-displays.md](window-and-displays.md) | Window state (pixel vs window-coordinate size, scale, focus) and monitor queries (resolution, refresh rate, bounds, fullscreen modes) |
 | [profiling-guide.md](profiling-guide.md) | How to profile a game: turning it on, instrumenting code, recipes for slow frames, hitches, worker threads and comparisons |
 | [profiling.md](profiling.md) | Frame profiler reference: CPU zones, worker threads, per-pass GPU timestamps, GPU call counters, flight recorder, Perfetto traces |

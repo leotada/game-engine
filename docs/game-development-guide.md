@@ -241,6 +241,26 @@ in one batch per shader (`scene.batchShadowCasters`). Details and game numbers:
 
 - **Batch budget:** `Scene3DTextured.create(gpu, maxBatches)` sets only the initial size of the `(mesh, material, lod)` batch table. The table doubles when a frame needs more batches, so draws are not dropped. Use `batchStats().peak` in `--perf` output or a headless budget check, and raise `maxBatches` when `growths > 0`. Details: [graphics.md › Batch table](graphics.md#batch-table).
 
+- **Loading screens (pipeline warmup):** the first draw of a new material, particle or graphics option builds a
+  render pipeline mid-frame (5-15 ms each). Build them behind the loading screen; the engine derives every variant
+  (decals, GTAO, SSR, culling, shadows, post chain) from what you list:
+
+  ```d
+  PipelineWarmup warm;                        // engine.scene.pipeline_warmup
+  warm.begin(scene, app.renderer);            // after setup and graphics options
+  warm.add(scene, rocks);                     // StaticInstanceBuffer
+  warm.add(scene, crateMesh, crateMat);       // draw / particles
+  warm.addSkinned(scene, heroMesh, heroMat);
+  warm.addTerrain(terrainRenderer);
+  warm.addEffects(app.renderer);
+  while (!warm.step(scene, app.renderer, 4.0)) drawLoadingBar(warm.progress);
+  ```
+
+  Run the same sequence again after an options change (only the new variants are built). Anything a draw still
+  builds is logged as `Pipeline created on demand ...` with its variant, counted in
+  `scene.stats.pipelinesOnDemand`, and passed to `scene.onPipelineCreated`. Details:
+  [graphics.md › Pipeline warmup](graphics.md#pipeline-warmup-enginescenepipeline_warmup).
+
 - **Culling:** frustum culling is on by default (`scene.setCulling(false)` to disable); add `scene.setDistanceCull(maxDistance, minPixelSize)` for small dynamic props and `StaticBuildOptions` / `sib.setMeshCull` for static ones.
 - **LOD:** `drawMatrix` defaults to `LOD_AUTO` (screen-space error, `scene.setLodScreenHeight(h)`, `setLodBias`); static buffers pick one LOD per 128 m cell.
 - **Textures:** `TextureDesc.mipped()`, `SamplerDesc.maxAnisotropy`, `TextureArray`, `Texture.fromR16` / `fromR32F`.
