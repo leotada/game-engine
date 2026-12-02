@@ -3,6 +3,7 @@
 /// the frame path, GC allowed.
 module engine.animation.offline;
 
+public import engine.animation.offline.additive_builder;
 public import engine.animation.offline.animation_builder;
 public import engine.animation.offline.animation_optimizer;
 public import engine.animation.offline.gltf_import;

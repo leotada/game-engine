@@ -135,7 +135,7 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | [gc-safe-architecture-plan.md](gc-safe-architecture-plan.md) | 4k | Done (#9 deferred) | GC-safe adoption + static lint (#2) |
 | [plan-post-processing.md](plan-post-processing.md) | 1k | Done | Bloom, tone mapping, FXAA (#4) |
 | [plan-animation.md](plan-animation.md) | 1k | Done (via the ozz port; AN-2 replaced by `.ozz`) | Skeletal animation + glTF skinning (#5) |
-| [plan-ozz-animation-port.md](plan-ozz-animation-port.md) | 19k | Runtime done (`OZ-0–14`); glTF offline pipeline in progress (`OZ-15–20` done, `OZ-21–22` next, §15) | ozz-animation runtime + glTF offline pipeline → pure D (`engine.animation`) |
+| [plan-ozz-animation-port.md](plan-ozz-animation-port.md) | 19k | Runtime done (`OZ-0–14`); glTF offline pipeline in progress (`OZ-15–21` done, `OZ-22` next, §15) | ozz-animation runtime + glTF offline pipeline → pure D (`engine.animation`) |
 | [plan-editor-ux.md](plan-editor-ux.md) | 3k | Done (v1) | Scene editor UX (#6) |
 | [plan-water-realism.md](plan-water-realism.md) | 7k | Done (`WTR-0–6`) | Water optics: refraction, SSR, caustics, JONSWAP + foam sim, benchmarks |
 | [plan-water-engine-port.md](plan-water-engine-port.md) | 4k | Done (`WP-0–10`) | Water demo → `engine.water` |

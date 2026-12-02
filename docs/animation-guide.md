@@ -185,7 +185,8 @@ with the defaults on first scan):
 | `iframeInterval` | `10` | seconds between seek iframes, `0` for none |
 | `optimize`, `tolerance`, `distance` | `true`, `0.001`, `0.1` | keyframe reduction: max error (m) measured at `distance` (m) from each joint |
 | `overrides` | `[]` | per-joint `{name, tolerance, distance}`, first matching pattern wins |
-| `additive`, `additiveReference`, `motion` | off | additive clips and root motion (OZ-21/22) |
+| `additive`, `additiveReference` | `false`, `"animation"` | write delta clips for `BlendingJob` additive layers, against each track's first key or the skeleton rest pose (`"skeleton"`) |
+| `motion` | off | root-motion extraction (OZ-22) |
 
 From code: `importGltfAnimations(path, AnimImportSettings.forStem(stem), outDir, message, written)`
 (`engine.animation.offline`); from the shell: `dawnforge-animc --file=model.gltf` (§6).
@@ -198,7 +199,7 @@ From code: `importGltfAnimations(path, AnimImportSettings.forStem(stem), outDir,
 | `dub run --config=anim` / `anim-bench` | headless demo / benchmark (`--assert-no-gc`) |
 | `tools/ozz/bench.sh` | LDC benchmark |
 | `tools/ozz/golden/` | C++ golden generator (see its README) |
-| `dub build --config=animc` | `dawnforge-animc --file=<gltf> [--out=<dir>] [--clip=] [--sampling-rate=] [--iframe-interval=] [--no-optimize] [--tolerance=] [--distance=] [--upstream-names]`: native glTF → `.ozz` |
+| `dub build --config=animc` | `dawnforge-animc --file=<gltf> [--out=<dir>] [--clip=] [--sampling-rate=] [--iframe-interval=] [--no-optimize] [--tolerance=] [--distance=] [--additive[=skeleton]] [--upstream-names]`: native glTF → `.ozz` |
 | Editor, Project panel | with a `.gltf`/`.glb` selected, **Import animations** re-runs the native importer with the `.meta` settings |
 
 ## 7. GPU skinning

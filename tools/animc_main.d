@@ -2,7 +2,10 @@
 ///
 ///   dawnforge-animc --file=<model.gltf|glb> [--out=<dir>] [--clip=<wildcard>]
 ///                   [--sampling-rate=<hz>] [--iframe-interval=<s>] [--no-optimize]
-///                   [--tolerance=<m>] [--distance=<m>] [--upstream-names]
+///                   [--tolerance=<m>] [--distance=<m>] [--additive[=skeleton]] [--upstream-names]
+///
+/// `--additive` writes delta clips for additive blending, against each track's first key, or
+/// against the skeleton rest pose with `--additive=skeleton`.
 ///
 /// Outputs go next to the glTF unless `--out` is given, named `<stem>_skeleton.ozz` and
 /// `<stem>_<clip>.ozz` (the engine layout), or `skeleton.ozz` / `<clip>.ozz` with
@@ -10,7 +13,7 @@
 module animc_main;
 
 import engine.animation.offline.gltf_import : importGltfAnimations;
-import engine.animation.offline.settings : AnimImportSettings;
+import engine.animation.offline.settings : AdditiveReference, AnimImportSettings;
 import std.conv : to;
 import std.path : baseName, dirName, stripExtension;
 import std.stdio : stderr, writeln;
@@ -18,7 +21,7 @@ import std.string : startsWith;
 
 enum usage = "usage: dawnforge-animc --file=<model.gltf|glb> [--out=<dir>] [--clip=<wildcard>]\n"
     ~ "       [--sampling-rate=<hz>] [--iframe-interval=<s>] [--no-optimize]\n"
-    ~ "       [--tolerance=<m>] [--distance=<m>] [--upstream-names]";
+    ~ "       [--tolerance=<m>] [--distance=<m>] [--additive[=skeleton]] [--upstream-names]";
 
 int main(string[] args) {
     string file, outDir;
@@ -36,6 +39,11 @@ int main(string[] args) {
             else if (a == "--no-optimize") custom.optimize = false;
             else if (a.startsWith("--tolerance=")) custom.tolerance = value("--tolerance=").to!float;
             else if (a.startsWith("--distance=")) custom.distance = value("--distance=").to!float;
+            else if (a == "--additive" || a == "--additive=animation") custom.additive = true;
+            else if (a == "--additive=skeleton") {
+                custom.additive = true;
+                custom.additiveReference = AdditiveReference.skeleton;
+            }
             else if (a == "--upstream-names") upstreamNames = true;
             else if (a == "--help" || a == "-h") { writeln(usage); return 0; }
             else { stderr.writeln("unknown option: ", a, "\n", usage); return 2; }
@@ -57,6 +65,8 @@ int main(string[] args) {
     s.optimize = custom.optimize;
     s.tolerance = custom.tolerance;
     s.distance = custom.distance;
+    s.additive = custom.additive;
+    s.additiveReference = custom.additiveReference;
 
     string message;
     string[] written;

@@ -1,6 +1,6 @@
 # Port Plan: ozz-animation Runtime + glTF Offline Pipeline → Pure D (`engine.animation`)
 
-> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-20 done; OZ-21 … OZ-22 next);
+> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-21 done; OZ-22 next);
 > see [Implementation status](#implementation-status).
 > User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
@@ -45,7 +45,7 @@ unittests, no window/GPU), or compile only the port:
 | OZ-18 | done | `offline/raw_animation_utils.d` (raw sampling, time points), `offline/decimate.d` (RDP), `offline/animation_optimizer.d` (`AnimationOptimizer.optimize`, hierarchical length/scale/tolerance, per-joint overrides). Byte-identical on 6 synthetic cases and on cesium_man's raw clip. |
 | OZ-19 | done | `gltf_common.d` (shared container/accessor helpers), `offline/settings.d` (`AnimImportSettings`, wildcards, output names), `offline/gltf_import.d` (`importGltf`, `importGltfAnimations`), `ToAffine` in `offline/fmath.d`. Byte-identical on 4 glTFs × 5 setting sets. |
 | OZ-20 | done | `AssetDatabase` imports animated glTFs (settings in `.meta` `settings.animation`, reimport when stale), editor **Import animations**, `dawnforge-animc` (`--config=animc`), settings JSON in `offline/settings.d`; `gltf2ozz.d` removed. |
-| OZ-21 | not started | `AdditiveAnimationBuilder`. |
+| OZ-21 | done | `offline/additive_builder.d` (`buildAdditive` vs first key or a reference pose, `restPoseTransforms`); importer `additive` settings, `dawnforge-animc --additive[=skeleton]`. Byte-identical on `ad_*` and the `additive_anim` / `additive_skel` sets of all four glTFs. |
 | OZ-22 | not started | Raw tracks + `TrackBuilder` / `TrackOptimizer` + `MotionExtractor` (root motion from glTF). |
 
 **Deviations from the plan as written**
@@ -873,7 +873,7 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 
 ## 15. Offline Pipeline (OZ-15 … OZ-22)
 
-> **Status:** in progress: OZ-15 … OZ-20 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
+> **Status:** in progress: OZ-15 … OZ-21 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
 > conventions as §4 except where §15.4 says otherwise.
 
 ### 15.1 Why
@@ -1080,11 +1080,14 @@ existing loader and sampling goldens cover playback. `--assert-no-gc` and lint p
 
 #### OZ-21 — Additive Animations
 
-- [ ] `AdditiveAnimationBuilder` (reference = first frame of the clip, or skeleton rest pose);
+- [x] `AdditiveAnimationBuilder` (reference = first frame of the clip, or skeleton rest pose);
       `additive` / `additiveReference` settings and CLI flags.
 
 **DoD:** byte-identical to `gltf2ozz` with `additive: true` for both references; the D-built
 clip blends additively like the upstream-built one.
+
+**Delivered:** byte-identical for both references on the synthetic cases and on every vendored
+glTF; since the archives are identical, additive blending of a D-built clip is the upstream one.
 
 #### OZ-22 — Tracks and Root-Motion Extraction
 

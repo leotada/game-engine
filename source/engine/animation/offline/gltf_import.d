@@ -10,6 +10,7 @@ import engine.animation.clip : Animation, saveAnimation;
 import engine.animation.gltf_common;
 import engine.animation.io.archive_writer : OutputArchive;
 import engine.animation.math.scalar : Quat, Transform, Vec3;
+import engine.animation.offline.additive_builder : buildAdditive, restPoseTransforms;
 import engine.animation.offline.animation_builder : buildAnimation;
 import engine.animation.offline.animation_optimizer;
 import engine.animation.offline.fmath : sqrtf, toAffine;
@@ -716,8 +717,15 @@ bool exportAnimation(ref RawAnimation raw, ref const Skeleton skeleton, const An
         raw = optimized;
     }
     if (settings.additive) {
-        message = "glTF import: additive animations are not supported yet";
-        return false;
+        RawAnimation additive;
+        immutable ok = settings.additiveReference == AdditiveReference.skeleton
+            ? buildAdditive(raw, restPoseTransforms(skeleton), additive)
+            : buildAdditive(raw, additive);
+        if (!ok) {
+            message = "Failed to make additive animation.";
+            return false;
+        }
+        raw = additive;
     }
     Animation animation;
     if (!buildAnimation(raw, settings.iframeInterval, animation)) {
@@ -743,6 +751,11 @@ version (unittest) {
             case "no_optimize": s.optimize = false; break;
             case "iframe0": s.iframeInterval = 0; break;
             case "rate60": s.samplingRate = 60; break;
+            case "additive_anim": s.additive = true; break;
+            case "additive_skel":
+                s.additive = true;
+                s.additiveReference = AdditiveReference.skeleton;
+                break;
             case "override":
                 s.tolerance = 0.0001f;
                 s.distance = 0.5f;
@@ -776,7 +789,7 @@ version (unittest) {
 
 unittest {
     foreach (model; models) {
-        foreach (set; ["default", "no_optimize", "iframe0", "rate60", "override"]) checkSet(model, set);
+        foreach (set; ["default", "no_optimize", "iframe0", "rate60", "override", "additive_anim", "additive_skel"]) checkSet(model, set);
     }
 }
 

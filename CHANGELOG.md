@@ -29,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   glTFs under `assets/` to `<stem>_skeleton.ozz` / `<stem>_<clip>.ozz` (settings in the `.meta`
   sidecar, re-import when stale); `dawnforge-animc` (`dub build --config=animc`) does it from the
   shell; the editor's **Import animations** button uses the native importer.
+- **Additive animation import (OZ-21).** `buildAdditive` (delta to the first key or to the skeleton
+  rest pose), the `additive` / `additiveReference` import settings and `dawnforge-animc
+  --additive[=skeleton]`, byte-identical to upstream.
 
 ### Changed
 
