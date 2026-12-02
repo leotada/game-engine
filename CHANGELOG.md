@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-02
+
 ### Changed
 
 - **Leaner agent instructions.** [AGENTS.md](AGENTS.md) shrinks from ~22 KB to ~10 KB: the GC policy reference
@@ -18,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Plan status lines.** [plan-navigation-recast.md](docs/plan-navigation-recast.md) (delivered via the C shim),
   [plan-ozz-animation-port.md](docs/plan-ozz-animation-port.md) (done) and roadmap item #5 (done) no longer
   claim pending work.
+
+### Removed
+
+- A non-English planning document from `docs/`; all documentation is in English.
 
 ## [1.1.0] - 2026-12-01
 
@@ -694,7 +700,8 @@ Entries from the first development milestones, grouped by kind. They are part of
 - Added [docs/export-guide.md](docs/export-guide.md) detailing every export target (`linux-x86_64`, `linux-arm64`, `windows-x86_64`, `macos-arm64`, `macos-x86_64`, `macos-universal`, `web-wasm32`), CLI options, static libraries, bundle layouts, and `SDL3_image`/`SDL3_ttf` formats (`2efdc97`).
 - Updated [README.md](README.md), [AGENTS.md](AGENTS.md), [docs/README.md](docs/README.md), [docs/roadmap.md](docs/roadmap.md), [docs/editor-guide.md](docs/editor-guide.md), [docs/game-development-guide.md](docs/game-development-guide.md), [docs/multiplatform-and-shaders.md](docs/multiplatform-and-shaders.md), [docs/third-party-licenses.md](docs/third-party-licenses.md), and [docs/plan-sdl3-image-ttf-and-export.md](docs/plan-sdl3-image-ttf-and-export.md) (`cb565cc`, `2efdc97`).
 
-[Unreleased]: https://github.com/leotada/dawnforge/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/leotada/dawnforge/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/leotada/dawnforge/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/leotada/dawnforge/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/leotada/dawnforge/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/leotada/dawnforge/releases/tag/v1.0.0
