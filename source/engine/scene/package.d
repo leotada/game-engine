@@ -9,6 +9,7 @@ public import engine.scene.graph;
 public import engine.scene.light;
 public import engine.scene.scene3d;
 public import engine.scene.scene3d_textured;
+public import engine.scene.pipeline_warmup;
 // scene_file (ED-7 format); gated so headless physics configs can exclude it.
 version (NoSceneFile) {
 } else {

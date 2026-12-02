@@ -4,6 +4,7 @@
 /// materials own group 1.
 module engine.scene.scene3d_textured;
 
+import core.time : MonoTime;
 import std.math : cos, PI;
 
 import bindings.wgpu;
@@ -35,6 +36,8 @@ import engine.meshopt.internal.bits : bitsFloat, floatBits;
 import engine.gpu.post : PostSceneCamera;
 import engine.gpu.static_cull : CULL_DISTANCE, CULL_SHADOW, CullViewUbo, INDIRECT_STRIDE, MeshPool,
     StaticCuller, StaticGpuData;
+import engine.scene.pipeline_warmup : MeshLayout, PipelineCreatedHook, PipelineCreateInfo, PipelineKey,
+    PipelineKind, describe;
 import engine.scene.static_instances : collectVisibleRuns, markVisibleCells, StaticInstanceBuffer, StaticRun, StaticViewParams;
 import engine.math.mat : Mat4;
 import engine.math.vec : Vec3;
@@ -49,7 +52,7 @@ import engine.scene.light :
     POINT_SHADOW_RESOLUTION, SPOT_SHADOW_RESOLUTION;
 import engine.gpu.pipeline : DECAL_RANGE_BYTES, FRAME_BINDING_COUNT;
 import engine.water.gpu_data : GpuWaterData, WATER_DATA_SIZE;
-import engine.devtools.profiler : profileZone;
+import engine.devtools.profiler : profileCount, profileZone;
 import engine.gpu.gpu_profiler : gpuScope, gpuFrameScope;
 
 @safe:
@@ -152,6 +155,10 @@ struct RenderStats {
     /// Draws dropped because the batch table hit `MAX_BATCHES_HARD`
     /// (always 0 below that ceiling: the table grows instead).
     uint droppedDraws;
+    /// Render pipelines this scene built during the frame outside a warmup (each one is a
+    /// CPU hitch; see `Scene3DTextured.onPipelineCreated`). Includes the shadow passes
+    /// encoded since the previous `end`.
+    uint pipelinesOnDemand;
 }
 
 /// Occupancy of the `Scene3DTextured` (mesh, material, lod) batch table, for
@@ -481,6 +488,17 @@ struct Scene3DTextured {
     private PipelineVariant[MAX_VARIANTS] variants;
     private uint variantCount = 0;
     private bool variantTableFullWarned;
+
+    /// Called after every render pipeline this scene builds, by a draw or by a warmup
+    /// (`PipelineCreateInfo.duringWarmup`). Pipelines built by a draw are also logged as
+    /// warnings and counted in `RenderStats.pipelinesOnDemand`.
+    PipelineCreatedHook onPipelineCreated;
+    /// Set while a `PipelineWarmup` builds pipelines: no warning, `duringWarmup` reported.
+    package(engine) bool warmingUp;
+    /// Code path building pipelines right now (`PipelineCreateInfo.site`).
+    private string createSite = "scene";
+    private uint onDemandPending;
+    private ulong onDemandTotal;
 
     private enum MAX_SURFACE_SHADERS = 16;
     /// Draw the shadow casters of GPU-culled static buffers that share a surface
@@ -1279,6 +1297,8 @@ struct Scene3DTextured {
                                    float shadowBias,
                                    scope const(GpuPointLight)[] points,
                                    scope const(GpuSpotLight)[] spots) @trusted {
+        createSite = "scene.shadows";
+        scope (exit) createSite = "scene";
         ShadowMap* dirPtr = null;
         bool cascaded = false;
         if (dirEnabled && dirLight.castShadows) {
@@ -1570,7 +1590,9 @@ struct Scene3DTextured {
 
     private void ensureShadowResources() @trusted {
         if (shadowPipeReady) return;
+        immutable t0 = MonoTime.currTime;
         shadowPipe = createTexShadowPipeline(device, pipeline.skinBindGroupLayout, pipeline.bindGroupLayout);
+        notePipelineCreated(shadowKey(PipelineKind.shadowBase, 0, MeshLayout.stride32, false), t0);
         shadowVpBuf = createUniformBuffer(device, MAX_SHADOW_PASS_SLOTS * SHADOW_VP_STRIDE);
 
         WGPUBindGroupEntry bge;
@@ -1601,6 +1623,49 @@ struct Scene3DTextured {
         shadowPipeReady = true;
     }
 
+    /// Alpha-masked stock shadow pipeline (`layout` 32, 48 or skinned), built on first use.
+    private WGPURenderPipeline maskedShadowPipeline(MeshLayout layout, bool doubleSided) nothrow @nogc @trusted {
+        if (shadowPipe.maskedReady(cast(uint) layout, doubleSided))
+            return layout == MeshLayout.skinned ? shadowPipe.maskedSkinnedPipelineFor(device, doubleSided)
+                : shadowPipe.maskedPipelineFor(device, layout == MeshLayout.stride48 ? 48 : 32, doubleSided);
+        immutable t0 = MonoTime.currTime;
+        auto p = layout == MeshLayout.skinned ? shadowPipe.maskedSkinnedPipelineFor(device, doubleSided)
+            : shadowPipe.maskedPipelineFor(device, layout == MeshLayout.stride48 ? 48 : 32, doubleSided);
+        if (p !is null) notePipelineCreated(shadowKey(PipelineKind.shadowMasked, 0, layout, doubleSided), t0);
+        return p;
+    }
+
+    private static PipelineKey shadowKey(PipelineKind kind, uint shaderId, MeshLayout layout, bool doubleSided,
+                                         bool mask = false) pure nothrow @nogc {
+        PipelineKey k;
+        k.kind = kind;
+        k.shaderId = shaderId;
+        k.layout = layout;
+        k.doubleSided = doubleSided;
+        k.mask = mask;
+        return k;
+    }
+
+    /// Report a pipeline built since `t0`: warn and count it when a draw built it, then call
+    /// `onPipelineCreated`.
+    private void notePipelineCreated(PipelineKey key, MonoTime t0) nothrow @nogc @trusted {
+        PipelineCreateInfo info;
+        info.key = key;
+        info.site = warmingUp ? "warmup" : createSite;
+        info.ms = (MonoTime.currTime - t0).total!"usecs" / 1000.0f;
+        info.duringWarmup = warmingUp;
+        if (!warmingUp) {
+            onDemandPending++;
+            onDemandTotal++;
+            char[256] buf;
+            warn("Pipeline created on demand in %s (%.2f ms): %s", info.site, info.ms, describe(key, buf[]));
+        }
+        if (onPipelineCreated !is null) onPipelineCreated(info);
+    }
+
+    /// Render pipelines built by draws (outside warmups) since the scene was created.
+    ulong pipelinesOnDemandTotal() const nothrow @nogc { return onDemandTotal; }
+
     /// Depth-only pipeline running the surface shader's `displace` hook, or
     /// null when the material has no hook (use the stock shadow pipeline).
     /// Built on first use and cached in the surface shader entry.
@@ -1613,10 +1678,15 @@ struct Scene3DTextured {
         immutable idx = (tangent ? 2u : 0u) + (doubleSided ? 1u : 0u);
         auto slot = mask ? &custom.shadowMaskPipelines[idx] : &custom.shadowPipelines[idx];
         if (*slot is null) {
-            auto zc = profileZone!"shadow.create.pipeline"();
-            *slot = createSurfaceShadowPipeline(
-                device, shadowPipe.surfacePipelineLayout, tangent ? custom.shaderModuleTangent : custom.shaderModule,
-                tangent ? 48 : 32, doubleSided, mask);
+            immutable t0 = MonoTime.currTime;
+            {
+                auto zc = profileZone!"shadow.create.pipeline"();
+                *slot = createSurfaceShadowPipeline(
+                    device, shadowPipe.surfacePipelineLayout, tangent ? custom.shaderModuleTangent : custom.shaderModule,
+                    tangent ? 48 : 32, doubleSided, mask);
+            }
+            notePipelineCreated(shadowKey(PipelineKind.shadowDisplaced, shaderId,
+                                          tangent ? MeshLayout.stride48 : MeshLayout.stride32, doubleSided, mask), t0);
         }
         return *slot;
     }
@@ -1645,9 +1715,14 @@ struct Scene3DTextured {
         if (mod is null || shadowPipe.tablePipelineLayout is null) return null;
         auto slot = &custom.shadowTablePipelines[(tangent ? 2u : 0u) + (doubleSided ? 1u : 0u)];
         if (*slot is null) {
-            auto zc = profileZone!"shadow.create.pipeline"();
-            *slot = createSurfaceShadowPipeline(device, shadowPipe.tablePipelineLayout, mod,
-                tangent ? 48 : 32, doubleSided, false, true);
+            immutable t0 = MonoTime.currTime;
+            {
+                auto zc = profileZone!"shadow.create.pipeline"();
+                *slot = createSurfaceShadowPipeline(device, shadowPipe.tablePipelineLayout, mod,
+                    tangent ? 48 : 32, doubleSided, false, true);
+            }
+            notePipelineCreated(shadowKey(PipelineKind.shadowTable, shaderId,
+                                          tangent ? MeshLayout.stride48 : MeshLayout.stride32, doubleSided), t0);
         }
         return *slot;
     }
@@ -1668,7 +1743,7 @@ struct Scene3DTextured {
                 groupZeroIsSurface = false;
             }
             if (masked) {
-                p = shadowPipe.maskedPipelineFor(device, vertexStride, ds);
+                p = maskedShadowPipeline(vertexStride == 48 ? MeshLayout.stride48 : MeshLayout.stride32, ds);
                 if (p !is null) wgpuRenderPassEncoderSetBindGroup(pass, 1, mat.bindGroup, 0, null);
             }
             if (p is null) {
@@ -1729,7 +1804,7 @@ struct Scene3DTextured {
                     immutable ds = b.material.renderState.doubleSided;
                     WGPURenderPipeline p;
                     if (b.material.renderState.alphaMask) {
-                        p = shadowPipe.maskedSkinnedPipelineFor(device, ds);
+                        p = maskedShadowPipeline(MeshLayout.skinned, ds);
                         if (p !is null) wgpuRenderPassEncoderSetBindGroup(pass, 2, b.material.bindGroup, 0, null);
                     }
                     if (p is null) p = shadowPipe.skinnedPipelineFor(ds);
@@ -2250,6 +2325,7 @@ struct Scene3DTextured {
         // Unrolled so every pass gets its own compile-time zone names.
         static foreach (pass; 0 .. 4) {{
             enum string passName = ["opaque", "ssr", "alpha", "additive"][pass];
+            createSite = "scene.end." ~ passName;
             auto zPass = profileZone!("scene.end." ~ passName)();
             auto gPass = gpuFrameScope!("gpu.scene." ~ passName)(frame);
             auto zSort = profileZone!("scene.end." ~ passName ~ ".sort")();
@@ -2317,6 +2393,7 @@ struct Scene3DTextured {
             }
             if (pass == 0) {
                 {
+                    createSite = "scene.end.opaque.static";
                     auto zStatic = profileZone!"scene.end.opaque.static"();
                     auto gStatic = gpuFrameScope!"gpu.scene.opaque.static"(frame);
                     foreach (sib; staticBufs[0 .. staticCount]) {
@@ -2336,6 +2413,7 @@ struct Scene3DTextured {
                 if (aoPass && frame.owner.ambientOcclusion.ssrMaterials) {
                     // SSR materials occlude and are occluded too. Without the opaque snapshot their
                     // reflections fall back to the probes here; the color stays for the snapshot.
+                    createSite = "scene.end.opaque.ssrPrepass";
                     auto zPre = profileZone!"scene.end.opaque.ssrPrepass"();
                     auto gPre = gpuFrameScope!"gpu.scene.opaque.ssrPrepass"(frame);
                     foreach (ref b; batches[0 .. batchCount]) {
@@ -2396,6 +2474,10 @@ struct Scene3DTextured {
             }
         }}
         setSceneSnapshotViews(defaultSceneColorView, defaultShadow2dView);
+        createSite = "scene";
+        frameStats.pipelinesOnDemand += onDemandPending;
+        profileCount!"scene.count.pipelinesOnDemand"(onDemandPending);
+        onDemandPending = 0;
     }
 
     /**
@@ -2611,8 +2693,18 @@ struct Scene3DTextured {
         }
         auto slot = variantSlot(*v, layout);
         if (*slot is null) {
-            auto zc = profileZone!"scene.create.pipeline"(); // includes compiling the vertex-color module
-            *slot = buildColorPipeline(shaderId, state, layout, colored);
+            immutable t0 = MonoTime.currTime;
+            {
+                auto zc = profileZone!"scene.create.pipeline"(); // includes compiling the vertex-color module
+                *slot = buildColorPipeline(shaderId, state, layout, colored);
+            }
+            PipelineKey key;
+            key.kind = PipelineKind.color;
+            key.layout = cast(MeshLayout) layout;
+            key.colored = colored;
+            key.shaderId = shaderId;
+            key.state = state;
+            notePipelineCreated(key, t0);
         }
         return *slot;
     }

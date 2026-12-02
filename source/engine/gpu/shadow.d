@@ -367,6 +367,12 @@ struct TexShadowPipeline {
 
     @disable this(this);
 
+    /// Whether the alpha-masked pipeline of `layout` (0 = stride 32, 1 = stride 48,
+    /// 2 = skinned) is built already.
+    bool maskedReady(uint layout, bool doubleSided) const pure nothrow @nogc {
+        return layout < 3 && maskPipes[layout * 2 + (doubleSided ? 1 : 0)] !is null;
+    }
+
     /// Pipeline for an alpha-masked static caster (group 1 = material), or null.
     WGPURenderPipeline maskedPipelineFor(WGPUDevice device, uint vertexStride, bool doubleSided) nothrow @nogc @trusted {
         if (maskLayout is null) return null;
