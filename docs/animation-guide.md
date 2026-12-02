@@ -172,11 +172,23 @@ standalone `tools/ozz/bench.sh`.
 
 ### Importing glTF animations
 
-A `.gltf`/`.glb` with animations placed under `assets/` is imported automatically by the asset
-database (`AssetDatabase.scanAssets`): it writes `<stem>_skeleton.ozz` and one `<stem>_<clip>.ozz`
-per clip next to the source, and re-imports when the glTF or its `.meta` is newer than the
-skeleton archive. The settings live in the `.meta` sidecar under `settings.animation` (created
-with the defaults on first scan):
+The `.ozz` archives are a **cache** of their glTF: `<stem>.gltf` owns `<stem>_skeleton.ozz`,
+one `<stem>_<clip>.ozz` per clip (and `<stem>_<clip>_motion_track.ozz` with motion) next to it.
+The cache is stale when the skeleton archive is missing or older than the glTF, its `.meta` or its
+`<stem>.bin` (`engine.animation.offline.ozz_cache`). It is refreshed:
+
+- **Development builds** (`debug`, the default of `dub build` / `dub run`): `loadSkeletonFile` /
+  `loadAnimationFile` regenerate a stale cache before reading it, so dropping a re-exported glTF
+  into the folder is enough: the game never plays the old archives. A failed import (broken glTF)
+  is the load error, instead of a silent fallback to the old cache. No editor needed.
+- **Release export** (`dub run --config=export`): every stale cache under the assets (and
+  `--pak-dir`) folders is regenerated before bundling; a failed import fails the export. Release
+  builds only read `.ozz` (no import code is reached).
+- **Editor**: `AssetDatabase.scanAssets` and the **Import animations** button (not yet on file
+  change while the editor runs).
+
+The settings live in the `.meta` sidecar under `settings.animation` (written with the defaults
+when the asset database creates the `.meta`; without a `.meta` the defaults apply):
 
 | Key | Default | Meaning |
 |:---|:---|:---|

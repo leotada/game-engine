@@ -1010,6 +1010,29 @@ struct ExportPipeline {
         }
 
         immutable srcAssets = buildPath(projRoot, opts.assetsDir);
+
+        // Release builds read `.ozz` archives only: regenerate every animation cache whose glTF
+        // changed since, so the bundle never ships stale animations.
+        {
+            import engine.animation.offline.ozz_cache : refreshOzzCaches;
+            string[] animDirs = [srcAssets];
+            foreach (extra; opts.extraPakDirs) animDirs ~= buildPath(projRoot, extra);
+            foreach (dir; animDirs) {
+                string[] failures, regenerated;
+                if (!refreshOzzCaches(dir, failures, regenerated)) {
+                    foreach (f; failures) {
+                        err("Export: animation import failed: %s", f);
+                        outLog ~= "Animation import failed: " ~ f ~ "\n";
+                    }
+                    return false;
+                }
+                if (regenerated.length > 0) {
+                    info("Export: regenerated %d stale animation archive(s) in %s", cast(int) regenerated.length, dir);
+                    outLog ~= format("Regenerated %d stale animation archive(s) in %s\n", cast(int) regenerated.length, dir);
+                }
+            }
+        }
+
         if (opts.protectAssets && exists(srcAssets)) {
             immutable ulong pakKey = opts.assetPakKey != 0 ? opts.assetPakKey : DEFAULT_ASSET_PAK_KEY;
             immutable string prefix = baseName(opts.assetsDir);

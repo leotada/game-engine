@@ -6,8 +6,9 @@ import std.path : buildPath, extension, baseName, dirName;
 import std.json : JSONValue, parseJSON, JSONType;
 import engine.project.asset_ref : AssetGuid;
 import engine.core.log : info, warn, err;
-import engine.animation.offline.gltf_import : gltfHasAnimations, importGltfAnimations;
-import engine.animation.offline.settings : AnimImportSettings, settingsFromJson, settingsToJson;
+import engine.animation.offline.gltf_import : gltfHasAnimations;
+import engine.animation.offline.ozz_cache : gltfAnimationSettings, ozzCacheStale, refreshOzzCache;
+import engine.animation.offline.settings : AnimImportSettings, settingsToJson;
 
 @safe:
 
@@ -117,53 +118,24 @@ struct AssetDatabase {
 
     /// Native glTF animation import settings of `gltfPath`: its `.meta` `settings.animation`
     /// object, else the defaults. Outputs are named `<stem>_skeleton.ozz`, `<stem>_<clip>.ozz`.
-    AnimImportSettings animationSettings(string gltfPath) @trusted {
-        import std.path : stripExtension;
-        immutable stem = baseName(stripExtension(gltfPath));
-        if (auto g = gltfPath in pathToGuid) {
-            if (auto m = (*g).toString() in guidToMeta) {
-                if (m.settings.type == JSONType.object) {
-                    if (auto a = "animation" in m.settings.object) return settingsFromJson(*a, stem);
-                }
-            }
-        }
-        return AnimImportSettings.forStem(stem);
+    AnimImportSettings animationSettings(string gltfPath) {
+        return gltfAnimationSettings(gltfPath);
     }
 
     /// Imports the skeleton and clips of `gltfPath` into `.ozz` files next to it, with the
     /// settings of its `.meta`. `written` lists the archives produced.
     bool importAnimations(string gltfPath, out string message, out string[] written) @trusted {
-        AnimImportSettings settings;
-        try {
-            settings = animationSettings(gltfPath);
-        } catch (Exception e) {
-            message = e.msg;
-            err("AssetDatabase: bad animation settings for %s: %s", gltfPath, e.msg);
-            return false;
-        }
-        if (!importGltfAnimations(gltfPath, settings, dirName(gltfPath), message, written)) {
-            err("AssetDatabase: animation import of %s failed: %s", gltfPath, message);
+        if (!refreshOzzCache(gltfPath, message, written)) {
+            err("AssetDatabase: animation import failed: %s", message);
             return false;
         }
         info("AssetDatabase: imported %d animation archives from %s", cast(int) written.length, gltfPath);
         return true;
     }
 
-    /// True when `gltfPath` has animations and its skeleton archive is missing or older than the
-    /// glTF or its `.meta`.
-    bool animationsStale(string gltfPath) @trusted {
-        import std.file : timeLastModified;
-        import std.path : stripExtension;
-        immutable skel = buildPath(dirName(gltfPath), baseName(stripExtension(gltfPath)) ~ "_skeleton.ozz");
-        try {
-            if (exists(skel)) {
-                immutable t = timeLastModified(skel);
-                immutable meta = gltfPath ~ ".meta";
-                if (t >= timeLastModified(gltfPath) && (!exists(meta) || t >= timeLastModified(meta))) return false;
-            }
-        } catch (Exception) {
-        }
-        return gltfHasAnimations(gltfPath);
+    /// True when the `.ozz` cache of `gltfPath` is missing or older than the glTF or its `.meta`.
+    bool animationsStale(string gltfPath) {
+        return ozzCacheStale(gltfPath);
     }
 
     private void registerOrImportAsset(string assetPath) @trusted {

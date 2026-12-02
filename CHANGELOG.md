@@ -36,6 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   reduction and `buildTrack`, plus `MotionExtractor`; glTF imports can write
   `<stem>_<clip>_motion_track.ozz` (`motion` settings, `dawnforge-animc --motion…`). This completes
   the pure-D glTF offline pipeline (plan §15), byte-identical to upstream `gltf2ozz`.
+- **`.ozz` as an automatic cache of the glTF.** `engine.animation.offline.ozz_cache`: development
+  (`debug`) builds regenerate a stale `<stem>_*.ozz` from its glTF when `loadSkeletonFile` /
+  `loadAnimationFile` read it (no editor needed), and the exporter regenerates every stale cache
+  before bundling, failing the export on a broken glTF. Release builds only read `.ozz`.
 
 ### Changed
 

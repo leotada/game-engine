@@ -106,8 +106,17 @@ struct AnimAssets {
     JointMaskStore jointMasks;
 }
 
+/// Reads an archive. Development (`debug`) builds first regenerate it when it comes from a glTF
+/// that changed since (`engine.animation.offline.ozz_cache`), so a re-exported model is never
+/// played from its old cache; a failed import is reported as the load error. Release builds only
+/// read the file.
 private const(ubyte)[] readFile(string path) @trusted {
     import std.file : read;
+    debug {
+        import engine.animation.offline.ozz_cache : refreshOzzFor;
+        string message;
+        if (!refreshOzzFor(path, message)) throw new Exception("glTF animation import failed: " ~ message);
+    }
     return cast(const(ubyte)[]) read(path);
 }
 
@@ -180,4 +189,19 @@ unittest {
     assert(assets.animations.get(jog) is null && assets.animations.get(run) !is null);
     assert(assets.animations.count == 2);
     assert(assets.animations.get(AnimationHandle.init) is null);
+}
+
+debug unittest {
+    // Development builds: loading a cache that does not exist yet imports it from the glTF.
+    import engine.animation.offline.ozz_cache : scratchWithHero;
+    import std.file : rmdirRecurse;
+    import std.path : buildPath;
+    immutable dir = scratchWithHero("anim_assets_autoimport");
+    scope (exit) () @trusted { rmdirRecurse(dir); }();
+    AnimAssets assets;
+    string err;
+    auto sk = loadSkeletonFile(assets.skeletons, buildPath(dir, "hero_skeleton.ozz"), err);
+    assert(sk != SkeletonHandle.init, err);
+    auto clip = loadAnimationFile(assets.animations, buildPath(dir, "hero_animation_0.ozz"), err);
+    assert(clip != AnimationHandle.init, err);
 }
