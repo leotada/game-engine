@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `buildSkeleton`, byte-identical to upstream's `SkeletonBuilder`.
 - **Offline animation building (OZ-17).** `RawAnimation` and `buildAnimation` (key fix-up, sorting,
   compression, iframes), byte-identical to upstream's `AnimationBuilder`.
+- **Offline keyframe reduction (OZ-18).** `AnimationOptimizer` (hierarchy-aware RDP decimation with
+  per-joint overrides) and raw-animation sampling helpers, byte-identical to upstream.
 
 ### Changed
 
