@@ -1,15 +1,18 @@
-# Port Plan: ozz-animation Runtime → Pure D (`engine.animation`)
+# Port Plan: ozz-animation Runtime + glTF Offline Pipeline → Pure D (`engine.animation`)
 
-> **Status:** done · OZ-0 … OZ-14 implemented; see [Implementation status](#implementation-status).
+> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline planned, not started (OZ-15 … OZ-22);
+> see [Implementation status](#implementation-status).
 > User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
 > commit `744eb9d` (release **0.17.0**, Aug 2026). License: **MIT**.
-> **Scope:** the **runtime** libraries only (`ozz_base`, `ozz_animation`, `ozz_geometry`).
-> The offline pipeline (`ozz_animation_offline`, `*2ozz` tools, `ozz_options`) is **not** ported.
+> **Scope:** the **runtime** libraries (`ozz_base`, `ozz_animation`, `ozz_geometry`), done; then the
+> **glTF half of the offline pipeline** (`ozz_animation_offline` builders/optimizers, archive writing,
+> the `gltf2ozz` importer), planned in [§15](#15-offline-pipeline-oz-15--oz-22). `fbx2ozz` and the
+> full `*2ozz` JSON configuration (`ozz_options`, `import2ozz_config`) are **not** ported (§15.2).
 > **Relation to other plans:** this document is the concrete implementation of phases
 > AN-1 (POD data structures) and AN-3 (pose evaluation) of [plan-animation.md](plan-animation.md),
 > and supplies the CPU side of AN-4 (GPU skinning). AN-2 (glTF animation parsing) is replaced by
-> the `.ozz` data pipeline described in §3.
+> the `.ozz` data pipeline described in §3; §15 makes that pipeline native.
 
 ---
 
@@ -36,6 +39,14 @@ unittests, no window/GPU), or compile only the port:
 | OZ-12 | done | `skinning.d` (CPU). |
 | OZ-13 | done | `ecs/` stores + hot reload, Inspector-annotated components, `PosePool`, `@nogc` systems (incl. `ikSystem`, `lookAtSystem`), skeleton debug draw, overlay line, `gltf_skin.d`, `"ozz"` importer id, `gltf2ozz` wrapper + editor button, headless `--config=anim`, windowed `--config=anim-viewer` with GPU skinning (`gpu/skinned.d`, `assets/shaders/skinned.wgsl`, procedural `bone_mesh.d`). The viewer starts and runs without GPU validation errors; the GPU-skinned output is verified through the engine's frame readback (`--capture`, `docs/images/anim-viewer.png`) plus a CPU test. |
 | OZ-14 | done (section 10 targets met for the measured stages) | `anim-bench` config (DMD, functional), `tools/ozz/bench.sh` (LDC) vs the C++ `golden_gen --bench` built with clang `-O3 -msse4.1`: sampling ~1.0x, blending ~1.1x, local-to-model ~1.1x (pab), <= 1.03x (ruby). Optimizations: SHUFPS transpose/broadcasts, forced inlining, `rcpps`/`rsqrtps` on LDC, narrow `@trusted` unchecked loops. Random seeks ~0.9x, 3 layers + additive ~0.97x, skinning ~0.92x (`tools/ozz/bench_jobs.sh`). [animation-guide.md](animation-guide.md) written. DMD `-inline` crashes on `math/soa.d` (compiler bug, documented). |
+| OZ-15 | not started | Archive writing: `OArchive`, math archive save, GV4 encode, float → half. |
+| OZ-16 | not started | `RawSkeleton` + `SkeletonBuilder`. |
+| OZ-17 | not started | `RawAnimation` + `AnimationBuilder` (key compression, iframes). |
+| OZ-18 | not started | `AnimationOptimizer` (keyframe reduction) + `raw_animation_utils`. |
+| OZ-19 | not started | Native glTF importer (`gltf2ozz` equivalent). |
+| OZ-20 | not started | Engine integration: asset importer, editor, `dawnforge-animc`; external `gltf2ozz` wrapper removed. |
+| OZ-21 | not started | `AdditiveAnimationBuilder`. |
+| OZ-22 | not started | Raw tracks + `TrackBuilder` / `TrackOptimizer` + `MotionExtractor` (root motion from glTF). |
 
 **Deviations from the plan as written**
 
@@ -72,15 +83,20 @@ unittests, no window/GPU), or compile only the port:
    `Handle!T` references from ECS components, zero GC allocation in the frame path.
 5. **Performance parity:** LDC2 release build within **1.25×** of upstream C++ (clang `-O3`, SSE2
    backend) on the sampling + blending + local-to-model pipeline (§10).
+6. **No external tool for glTF content** (OZ-15 … OZ-22, §15): a pure-D glTF → `.ozz` pipeline
+   (skeleton, animation, optional keyframe optimization, additive clips, root-motion tracks) whose
+   archives are **byte-identical** to upstream `gltf2ozz` output for the same input and settings.
 
 ### Non-Goals
 
-- Porting `ozz/animation/offline/*` (RawAnimation, AnimationBuilder, AnimationOptimizer,
-  SkeletonBuilder, AdditiveAnimationBuilder, MotionExtraction, track builders/optimizers) and the
-  `*2ozz` command-line tools. They stay C++ and are used as external tools (§3).
+- Porting the FBX half of the offline pipeline (`fbx2ozz`, `ozz/animation/offline/fbx/*`): it
+  links the proprietary Autodesk FBX SDK. FBX content goes through DCC → glTF export instead.
+- Porting the generic `*2ozz` front end (`ozz_options`, `import2ozz_config` with its full JSON
+  schema, `dump2ozz`). The engine exposes the subset of settings it needs (§15.2).
 - Backward compatibility with old archive versions (Animation v1–v6, Skeleton v1). Upstream itself
   refuses them (`if (_version != 7) …`); we do the same and log a clear error.
-- Writing archives (`OArchive`). The runtime only reads. Writing is an offline concern.
+- Writing archives from the runtime. Archive writing (OZ-15) is used only by the offline
+  pipeline at import time, never in the frame path.
 - Porting `ozz/base/containers/*`, `ozz/base/memory/*`, `ozz/base/log.*`, `ozz/base/platform.*`,
   `ozz/options/*`, `gtest_helper.h`, and the samples framework. D slices, the engine allocator
   policy, and `engine.core.log` replace them.
@@ -141,19 +157,23 @@ offline builders become golden fixtures produced by the C++ harness (OZ-0) inste
 
 | Upstream | Reason / replacement |
 |:---|:---|
-| `animation/offline/**`, `animation/offline/tools/**` | Offline pipeline; use upstream `*2ozz` binaries (§3) |
+| `animation/offline/**`, `animation/offline/tools/**` | Excluded from the runtime port (OZ-0 … OZ-14). The glTF half is ported later in §15; `fbx/**` and the JSON config front end stay excluded (§15.2) |
 | `options/**` | CLI option parsing for tools |
 | `base/containers/**` | D slices and engine containers |
 | `base/memory/allocator.*`, `unique_ptr.h` | Single-block allocation policy (§4.3) |
 | `base/log.*` | `engine.core.log` |
 | `base/platform.*`, `span.h`, `export.h` | D language features |
-| `base/io/stream.*` write side, `OArchive` | Runtime only reads |
+| `base/io/stream.*` write side, `OArchive` | Runtime only reads; the writer arrives with the offline pipeline (OZ-15) |
 | `base/maths/rect.h`, `gtest_math_helper.h` | Unused by runtime / replaced by D test helpers |
 | `samples/framework/**` (incl. `ozz::sample::Mesh` archive) | Sample-only; meshes come from the engine's glTF loader |
 
 ---
 
 ## 3. Data Pipeline Without an Offline Port
+
+> This section describes the pipeline as delivered by OZ-0 … OZ-14. OZ-19/OZ-20 (§15) replace the
+> external `gltf2ozz` step with the native importer; `.ozz` stays the runtime format, and archives
+> made with upstream tools (including `fbx2ozz`) keep loading unchanged.
 
 Because the offline libraries are not ported, animation data enters the engine as `.ozz` archives:
 
@@ -181,9 +201,8 @@ Because the offline libraries are not ported, animation data enters the engine a
   the ozz skeleton (the skeleton is stored depth-first), so a **name-based remap table** from mesh
   joint indices to skeleton joint indices is built at load time (OZ-13).
 
-> **Future option (not in this plan):** a pure-D minimal offline builder (glTF clip → v7 archive,
-> no optimizer) could remove the external-tool dependency. It would be scoped as a separate plan
-> because it requires porting `AnimationBuilder`, the keyframe compressor and iframe generation.
+> **Now planned:** the pure-D offline builder that removes the external-tool dependency is scoped in
+> [§15](#15-offline-pipeline-oz-15--oz-22) (OZ-15 … OZ-22), including the optimizer.
 
 ### 3.1 Archive format (read side)
 
@@ -806,7 +825,7 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 | `SoaTransform` (vector fields) rejected by `isPod` / `Pod!T` | Cannot store poses in `Pod!` pools | Verify in OZ-1 (`static assert`); extend `engine.core.pod` if `__vector` types are misclassified |
 | glTF ↔ ozz joint order / naming mismatch | Garbled skinning | Name-based remap built and validated at load; report missing joints |
 | Coordinate convention mismatch (handedness, units) | Mirrored or scaled characters | Verify once in OZ-13 with a known asset; document conversion in `animation-guide.md` |
-| Dependency on external C++ tools for content | Friction for users | Document `tools/ozz/import.sh`; consider a pure-D minimal builder as a separate future plan |
+| Dependency on external C++ tools for content | Friction for users | Resolved for glTF by §15 (native importer, OZ-19/OZ-20); FBX stays external |
 
 ---
 
@@ -848,3 +867,256 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 - [gc-safe-architecture-plan.md](gc-safe-architecture-plan.md) — `Pod!T`, `Handle!T`, `StringId`, `FrameArena`
 - [plan-parallel-ecs.md](plan-parallel-ecs.md) — future parallel execution of per-character jobs
 - [jph-port-plan.md](jph-port-plan.md) — lessons from the cancelled Jolt port (measure D vs C++ performance early, which is why OZ-2 and OZ-14 set explicit LDC targets)
+- [plan-meshoptimizer.md](plan-meshoptimizer.md) — precedent for a byte-exact pure-D port checked against an upstream oracle (§15)
+
+---
+
+## 15. Offline Pipeline (OZ-15 … OZ-22)
+
+> **Status:** planned, not started (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
+> conventions as §4 except where §15.4 says otherwise.
+
+### 15.1 Why
+
+Today a glTF only becomes playable after the user builds upstream's C++ tools and puts `gltf2ozz`
+on `PATH` (`engine/animation/gltf2ozz.d`, editor button tag `0xBB30` in `editor/editor_app.d`).
+Every other content path in the engine is native (meshopt, zstd, texc). The runtime, the `.ozz`
+reader and the glTF skin parser (`gltf_skin.d`) already exist, and the golden harness
+(`tools/ozz/golden/`) can serve as a byte-level oracle, so the remaining offline work is bounded
+and verifiable.
+
+### 15.2 Scope: what is ported and what is not
+
+Line counts are raw lines (comments included) at the pinned commit.
+
+**Ported**
+
+| Upstream file(s) | Lines | D module | Phase |
+|:---|---:|:---|:---|
+| `base/io/archive.cc` (`OArchive`), `stream.cc` write side, `*_math_archive.cc` save side | ~250 | `io.archive_writer`, `io.math_archive` | OZ-15 |
+| `base/encode/group_varint.cc` encode side | ~70 | `io.group_varint` | OZ-15 |
+| `FloatToHalf` (`base/maths/simd_math.h`, `internal/simd_math_ref-inl.h`) | ~40 | `math.half` | OZ-15 |
+| `offline/raw_skeleton.h` / `.cc`, `skeleton_builder.h` / `.cc` | 432 | `offline.raw_skeleton`, `offline.skeleton_builder` | OZ-16 |
+| `offline/raw_animation.h` / `.cc`, `animation_builder.h` / `.cc` | 908 | `offline.raw_animation`, `offline.animation_builder` | OZ-17 |
+| `offline/raw_animation_utils.h` / `.cc`, `decimate.h`, `animation_optimizer.h` / `.cc` | 912 | `offline.raw_animation_utils`, `offline.decimate`, `offline.animation_optimizer` | OZ-18 |
+| `offline/gltf/gltf2ozz.cc` + the parts of `tools/import2ozz{,_skel,_anim}.cc` it relies on (clip selection, output naming, skeleton import, per-clip build/optimize flow) | 902 + ~500 | `offline.gltf_import`, `offline.settings` | OZ-19 |
+| `offline/additive_animation_builder.h` / `.cc` | 237 | `offline.additive_builder` | OZ-21 |
+| `offline/raw_track.h` / `.cc`, `raw_track_utils.*`, `track_builder.*`, `track_optimizer.*`, `motion_extractor.*`, motion part of `tools/import2ozz_track.cc` | ~1,270 + ~200 | `offline.raw_track`, `offline.track_builder`, `offline.track_optimizer`, `offline.motion_extractor` | OZ-22 |
+
+Upstream total ≈ 5.6k raw lines; expected D size **~3.5–4.5 kLOC** of library code plus tests.
+
+**Not ported**
+
+| Upstream | Reason / replacement |
+|:---|:---|
+| `offline/fbx/**`, `fbx2ozz` (~1.9k lines) | Links the proprietary Autodesk FBX SDK; no pure-D path. FBX content is exported to glTF from the DCC, or converted with upstream `fbx2ozz` by hand (its `.ozz` output still loads). |
+| `options/**`, `tools/import2ozz_config.*`, `reference.json` schema, `import2ozz.cc` driver | Generic JSON front end. Replaced by a typed `AnimImportSettings` struct (§15.3), stored in the glTF's `.meta`, plus CLI flags. |
+| `tools/dump2ozz.cc` | Debug tool for the config. |
+| `raw_animation_archive.cc`, `raw_skeleton_archive.cc` (`"raw": true` outputs) | The engine never loads raw archives. |
+| User property tracks (`import2ozz_track` properties) | `gltf2ozz` implements no node properties (`GetNodeProperties` returns empty), so there is nothing to reproduce. |
+| Skeleton node-type filters (`marker`, `camera`, `light`, `null`, `any`) | FBX-only; `gltf2ozz` derives joints from skins. |
+| Big-endian output | The writer emits little-endian only; the reader keeps accepting both. |
+| `extern/tiny_gltf.h`, `json.hpp`, `jsoncpp` | Replaced by the engine's glTF container parsing (`std.json` + GLB chunks, as in `gltf_skin.d`). |
+
+### 15.3 Settings exposed
+
+`AnimImportSettings` replaces the JSON configuration. Every default equals upstream
+`reference.json`, so a default import is byte-identical to a default `gltf2ozz` run.
+
+| Field | Upstream key | Default | Phase |
+|:---|:---|:---|:---|
+| `skeleton` (enable) | `skeleton.import.enable` | `true` | OZ-19 |
+| `clip` (wildcards `*` `?`) | `animations[].clip` | `"*"` | OZ-19 |
+| `samplingRate` (Hz; used for `CUBICSPLINE` only) | `sampling_rate` | `0` ⇒ 30 Hz | OZ-19 |
+| `iframeInterval` (s) | `iframe_interval` | `10` | OZ-17 |
+| `optimize`, `tolerance`, `distance` | `optimize`, `optimization_settings.*` | `true`, `1e-3`, `0.1` | OZ-18 |
+| `jointOverrides[]` (name wildcard, tolerance, distance) | `optimization_settings.override` | none | OZ-18 |
+| `additive`, `additiveReference` (`animation` / `skeleton`) | `additive`, `additive_reference` | `false`, `animation` | OZ-21 |
+| `motion` (joint, position/rotation components, reference, bake, loop, optimize, tolerance) | `tracks.motion.*` | disabled; upstream defaults otherwise | OZ-22 |
+
+Output names follow upstream: `<stem>_skeleton.ozz`, `<stem>_<clip>.ozz`,
+`<stem>_<clip>_motion_track.ozz` (`*` in the pattern replaced by the clip name).
+
+### 15.4 Layout and conventions
+
+```
+source/engine/animation/
+├── io/archive_writer.d      # OutputArchive (OZ-15); save side added to io/math_archive.d
+├── io/group_varint.d        # + encodeGV4Stream (OZ-15)
+├── math/half.d              # + floatToHalf (OZ-15)
+└── offline/                 # import-time only, never imported by the frame path
+    ├── package.d
+    ├── settings.d           # AnimImportSettings
+    ├── raw_skeleton.d, skeleton_builder.d
+    ├── raw_animation.d, raw_animation_utils.d, animation_builder.d
+    ├── decimate.d, animation_optimizer.d
+    ├── additive_builder.d
+    ├── raw_track.d, track_builder.d, track_optimizer.d, motion_extractor.d
+    └── gltf_import.d        # glTF/GLB → Raw* → builders → .ozz bytes
+tools/animc_main.d           # dawnforge-animc CLI (dub config "animc")
+```
+
+- **Import-time code, gameplay GC layer.** `offline/` is `@safe:` but not `@nogc`; it may use GC
+  arrays, `string` names and `std.json`. Its types never enter ECS storage. `dub run --config=lint`
+  exempts `animation/offline/` the same way it exempts `clip.d` and `io/archive.d`.
+- **glTF parsing is shared, not duplicated.** The container / accessor / data-URI helpers private
+  to `gltf_skin.d` move to a shared module (e.g. `engine.animation.gltf_common`) that both the skin
+  loader and `gltf_import.d` use; `gltf_skin.d` behaviour does not change.
+- **Bit-exactness rules** (as in `engine.meshopt`): `float` arithmetic in the same order as the C++
+  source; `core.stdc.math` single-precision functions (`sqrtf`, `acosf`, …), never `std.math`
+  real-precision ones; no FMA contraction assumed on either side. Sorts are checked to use total
+  orders (`SortingKeyLess` orders by time then track, timepoints are plain floats); if a tie can
+  occur, the libstdc++ algorithm is mirrored instead of `std.algorithm.sort`.
+- Every ported file carries the upstream attribution header (§4.5).
+
+### 15.5 Testing strategy
+
+- **Oracle.** `tools/ozz/golden/` gains an offline build: upstream's own CMake at the pinned commit
+  with glTF tools on and FBX off yields the reference `gltf2ozz`; a small `offline_gen.cc` builds
+  synthetic `Raw*` inputs (deterministic generator mirrored in D) through the C++ builders and
+  optimizers. Outputs are committed under `assets/animation/test/offline/`, so CI needs no C++.
+- **Byte equality** is the pass criterion for every phase: D-built `.ozz` bytes equal the
+  upstream-built bytes. An exception is accepted only if a difference is proven to come from the
+  C++ compiler (e.g. FMA contraction); it is then documented and the test falls back to comparing
+  decoded keys within one half-float ulp.
+- **Vendored glTF inputs** from upstream `media/gltf/khronos/`: `rigged_simple.gltf` (28 KB),
+  `box_animated.gltf` (20 KB), `interpolation_test.gltf` (36 KB, LINEAR/STEP/CUBICSPLINE),
+  `cesium_man.gltf` (672 KB). Khronos sample models are CC-BY 4.0: their license is checked
+  before vendoring and recorded in `assets/animation/test/README.md` and
+  [third-party-licenses.md](third-party-licenses.md). Each input is converted under several
+  setting sets (defaults, `optimize=false`, `iframeInterval=0`, additive, motion extraction).
+- **Round trip** (OZ-15): load → save is byte-identical for every vendored `.ozz` fixture.
+- **Robustness:** malformed glTF (missing or out-of-range accessors, non-monotonic times, NaN
+  values, sparse accessors) returns `false` with a message, never a `RangeError` or assert.
+- Both DMD and LDC2 run the suite; `--assert-no-gc` in the `anim` demo stays green.
+
+### 15.6 Phases
+
+#### OZ-15 — Archive Writing
+
+- [ ] `io/archive_writer.d`: `OutputArchive` over a growable `ubyte[]`: endianness byte, tag with
+      its NUL, version, primitives, raw arrays. `saveSkeleton`, `saveAnimation`, `saveTrack!T`
+      mirror the loaders (ratios narrowed back to `u8` when `timepoints_count <= 255`).
+- [ ] Save side of `io/math_archive.d`; `encodeGV4Stream` in `io/group_varint.d`.
+- [ ] `floatToHalf` in `math/half.d`, ported with upstream's rounding.
+
+**DoD:** load → save is byte-identical for all vendored fixtures (big-endian inputs re-saved equal
+their little-endian twins); GV4 encode/decode round trip on random streams; `floatToHalf` agrees
+with upstream on a golden sample and round-trips all 65,536 halves.
+
+#### OZ-16 — RawSkeleton + SkeletonBuilder
+
+- [ ] `RawSkeleton` (joint tree: name, rest `Transform`, children), `validate`, `numJoints`,
+      depth-first / breadth-first iteration.
+- [ ] `SkeletonBuilder` → runtime `Skeleton` (depth-first order, parents, SoA rest poses, names).
+
+**DoD:** synthetic skeletons (single joint, joint counts not a multiple of 4, several roots,
+deep chains) build byte-identical archives to the C++ harness; output passes `loadSkeleton`.
+
+#### OZ-17 — RawAnimation + AnimationBuilder
+
+- [ ] `RawAnimation` (duration, per-track translation / rotation / scale keys), `validate`.
+- [ ] `AnimationBuilder`: first/last key fix-up, `SortingKeyLess` ordering, `previouses`, unique
+      timepoints, quaternion compression (largest component dropped, 3× `u16`), half-float
+      translations/scales, iframes (`iframeInterval`) with GV4 encoding, name.
+
+**DoD:** byte-identical to the harness on synthetic clips (empty tracks, > 255 timepoints so
+ratios are `u16`, iframes on/off); the built clip sampled by `SamplingJob` matches its raw keys
+within half-float precision.
+
+#### OZ-18 — AnimationOptimizer
+
+- [ ] `raw_animation_utils` (raw sampling, lerp / slerp helpers), `decimate`.
+- [ ] `AnimationOptimizer`: hierarchical tolerance, `distance`, per-joint overrides with wildcards.
+
+**DoD:** byte-identical to the harness for default, tight, loose and override settings on raw
+clips taken from the vendored glTFs. Needed for byte parity with `gltf2ozz` defaults
+(`optimize = true`).
+
+#### OZ-19 — Native glTF Importer
+
+- [ ] Shared glTF helpers extracted from `gltf_skin.d` (§15.4).
+- [ ] Skeleton import following `gltf2ozz`: default scene, skin root joints
+      (`FindSkinRootJointIndices`), node TRS / matrix decomposition (`CreateNodeTransform`), name
+      fix-ups for empty or duplicate names.
+- [ ] Animation import: per-channel `LINEAR` / `STEP` / `CUBICSPLINE` sampling as upstream
+      (`samplingRate` for cubic splines), rest-pose keys for unanimated joints, duration from the
+      input accessors, clip selection by wildcard, output naming (§15.3).
+- [ ] `AnimImportSettings` (OZ-17/18 fields) and `importGltfAnimations(path, settings, outDir)`.
+
+**DoD:** for every vendored glTF × setting set, outputs are byte-identical to upstream
+`gltf2ozz`; malformed inputs fail with messages.
+
+#### OZ-20 — Engine Integration
+
+- [ ] Settings live in the glTF's `.meta` sidecar; the asset database regenerates the `.ozz`
+      outputs when the glTF or its settings change, so the existing `"ozz"` importer and hot
+      reload pick them up unchanged.
+- [ ] Editor: the `0xBB30` button calls the native importer (label without "gltf2ozz").
+- [ ] `dawnforge-animc` CLI (`dub build --config=animc`): `--file`, `--out`, `--clip`,
+      `--sampling-rate`, `--iframe-interval`, `--no-optimize`, `--tolerance`, `--distance`, plus
+      the OZ-21/22 flags when they land.
+- [ ] Remove `engine/animation/gltf2ozz.d` (external-tool wrapper).
+- [ ] Docs: [animation-guide.md](animation-guide.md) pipeline and tools,
+      `game-development-guide.md` (one line), `CHANGELOG.md`, `AGENTS.md` build commands.
+
+**DoD:** editor, asset import and CLI produce the OZ-19 bytes; `anim-viewer` plays a clip imported
+natively from a vendored glTF; lint and `--assert-no-gc` pass.
+
+#### OZ-21 — Additive Animations
+
+- [ ] `AdditiveAnimationBuilder` (reference = first frame of the clip, or skeleton rest pose);
+      `additive` / `additiveReference` settings and CLI flags.
+
+**DoD:** byte-identical to `gltf2ozz` with `additive: true` for both references; the D-built
+clip blends additively like the upstream-built one.
+
+#### OZ-22 — Tracks and Root-Motion Extraction
+
+- [ ] `RawTrack!T` (float … float4, quaternion), `raw_track_utils`, `TrackBuilder`,
+      `TrackOptimizer`; `saveTrack!T` from OZ-15.
+- [ ] `MotionExtractor`: position / rotation components, reference (`absolute`, `skeleton`,
+      `animation`), bake, loop; writes `<stem>_<clip>_motion_track.ozz`.
+- [ ] `motion` settings and CLI flags.
+
+**DoD:** byte-identical to `gltf2ozz` with motion extraction enabled (defaults, bake off, loop on);
+`MotionBlendingJob` driven by the D-extracted tracks moves the entity like the upstream tracks.
+
+### 15.7 Phase dependencies
+
+```
+OZ-15 ─► OZ-16 ─► OZ-17 ─► OZ-18 ─► OZ-19 ─► OZ-20
+                    │                  ├─► OZ-21
+                    └──────────────────┴─► OZ-22
+```
+
+OZ-15 … OZ-20 is the first useful delivery: glTF content without an external tool. OZ-21 and
+OZ-22 extend the settings afterwards.
+
+### 15.8 Risks
+
+| Risk | Impact | Mitigation |
+|:---|:---|:---|
+| Float evaluation differs from C++ (FMA contraction, `float` vs `double` promotion, libm) | Bytes differ by an ulp | §15.4 rules; oracle built without `-march=native`; run under DMD and LDC; documented fallback to decoded-key comparison |
+| Unstable sort with ties | Different key order | Verify comparators are total orders; mirror libstdc++ where not |
+| tinygltf behaviours not reproduced (normalized integer rotations, data URIs, default scene) | Wrong or missing keys | Vendored inputs cover them; port `gltf2ozz` line by line; sparse accessors rejected with a message (engine loader rejects them too) |
+| Optimizer cost on long clips | Slow imports | Import-time only; measure on `cesium_man` and ruby, document |
+| Shared glTF helper refactor breaks skinning | Garbled characters | `gltf_skin.d` tests and the anim-viewer capture stay green before and after the move |
+| Vendored sample licenses | Legal | CC-BY 4.0 attribution recorded before committing the files |
+
+### 15.9 Open decisions
+
+1. **Output location:** next to the source glTF (recommended: visible, versioned, already packed by
+   the exporter) vs a hidden import cache.
+2. **Escape hatch to upstream `gltf2ozz`:** none (recommended); upstream-made `.ozz` keeps loading,
+   so FBX users run `fbx2ozz` by hand.
+
+### 15.10 Acceptance criteria
+
+1. A glTF / GLB becomes playable `.ozz` with no external tool, from the editor, the asset
+   database and `dawnforge-animc`.
+2. Outputs are byte-identical to upstream `gltf2ozz` at `744eb9d` for every vendored input and
+   setting set (or a documented compiler-induced exception, §15.5).
+3. No C/C++ code in the engine build and no new dub dependencies.
+4. Offline code is never reached from the frame path; `--assert-no-gc` passes.
+5. `.ozz` archives produced by upstream tools, including `fbx2ozz`, still load unchanged.

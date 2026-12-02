@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Animation offline pipeline planned.** [plan-ozz-animation-port.md](docs/plan-ozz-animation-port.md)
+  gains §15 (OZ-15 … OZ-22): a pure-D, byte-exact port of the glTF half of ozz-animation's offline
+  pipeline (archive writing, skeleton / animation builders, optimizer, `gltf2ozz` importer, additive
+  clips, root-motion tracks) to drop the external `gltf2ozz` tool. `fbx2ozz` and the JSON config
+  front end stay out of scope.
+
 ## [1.1.1] - 2026-12-02
 
 ### Changed
