@@ -1,6 +1,6 @@
 # Port Plan: ozz-animation Runtime + glTF Offline Pipeline → Pure D (`engine.animation`)
 
-> **Status:** runtime done (OZ-0 … OZ-14) · glTF offline pipeline in progress (OZ-15 … OZ-21 done; OZ-22 next);
+> **Status:** done: runtime (OZ-0 … OZ-14) and glTF offline pipeline (OZ-15 … OZ-22, 2026-12-02);
 > see [Implementation status](#implementation-status).
 > User docs: [animation-guide.md](animation-guide.md). Roadmap #5, skeletal animation
 > **Upstream:** [guillaumeblanc/ozz-animation](https://github.com/guillaumeblanc/ozz-animation), pinned at
@@ -46,7 +46,7 @@ unittests, no window/GPU), or compile only the port:
 | OZ-19 | done | `gltf_common.d` (shared container/accessor helpers), `offline/settings.d` (`AnimImportSettings`, wildcards, output names), `offline/gltf_import.d` (`importGltf`, `importGltfAnimations`), `ToAffine` in `offline/fmath.d`. Byte-identical on 4 glTFs × 5 setting sets. |
 | OZ-20 | done | `AssetDatabase` imports animated glTFs (settings in `.meta` `settings.animation`, reimport when stale), editor **Import animations**, `dawnforge-animc` (`--config=animc`), settings JSON in `offline/settings.d`; `gltf2ozz.d` removed. |
 | OZ-21 | done | `offline/additive_builder.d` (`buildAdditive` vs first key or a reference pose, `restPoseTransforms`); importer `additive` settings, `dawnforge-animc --additive[=skeleton]`. Byte-identical on `ad_*` and the `additive_anim` / `additive_skel` sets of all four glTFs. |
-| OZ-22 | not started | Raw tracks + `TrackBuilder` / `TrackOptimizer` + `MotionExtractor` (root motion from glTF). |
+| OZ-22 | done | `offline/raw_track.d` (`RawTrack!T`, `sampleTrack`, `optimizeTrack`, `buildTrack`), `offline/motion_extractor.d`; importer `motion` settings, `dawnforge-animc --motion…`. Byte-identical on 12 track and 4 motion synthetic cases and the `motion` / `motion_loop` sets of all four glTFs. |
 
 **Deviations from the plan as written**
 
@@ -873,7 +873,7 @@ DMD builds have functional targets only (correctness, zero GC), consistent with 
 
 ## 15. Offline Pipeline (OZ-15 … OZ-22)
 
-> **Status:** in progress: OZ-15 … OZ-21 done (scoped 2026-12-02). Same upstream pin (`744eb9d`), same
+> **Status:** done (OZ-15 … OZ-22, scoped and delivered 2026-12-02). Same upstream pin (`744eb9d`), same
 > conventions as §4 except where §15.4 says otherwise.
 
 ### 15.1 Why
@@ -1091,14 +1091,20 @@ glTF; since the archives are identical, additive blending of a D-built clip is t
 
 #### OZ-22 — Tracks and Root-Motion Extraction
 
-- [ ] `RawTrack!T` (float … float4, quaternion), `raw_track_utils`, `TrackBuilder`,
+- [x] `RawTrack!T` (float … float4, quaternion), `raw_track_utils`, `TrackBuilder`,
       `TrackOptimizer`; `saveTrack!T` from OZ-15.
-- [ ] `MotionExtractor`: position / rotation components, reference (`absolute`, `skeleton`,
+- [x] `MotionExtractor`: position / rotation components, reference (`absolute`, `skeleton`,
       `animation`), bake, loop; writes `<stem>_<clip>_motion_track.ozz`.
-- [ ] `motion` settings and CLI flags.
+- [x] `motion` settings and CLI flags.
 
 **DoD:** byte-identical to `gltf2ozz` with motion extraction enabled (defaults, bake off, loop on);
 `MotionBlendingJob` driven by the D-extracted tracks moves the entity like the upstream tracks.
+
+**Delivered:** tracks, motion and the glTF `motion` / `motion_loop` sets match upstream byte for
+byte (libm `cosf`/`sinf`/`atan2f`/`asinf` called through `core.stdc.math`, as the oracle does), so
+`MotionBlendingJob` sees the same tracks. The track, builder and optimizer ports share one module
+(`offline.raw_track`) instead of the four planned. Upstream's user-property tracks
+(`tracks.properties`) are not imported: glTF has none.
 
 ### 15.7 Phase dependencies
 
@@ -1138,3 +1144,7 @@ OZ-22 extend the settings afterwards.
 3. No C/C++ code in the engine build and no new dub dependencies.
 4. Offline code is never reached from the frame path; `--assert-no-gc` passes.
 5. `.ozz` archives produced by upstream tools, including `fbx2ozz`, still load unchanged.
+
+**Result (2026-12-02):** all five criteria met. Every vendored glTF × setting set (9 sets) and
+every synthetic oracle case is byte-identical with no compiler-induced exception; the offline
+modules live under `engine.animation.offline`, outside the frame path (`--assert-no-gc` passes).

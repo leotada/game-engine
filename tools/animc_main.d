@@ -2,7 +2,14 @@
 ///
 ///   dawnforge-animc --file=<model.gltf|glb> [--out=<dir>] [--clip=<wildcard>]
 ///                   [--sampling-rate=<hz>] [--iframe-interval=<s>] [--no-optimize]
-///                   [--tolerance=<m>] [--distance=<m>] [--additive[=skeleton]] [--upstream-names]
+///                   [--tolerance=<m>] [--distance=<m>] [--additive[=skeleton]]
+///                   [--motion[=<joint>]] [--motion-position=<xyz>] [--motion-rotation=<xyz>]
+///                   [--motion-reference=absolute|skeleton|animation] [--motion-no-bake] [--motion-loop]
+///                   [--upstream-names]
+///
+/// `--motion` extracts root motion (joint 0, or the first joint matching `<joint>`) into
+/// `<stem>_<clip>_motion_track.ozz` (position then rotation track); defaults: position `xz`,
+/// rotation `y` (yaw), skeleton reference, baked out of the clip, no loop.
 ///
 /// `--additive` writes delta clips for additive blending, against each track's first key, or
 /// against the skeleton rest pose with `--additive=skeleton`.
@@ -13,7 +20,7 @@
 module animc_main;
 
 import engine.animation.offline.gltf_import : importGltfAnimations;
-import engine.animation.offline.settings : AdditiveReference, AnimImportSettings;
+import engine.animation.offline.settings : AdditiveReference, AnimImportSettings, MotionReference;
 import std.conv : to;
 import std.path : baseName, dirName, stripExtension;
 import std.stdio : stderr, writeln;
@@ -21,7 +28,10 @@ import std.string : startsWith;
 
 enum usage = "usage: dawnforge-animc --file=<model.gltf|glb> [--out=<dir>] [--clip=<wildcard>]\n"
     ~ "       [--sampling-rate=<hz>] [--iframe-interval=<s>] [--no-optimize]\n"
-    ~ "       [--tolerance=<m>] [--distance=<m>] [--additive[=skeleton]] [--upstream-names]";
+    ~ "       [--tolerance=<m>] [--distance=<m>] [--additive[=skeleton]]\n"
+    ~ "       [--motion[=<joint>]] [--motion-position=<xyz>] [--motion-rotation=<xyz>]\n"
+    ~ "       [--motion-reference=absolute|skeleton|animation] [--motion-no-bake] [--motion-loop]\n"
+    ~ "       [--upstream-names]";
 
 int main(string[] args) {
     string file, outDir;
@@ -44,6 +54,20 @@ int main(string[] args) {
                 custom.additive = true;
                 custom.additiveReference = AdditiveReference.skeleton;
             }
+            else if (a == "--motion") custom.motion.enable = true;
+            else if (a.startsWith("--motion=")) {
+                custom.motion.enable = true;
+                custom.motion.jointName = value("--motion=");
+            }
+            else if (a.startsWith("--motion-position=")) custom.motion.position.components = value("--motion-position=");
+            else if (a.startsWith("--motion-rotation=")) custom.motion.rotation.components = value("--motion-rotation=");
+            else if (a.startsWith("--motion-reference=")) {
+                immutable r = value("--motion-reference=").to!MotionReference;
+                custom.motion.position.reference = r;
+                custom.motion.rotation.reference = r;
+            }
+            else if (a == "--motion-no-bake") custom.motion.position.bake = custom.motion.rotation.bake = false;
+            else if (a == "--motion-loop") custom.motion.position.loop = custom.motion.rotation.loop = true;
             else if (a == "--upstream-names") upstreamNames = true;
             else if (a == "--help" || a == "-h") { writeln(usage); return 0; }
             else { stderr.writeln("unknown option: ", a, "\n", usage); return 2; }
@@ -67,6 +91,9 @@ int main(string[] args) {
     s.distance = custom.distance;
     s.additive = custom.additive;
     s.additiveReference = custom.additiveReference;
+    immutable motionFile = s.motion.filename;
+    s.motion = custom.motion;
+    s.motion.filename = motionFile;
 
     string message;
     string[] written;

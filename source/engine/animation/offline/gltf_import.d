@@ -14,12 +14,15 @@ import engine.animation.offline.additive_builder : buildAdditive, restPoseTransf
 import engine.animation.offline.animation_builder : buildAnimation;
 import engine.animation.offline.animation_optimizer;
 import engine.animation.offline.fmath : sqrtf, toAffine;
+import engine.animation.offline.motion_extractor : MotionExtractor;
 import engine.animation.offline.raw_animation;
 import engine.animation.offline.raw_animation_utils : FixedRateSamplingTime;
 import engine.animation.offline.raw_skeleton;
+import engine.animation.offline.raw_track;
 import engine.animation.offline.settings;
 import engine.animation.offline.skeleton_builder : buildSkeleton;
 import engine.animation.skeleton;
+import engine.animation.track : Float3Track, QuaternionTrack, Track, saveTrack;
 import std.json;
 
 @safe:
@@ -292,8 +295,9 @@ struct GltfDoc {
             if (!importAnimation(a, skeleton, settings.samplingRate, anim, message)) return false;
             anim.name = a.name;
             if (settings.motion.enable) {
-                message = "glTF import: root-motion extraction is not supported yet";
-                return false;
+                RawAnimation baked;
+                if (!extractMotion(anim, skeleton, settings.motion, files, baked, message)) return false;
+                anim = baked;
             }
             if (!exportAnimation(anim, skeleton, settings, files, message)) return false;
         }
@@ -693,6 +697,78 @@ Quat normalize(Quat q) pure nothrow @nogc {
     return Quat(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
 }
 
+// --- Motion (import2ozz_track.cc `ProcessMotionTrack`) ----------------------------------------
+
+MotionExtractor.Settings extractorSettings(const MotionComponentSettings c) pure nothrow @nogc {
+    bool has(char ch) {
+        foreach (x; c.components) if (x == ch) return true;
+        return false;
+    }
+    return MotionExtractor.Settings(has('x'), has('y'), has('z'), c.reference, c.bake, c.loop);
+}
+
+bool buildMotionTrack(T)(ref const RawTrack!T src, const MotionComponentSettings c, out Track!T track,
+                         ref string message) {
+    RawTrack!T raw;
+    if (c.optimize) {
+        if (!optimizeTrack!T(c.tolerance, src, raw)) {
+            message = "Failed to optimize motion track.";
+            return false;
+        }
+    } else {
+        raw.name = src.name;
+        raw.keyframes = src.keyframes.dup;
+    }
+    if (!buildTrack(raw, track)) {
+        message = "Failed to build motion track.";
+        return false;
+    }
+    return true;
+}
+
+bool extractMotion(ref const RawAnimation anim, ref const Skeleton skeleton, const MotionSettings m,
+                   ref ImportedFile[] files, out RawAnimation baked, ref string message) {
+    if (skeleton.numJoints == 0) {
+        message = "No joints found in skeleton.";
+        return false;
+    }
+    MotionExtractor extractor;
+    extractor.positionSettings = extractorSettings(m.position);
+    extractor.rotationSettings = extractorSettings(m.rotation);
+    if (m.jointName.length) {
+        bool found;
+        foreach (i; 0 .. skeleton.numJoints) {
+            if (wildcardMatch(skeleton.jointName(i), m.jointName)) {
+                extractor.rootJoint = i;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            message = "Root joint \"" ~ m.jointName ~ "\" not found in skeleton.";
+            return false;
+        }
+    }
+    immutable jointName = skeleton.jointName(extractor.rootJoint).idup;
+    RawFloat3Track rawPosition;
+    rawPosition.name = jointName ~ "-position";
+    RawQuaternionTrack rawRotation;
+    rawRotation.name = jointName ~ "-rotation";
+    if (!extractor.extract(anim, skeleton, rawPosition, rawRotation, baked)) {
+        message = "Failed to extract motion track.";
+        return false;
+    }
+    Float3Track position;
+    QuaternionTrack rotation;
+    if (!buildMotionTrack(rawPosition, m.position, position, message)) return false;
+    if (!buildMotionTrack(rawRotation, m.rotation, rotation, message)) return false;
+    OutputArchive ar;
+    saveTrack(ar, position);
+    saveTrack(ar, rotation);
+    files ~= ImportedFile(buildFilename(m.filename, anim.name), ar.data);
+    return true;
+}
+
 // --- Export (import2ozz_anim.cc `Export`) --------------------------------------------------------
 
 bool exportAnimation(ref RawAnimation raw, ref const Skeleton skeleton, const AnimImportSettings settings,
@@ -752,6 +828,12 @@ version (unittest) {
             case "iframe0": s.iframeInterval = 0; break;
             case "rate60": s.samplingRate = 60; break;
             case "additive_anim": s.additive = true; break;
+            case "motion": s.motion.enable = true; break;
+            case "motion_loop":
+                s.motion.enable = true;
+                s.motion.position = MotionComponentSettings("xyz", MotionReference.absolute, false, true);
+                s.motion.rotation = MotionComponentSettings("y", MotionReference.animation, false, true);
+                break;
             case "additive_skel":
                 s.additive = true;
                 s.additiveReference = AdditiveReference.skeleton;
@@ -789,7 +871,7 @@ version (unittest) {
 
 unittest {
     foreach (model; models) {
-        foreach (set; ["default", "no_optimize", "iframe0", "rate60", "override", "additive_anim", "additive_skel"]) checkSet(model, set);
+        foreach (set; ["default", "no_optimize", "iframe0", "rate60", "override", "additive_anim", "additive_skel", "motion", "motion_loop"]) checkSet(model, set);
     }
 }
 

@@ -61,6 +61,8 @@ void main() @trusted
             || rel.canFind("animation/io/archive_writer.d")
             // Offline pipeline (plan §15): import-time raw data, never in engine storage.
             || rel.canFind("animation/offline/")
+            // Unit-test fixture readers (oracle dumps); compiled only into test builds' callers.
+            || rel.canFind("animation/testing.d")
             || rel.canFind("attrs.d"))
             continue;
 

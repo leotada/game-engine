@@ -186,7 +186,8 @@ with the defaults on first scan):
 | `optimize`, `tolerance`, `distance` | `true`, `0.001`, `0.1` | keyframe reduction: max error (m) measured at `distance` (m) from each joint |
 | `overrides` | `[]` | per-joint `{name, tolerance, distance}`, first matching pattern wins |
 | `additive`, `additiveReference` | `false`, `"animation"` | write delta clips for `BlendingJob` additive layers, against each track's first key or the skeleton rest pose (`"skeleton"`) |
-| `motion` | off | root-motion extraction (OZ-22) |
+| `motion.enable`, `motion.jointName` | `false`, `""` (joint 0) | extract root motion into `<stem>_<clip>_motion_track.ozz` (a float3 position track then a quaternion rotation track, for `MotionBlendingJob`) |
+| `motion.position` / `motion.rotation` | `"xz"` / `"y"`, `"skeleton"`, bake, no loop | per component: `components`, `reference` (`absolute` / `skeleton` / `animation`), `bake` (remove the motion from the clip), `loop`, `optimize`, `tolerance` |
 
 From code: `importGltfAnimations(path, AnimImportSettings.forStem(stem), outDir, message, written)`
 (`engine.animation.offline`); from the shell: `dawnforge-animc --file=model.gltf` (§6).
@@ -199,7 +200,7 @@ From code: `importGltfAnimations(path, AnimImportSettings.forStem(stem), outDir,
 | `dub run --config=anim` / `anim-bench` | headless demo / benchmark (`--assert-no-gc`) |
 | `tools/ozz/bench.sh` | LDC benchmark |
 | `tools/ozz/golden/` | C++ golden generator (see its README) |
-| `dub build --config=animc` | `dawnforge-animc --file=<gltf> [--out=<dir>] [--clip=] [--sampling-rate=] [--iframe-interval=] [--no-optimize] [--tolerance=] [--distance=] [--additive[=skeleton]] [--upstream-names]`: native glTF → `.ozz` |
+| `dub build --config=animc` | `dawnforge-animc --file=<gltf> [--out=<dir>] [--clip=] [--sampling-rate=] [--iframe-interval=] [--no-optimize] [--tolerance=] [--distance=] [--additive[=skeleton]] [--motion[=<joint>]] [--motion-position=xyz] [--motion-rotation=xyz] [--motion-reference=] [--motion-no-bake] [--motion-loop] [--upstream-names]`: native glTF → `.ozz` |
 | Editor, Project panel | with a `.gltf`/`.glb` selected, **Import animations** re-runs the native importer with the `.meta` settings |
 
 ## 7. GPU skinning

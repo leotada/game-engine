@@ -22,6 +22,39 @@ struct RawCase {
     RawSkeleton skeleton;
     RawAnimation animation;
     float[] params;
+
+    /// Track section (kinds 3..7: float, float2, float3, float4, quaternion), values flattened.
+    uint trackKind;
+    string trackName;
+    ubyte[] trackInterpolations;
+    float[] trackRatios;
+    float[] trackValues;
+
+    /// The track section as a `RawTrack!T`.
+    auto track(T)() const {
+        import engine.animation.math.scalar : Quat, Vec2, Vec3, Vec4;
+        import engine.animation.offline.raw_track : RawTrack, RawTrackInterpolation;
+        static if (is(T == float)) enum uint n = 1, kind = 3;
+        else static if (is(T == Vec2)) enum uint n = 2, kind = 4;
+        else static if (is(T == Vec3)) enum uint n = 3, kind = 5;
+        else static if (is(T == Vec4)) enum uint n = 4, kind = 6;
+        else enum uint n = 4, kind = 7;
+        assert(trackKind == kind, "track section of another type");
+        RawTrack!T t;
+        t.name = trackName;
+        t.keyframes.length = trackRatios.length;
+        foreach (i, ref k; t.keyframes) {
+            k.interpolation = cast(RawTrackInterpolation) trackInterpolations[i];
+            k.ratio = trackRatios[i];
+            const v = trackValues[i * n .. (i + 1) * n];
+            static if (is(T == float)) k.value = v[0];
+            else static if (is(T == Vec2)) k.value = Vec2(v[0], v[1]);
+            else static if (is(T == Vec3)) k.value = Vec3(v[0], v[1], v[2]);
+            else static if (is(T == Vec4)) k.value = Vec4(v[0], v[1], v[2], v[3]);
+            else k.value = Quat(v[0], v[1], v[2], v[3]);
+        }
+        return t;
+    }
 }
 
 /// Parses a `.raw` oracle dump.
@@ -71,6 +104,17 @@ RawCase readRawCase(string name) @safe {
                     foreach (ref k; t.rotations) { k.time = f(); k.value = q(); }
                     t.scales = new ScaleKey[ar.read!uint()];
                     foreach (ref k; t.scales) { k.time = f(); k.value = v3(); }
+                }
+                break;
+            case 3: .. case 7:
+                immutable uint n = kind == 3 ? 1 : kind == 4 ? 2 : kind == 5 ? 3 : 4;
+                c.trackKind = kind;
+                c.trackName = str();
+                immutable count = ar.read!uint();
+                foreach (i; 0 .. count) {
+                    c.trackInterpolations ~= ar.read!ubyte();
+                    c.trackRatios ~= f();
+                    foreach (k; 0 .. n) c.trackValues ~= f();
                 }
                 break;
             case 100:

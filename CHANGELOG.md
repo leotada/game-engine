@@ -32,6 +32,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Additive animation import (OZ-21).** `buildAdditive` (delta to the first key or to the skeleton
   rest pose), the `additive` / `additiveReference` import settings and `dawnforge-animc
   --additive[=skeleton]`, byte-identical to upstream.
+- **Offline tracks and root-motion extraction (OZ-22).** `RawTrack!T` with sampling, keyframe
+  reduction and `buildTrack`, plus `MotionExtractor`; glTF imports can write
+  `<stem>_<clip>_motion_track.ozz` (`motion` settings, `dawnforge-animc --motion…`). This completes
+  the pure-D glTF offline pipeline (plan §15), byte-identical to upstream `gltf2ozz`.
 
 ### Changed
 
