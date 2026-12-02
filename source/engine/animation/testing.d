@@ -16,9 +16,11 @@ const(ubyte)[] loadFixture(string name) @trusted {
 /// Inputs of one offline-pipeline oracle case (`assets/animation/test/offline/synthetic/*.raw`,
 /// format documented in `tools/ozz/golden/offline_gen.cc`).
 struct RawCase {
+    import engine.animation.offline.raw_animation : RawAnimation;
     import engine.animation.offline.raw_skeleton : RawSkeleton;
 
     RawSkeleton skeleton;
+    RawAnimation animation;
     float[] params;
 }
 
@@ -55,6 +57,21 @@ RawCase readRawCase(string name) @safe {
             case 1:
                 c.skeleton.roots = new RawJoint[ar.read!uint()];
                 foreach (ref r; c.skeleton.roots) r = joint();
+                break;
+            case 2:
+                import engine.animation.offline.raw_animation : RawJointTrack, RotationKey,
+                    ScaleKey, TranslationKey;
+                c.animation.duration = f();
+                c.animation.name = str();
+                c.animation.tracks = new RawJointTrack[ar.read!uint()];
+                foreach (ref t; c.animation.tracks) {
+                    t.translations = new TranslationKey[ar.read!uint()];
+                    foreach (ref k; t.translations) { k.time = f(); k.value = v3(); }
+                    t.rotations = new RotationKey[ar.read!uint()];
+                    foreach (ref k; t.rotations) { k.time = f(); k.value = q(); }
+                    t.scales = new ScaleKey[ar.read!uint()];
+                    foreach (ref k; t.scales) { k.time = f(); k.value = v3(); }
+                }
                 break;
             case 100:
                 c.params = new float[ar.read!uint()];

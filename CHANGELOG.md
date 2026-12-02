@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   over four Khronos samples) and its fixtures are committed under `assets/animation/test/`.
 - **Offline skeleton building (OZ-16).** `engine.animation.offline`: `RawSkeleton` (joint tree) and
   `buildSkeleton`, byte-identical to upstream's `SkeletonBuilder`.
+- **Offline animation building (OZ-17).** `RawAnimation` and `buildAnimation` (key fix-up, sorting,
+  compression, iframes), byte-identical to upstream's `AnimationBuilder`.
 
 ### Changed
 

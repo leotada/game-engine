@@ -25,6 +25,13 @@ private ulong newUid() @trusted nothrow @nogc {
     return atomicOp!"+="(nextUid_, 1);
 }
 
+/// A fresh process-unique clip id, for animations built in memory (offline builder).
+/// Declared `pure` like upstream's allocation-free builder; the counter is the only side effect.
+package(engine.animation) ulong newAnimationUid() @trusted pure nothrow @nogc {
+    alias Fn = ulong function() pure nothrow @nogc @safe;
+    return (cast(Fn) &newUid)();
+}
+
 /// Per-component (translation / rotation / scale) key sequencing data.
 struct KeyframesCtrl {
     /// Index into `Animation.timepoints` for each key.
