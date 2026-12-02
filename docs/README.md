@@ -146,14 +146,13 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | [plan-decals-v2.md](plan-decals-v2.md) | 3k | Done | Decal parallax, group quotas, trails, cutout holes |
 | [plan-viatura-rendering.md](plan-viatura-rendering.md) | 2k | Done (Hi-Z evaluated, left out) | Opt-in rendering features requested by Viatura VI (#14) |
 
-### Research, history and external requests
+### Research and history
 
 | Doc | ~tok | Status | Note |
 |:---|---:|:---|:---|
 | [incremental-gc-research.md](incremental-gc-research.md) | 7k | Research | GC pause research and benchmarks; rules derived from it are in [gc-policy.md](gc-policy.md) |
 | [physics-box3d-benchmark.md](physics-box3d-benchmark.md) | 1k | History | JPH-D vs Box3D benchmark behind the physics migration |
 | [jph-port-plan.md](jph-port-plan.md) | 3k | **Cancelled** | Jolt → D port, replaced by Box3D |
-| [Lacunas da Engine.md](Lacunas%20da%20Engine.md) | 8k | External, snapshot 2026-11-17 | Engine gaps found by the game "Echoes of the Outpost" (E1–E23). **Portuguese**, predates the English rule; check the code before trusting an item's state |
 
 ## Plan conventions
 
