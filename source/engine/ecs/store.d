@@ -8,6 +8,9 @@ import engine.core.pod : isPod, Pod;
 
 alias EntityId = uint;
 
+/// Sentinel: no entity (invalid / empty entity slot).
+enum EntityId noEntity = EntityId.max;
+
 /// Generational entity handle pairing a dense `EntityId` slot with its generation counter.
 struct EntityHandle {
     EntityId id = EntityId.max;
