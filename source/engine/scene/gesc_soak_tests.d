@@ -21,7 +21,7 @@ import std.json : parseJSON;
 
 import engine.assets.pak : buildAssetPak, mountAssetPak, PakInput, unmountAssetPak;
 import engine.ecs.scene_world : SceneWorld;
-import engine.editor.components : Visual;
+import engine.runtime.components : Visual;
 import engine.math.vec : Vec3;
 import engine.scene.chunk_binary : encodeChunk;
 import engine.scene.chunk_components : encodeChunkWithComponents;

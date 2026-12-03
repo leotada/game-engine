@@ -10,7 +10,7 @@ import std.math : cos, PI;
 import bindings.wgpu;
 import engine.core.log;
 import engine.core.podbuf : PodBuffer;
-import engine.editor.components : MAX_REFLECTION_PROBES, ReflectionProbe;
+import engine.runtime.components : MAX_REFLECTION_PROBES, ReflectionProbe;
 import engine.gpu.buffer;
 import engine.gpu.clustered : DECAL_RECORD_SIZE, ClusteredLightCuller, computeClusterZParams;
 import engine.gpu.context : GpuContext;

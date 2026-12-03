@@ -1,12 +1,12 @@
 /// Editor selection state — single + multi-select (ED-8).
 module engine.editor.selection;
 
-import engine.ecs.store : EntityId;
+import engine.ecs.store : EntityId, noEntity;
 
 @safe:
 
 /// Sentinel: nothing selected.
-enum EntityId noSelection = EntityId.max;
+alias noSelection = noEntity;
 
 /// Multi-entity selection with a designated primary (inspector / gizmo pivot).
 struct Selection {

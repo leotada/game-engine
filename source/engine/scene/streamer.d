@@ -16,7 +16,7 @@ import engine.core.pod : isPod, Pod;
 import engine.core.strings : StringId, StringTable;
 import engine.ecs.scene_world : SceneWorld;
 import engine.ecs.store : EntityHandle, EntityId;
-import engine.editor.scene_load : SceneLoadOptions;
+import engine.runtime.scene_load : SceneLoadOptions;
 import engine.graphics.model : GltfAsset;
 import engine.graphics.texture : Texture;
 import engine.math.bounds : Aabb;
@@ -1157,7 +1157,7 @@ private void freeDecodedBuffers(ref DecodedChunkJob job) nothrow @nogc @trusted 
 @("streamer.soak100Cycles9Km2") @safe unittest {
     import std.file : mkdirRecurse, rmdirRecurse, write;
     import std.format : format;
-    import engine.editor.components : Visual;
+    import engine.runtime.components : Visual;
     import engine.scene.graph : Transform;
     import engine.scene.scene_file :
         ChunkManifest, saveSceneFile, SceneAssetLink, SceneCellBounds,
@@ -1260,7 +1260,7 @@ version (unittest) {
 @("streamer.gescChunksWithUserBlocks") @safe unittest {
     import std.file : exists, mkdirRecurse, rmdirRecurse, write;
     import std.format : format;
-    import engine.editor.components : Visual;
+    import engine.runtime.components : Visual;
     import engine.scene.chunk_binary : encodeChunk, GescBlockHandler, GescUserBlock;
     import engine.scene.graph : Transform;
     import engine.scene.scene_file : ChunkManifest, SceneCellBounds, SceneChunkDescriptor, SceneEntityData;
@@ -1335,7 +1335,7 @@ version (unittest) {
     import std.file : exists, mkdirRecurse, rmdirRecurse, write;
     import std.format : format;
     import engine.assets.pak : buildAssetPak, mountAssetPak, PakInput, unmountAssetPak;
-    import engine.editor.components : Visual;
+    import engine.runtime.components : Visual;
     import engine.scene.chunk_binary : encodeChunk;
     import engine.scene.graph : Transform;
     import engine.scene.scene_file : ChunkManifest, SceneCellBounds, SceneChunkDescriptor, SceneEntityData, saveSceneFile;
@@ -1425,7 +1425,7 @@ version (unittest) {
 @("streamer.gescDecodeIsGcFreeAndLeakFree") @safe unittest {
     import std.file : exists, mkdirRecurse, rmdirRecurse, write;
     import std.format : format;
-    import engine.editor.components : Visual;
+    import engine.runtime.components : Visual;
     import engine.scene.chunk_binary : encodeChunk, GescBlockHandler, GescUserBlock;
     import engine.scene.chunk_binary_nogc : gescNoGcLiveAllocations;
     import engine.scene.graph : Transform;

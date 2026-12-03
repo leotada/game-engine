@@ -20,7 +20,7 @@ import std.file : exists;
 import engine.assets.asset_file : loadAssetFile;
 import engine.assets.gltf : parseGltfDocument;
 import engine.ecs.scene_world : SceneWorld;
-import engine.editor.components : PhysicsBody, Visual;
+import engine.runtime.components : PhysicsBody, Visual;
 import engine.math.vec : Vec3;
 import engine.scene.graph : Transform;
 import engine.scene.scene_file : SceneFile, loadSceneFile, validateScene;

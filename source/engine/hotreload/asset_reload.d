@@ -28,7 +28,7 @@ import std.path : baseName, buildNormalizedPath, extension;
 import std.string : endsWith, toLower;
 import engine.core.log : err, info, warn;
 import engine.ecs.scene_world : SceneWorld;
-import engine.editor.scene_renderer : SceneRenderer;
+import engine.runtime.scene_renderer : SceneRenderer;
 import engine.gpu.context : GpuContext;
 import engine.graphics.texture : Texture, TextureDesc;
 import engine.hotreload.tunables : TunableRegistry, isTunablePath;
@@ -401,7 +401,7 @@ version (unittest) private string assetReloadTestDir() @trusted {
 @("assetReload.prefabTunableSceneDispatch") @trusted unittest {
     import std.file : rmdirRecurse, write;
     import engine.ecs.store : EntityId;
-    import engine.editor.scene_load : collectSubtreeEntities;
+    import engine.runtime.scene_load : collectSubtreeEntities;
     import engine.math.vec : Vec3;
     import engine.scene.graph : Transform;
     import engine.scene.prefab : PrefabInstance, instantiatePrefab, savePrefabFile;

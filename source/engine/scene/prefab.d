@@ -10,8 +10,8 @@ import engine.ecs.scene_world : SceneWorld;
 import engine.math.vec : Vec3;
 import engine.project.asset_ref : AssetGuid;
 import engine.reflect.attrs : component, export_;
-import engine.editor.components : MaterialOverride, Name, Parent, PhysicsBody, Visual, noParent;
-import engine.editor.scene_load :
+import engine.runtime.components : MaterialOverride, Name, Parent, PhysicsBody, Visual, noParent;
+import engine.runtime.scene_load :
     SceneLoadOptions, collectSubtreeEntities, lightFromData, lightToData, loadSceneAdditive, materialFromData,
     materialToData, physicsFromData, physicsToData, subtreeToSceneFile;
 import engine.math.quat : Quat;

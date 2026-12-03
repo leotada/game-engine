@@ -30,7 +30,7 @@ import std.json : JSONValue;
 import engine.core.strings : StringId, StringTable;
 import engine.ecs.scene_world : SceneWorld;
 import engine.ecs.store : EntityId;
-import engine.editor.scene_load : SceneLoadOptions, SceneLoadResult, loadSceneAdditive;
+import engine.runtime.scene_load : SceneLoadOptions, SceneLoadResult, loadSceneAdditive;
 import engine.math.vec : Vec3;
 import engine.reflect.descriptor;
 import engine.reflect.serialize : deserializeComponent, serializeComponent;

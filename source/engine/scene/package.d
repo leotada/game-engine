@@ -1,6 +1,6 @@
 /// Scene management — camera, graph, lights, and batched 3D renderers.
-/// Scene disk format (`*.scene.json`) lives here; EditorWorld spawn/load is
-/// in `engine.editor.scene_load` (opt-in via `import engine.editor;`).
+/// Scene disk format (`*.scene.json`) lives here; world spawn/load is
+/// in `engine.runtime.scene_load` (re-exported by `engine.editor`).
 module engine.scene;
 
 public import engine.scene.camera;

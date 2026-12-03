@@ -23,7 +23,7 @@ import core.stdc.string : memcpy, memset;
 import std.json : JSONValue, parseJSON;
 
 import engine.assets.zstd : zstdContentSize, zstdDecompress;
-import engine.editor.scene_load : SceneLoadOptions, SceneLoadResult, loadSceneAdditive;
+import engine.runtime.scene_load : SceneLoadOptions, SceneLoadResult, loadSceneAdditive;
 import engine.ecs.scene_world : SceneWorld;
 import engine.math.vec : Vec3;
 import engine.scene.chunk_binary;
@@ -705,7 +705,7 @@ version (unittest) {
 }
 
 @("chunkNoGc.applyMatchesGcApply") unittest {
-    import engine.editor.components : Visual;
+    import engine.runtime.components : Visual;
     import engine.scene.graph : Transform;
     auto files = nogcFiles();
     foreach (name; ["columnsJson", "binary"]) {
@@ -831,7 +831,7 @@ version (unittest) {
     import std.file : dirEntries, read, SpanMode;
     import std.process : environment;
     import std.stdio : writefln;
-    import engine.editor.components : Visual;
+    import engine.runtime.components : Visual;
     import engine.scene.graph : Transform;
     immutable dir = environment.get("GESC_BENCH_DIR", "");
     if (dir.length == 0)

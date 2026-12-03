@@ -8,12 +8,6 @@ import engine.assets.gltf : GltfMesh, parseGltfMesh;
 import engine.core.log : err, info, warn;
 import engine.core.strings : StringId;
 import engine.devtools.gizmos : GizmoRenderer;
-import engine.editor.components :
-    PhysicsBody, PhysicsMotion, PhysicsShapeKind, Visual, VisualKind,
-    isMeshDynamicForbidden, refuseMeshDynamic, worldMatrix;
-import engine.editor.physics_sim :
-    PhysicsAssetGeometry, PhysicsAssetResolver, PhysicsSimSession,
-    trySetPhysicsShapeMotion;
 import engine.editor.picking : entityWorldAabb;
 import engine.editor.ui :
     UiContext, button, checkbox, combo, label, separator, sliderFloat;
@@ -22,6 +16,13 @@ import engine.graphics.types : Color4;
 import engine.math.mat : Mat4;
 import engine.math.vec : Vec3;
 import engine.physics.world : PhysicsWorld;
+import engine.runtime.components :
+    PhysicsBody, PhysicsMotion, PhysicsShapeKind, Visual, VisualKind,
+    isMeshDynamicForbidden, refuseMeshDynamic, worldMatrix;
+public import engine.runtime.physics_sim : loadPhysicsAssetGeometry, makeAssetResolver;
+import engine.runtime.physics_sim :
+    PhysicsAssetGeometry, PhysicsAssetResolver, PhysicsSimSession,
+    trySetPhysicsShapeMotion;
 import engine.scene.graph : Transform;
 
 @safe:
@@ -287,60 +288,6 @@ bool bakeHullForEntity(string assetPath, ref const PhysicsBody pb, Visual visual
         return false;
     immutable maxV = pb.maxHullVertices > 0 ? pb.maxHullVertices : 64;
     return bakeConvexHullToAsset(assetPath, points, maxV);
-}
-
-/// Load hull + triangle mesh CPU data from a `*.asset.json` path.
-bool loadPhysicsAssetGeometry(string assetPath, ref PhysicsAssetGeometry outGeo) {
-    outGeo = PhysicsAssetGeometry.init;
-    AssetFile asset;
-    try {
-        asset = loadAssetFile(assetPath);
-    } catch (Exception e) {
-        warn("loadPhysicsAssetGeometry: ", e.msg);
-        return false;
-    }
-
-    outGeo.maxHullVertices = asset.collision.hasConvexHull
-        ? asset.collision.convexHull.maxVertexCount
-        : 64;
-
-    if (asset.collision.hasConvexHull && asset.hullPoints().length > 0) {
-        auto hp = asset.hullPoints();
-        outGeo.hullPoints.length = hp.length;
-        foreach (i, p; hp)
-            outGeo.hullPoints[i] = Vec3(p[0], p[1], p[2]);
-    }
-
-    string meshPath = asset.collisionMeshPath();
-    if (meshPath.length == 0)
-        meshPath = asset.renderGltfPath();
-    if (meshPath.length == 0)
-        return outGeo.hullPoints.length > 0;
-
-    try {
-        auto mesh = parseGltfMesh(meshPath);
-        outGeo.meshVertices.length = mesh.vertices.length;
-        foreach (i, v; mesh.vertices)
-            outGeo.meshVertices[i] = Vec3(v.pos[0], v.pos[1], v.pos[2]);
-        outGeo.meshIndices.length = mesh.indices.length;
-        foreach (i, idx; mesh.indices)
-            outGeo.meshIndices[i] = cast(int) idx;
-    } catch (Exception e) {
-        warn("loadPhysicsAssetGeometry mesh: ", e.msg);
-        return outGeo.hullPoints.length > 0;
-    }
-    return true;
-}
-
-/// Build a `PhysicsAssetResolver` that loads geometry via `loadPhysicsAssetGeometry`
-/// using paths from `world.strings`.
-PhysicsAssetResolver makeAssetResolver(W)(ref W world) {
-    return (StringId pathId, ref PhysicsAssetGeometry geo) {
-        if (pathId.isNull)
-            return false;
-        auto path = world.strings.get(pathId).idup;
-        return loadPhysicsAssetGeometry(path, geo);
-    };
 }
 
 /// Unique object-space positions from a glTF (for hull bake).

@@ -1,53 +1,16 @@
 /// Demo level shared by the editor and library tests: static floor, falling cube, game camera.
 module engine.editor.demo_level;
 
-import std.math : PI;
-
 import engine.ecs.store : EntityId;
-import engine.editor.components :
-    Camera3D, MaterialOverride, Name, PhysicsBody, PhysicsMotion, PhysicsShapeKind,
-    Visual, VisualKind, defaultHalfExtents, worldPosition;
 import engine.editor.selection : Selection, noSelection;
 import engine.math.vec : Vec3;
-import engine.scene.camera : Camera;
+import engine.runtime.components :
+    Camera3D, MaterialOverride, Name, PhysicsBody, PhysicsMotion, PhysicsShapeKind,
+    Visual, VisualKind, defaultHalfExtents;
+public import engine.runtime.scene_renderer : findCurrentCamera, sceneCameraToGpu;
 import engine.scene.graph : Transform;
 
 @safe:
-
-/// GPU lens for the entity `Camera3D` on `id`. Looks along local -Z.
-Camera sceneCameraToGpu(W)(ref W world, EntityId id, float viewW, float viewH) {
-    Camera3D lens = Camera3D.init;
-    Transform xform = Transform.init;
-    if (world.alive(id)) {
-        if (world.has!Camera3D(id))
-            lens = world.get!Camera3D(id);
-        if (world.has!Transform(id))
-            xform = world.get!Transform(id);
-    }
-    float aspect = 16.0f / 9.0f;
-    if (viewH > 1.0f)
-        aspect = viewW / viewH;
-    immutable fov = lens.fovYDeg * (cast(float) PI / 180.0f);
-    Camera cam = Camera.create(fov, aspect, lens.nearPlane, lens.farPlane);
-    immutable eye = world.alive(id) && world.has!Transform(id)
-        ? worldPosition(world, id)
-        : xform.position;
-    immutable q = xform.rotation;
-    cam.up = q.rotate(Vec3(0, 1, 0));
-    cam.lookAt(eye, eye + q.rotate(Vec3(0, 0, -1)));
-    return cam;
-}
-
-/// First `Camera3D` with `current != 0`, or `noSelection`.
-EntityId findCurrentCamera(W)(ref W world) {
-    foreach (e; world.query!Camera3D()) {
-        if (!world.alive(e))
-            continue;
-        if (world.get!Camera3D(e).current != 0)
-            return e;
-    }
-    return noSelection;
-}
 
 /// Clears the world and spawns Chão (static plane), Cubo (dynamic), and Câmera (current).
 /// Selects the cube. Does not push undo commands.

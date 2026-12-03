@@ -7,7 +7,7 @@ import std.math : sin, cos, atan2, sqrt, PI;
 import engine.app;
 import engine.assets.gltf : loadGltfPbr;
 import engine.core.log;
-import engine.editor.components : ReflectionProbe;
+import engine.runtime.components : ReflectionProbe;
 import engine.gpu.buffer;
 import engine.gpu.shadow;
 import engine.gpu.text;
