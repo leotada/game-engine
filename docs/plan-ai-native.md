@@ -1,6 +1,6 @@
 # Plan: AI-Native, Code-First Engine Architecture
 
-> **Status:** in progress (AI-0, AI-1 done) · Priority: high · See [roadmap.md](roadmap.md)
+> **Status:** in progress (AI-0, AI-1, AI-2 done) · Priority: high · See [roadmap.md](roadmap.md)
 
 ## Objective
 

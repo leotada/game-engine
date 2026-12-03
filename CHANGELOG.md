@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **KDL scene format (`*.dfscene`) & reflection-driven validation (`AI-2`).** Added pure-D
+  `@safe` KDL subset parser/formatter (`engine.scene.kdl`) with exact 1-based `SourceSpan`
+  tracking, `SceneFile` ↔ KDL mapper (`engine.scene.scene_kdl`) with inline strings, nested
+  hierarchy, Euler `rot=(p,y,r)` ↔ `Quat.fromEulerYXZ` conversion, and omitted defaults, plus
+  reflection schema extractor (`engine.reflect.schema`) and `@choices` UDA
+  (`engine.reflect.attrs`). Switched `engine.scene.scene_file`, `chunk_binary`, `gesc`,
+  `player_main`, and `asset_reload`/`asset_db` to `.dfscene` (removing legacy `scene.json`
+  v1/v2 compatibility per user direction), wired `df scene validate|fmt|schema`, created
+  `assets/scenes/arena_01.dfscene`, and added `--format=dfscene` to
+  `tools/blender_export_scene.py`.
 - **Canonical code-first runtime `engine.runtime` & editor decoupling (`AI-1`).** Extracted
   runtime components (`Name`, `Parent`, `Visual`, `MaterialOverride`, `PhysicsBody`, `Camera3D`,
   `MeshLod`, `ReflectionProbe`, `SourceOrigin`, `worldMatrix`), lighting (`SceneLightSettings`,
