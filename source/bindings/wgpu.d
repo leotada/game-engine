@@ -394,6 +394,18 @@ enum WGPUErrorType : uint {
     unknown    = 0x0000_0005,
 }
 
+enum WGPUErrorFilter : uint {
+    validation  = 0x0000_0001,
+    outOfMemory = 0x0000_0002,
+    internal_   = 0x0000_0003,
+}
+
+enum WGPUPopErrorScopeStatus : uint {
+    success           = 0x0000_0001,
+    callbackCancelled = 0x0000_0002,
+    error             = 0x0000_0003,
+}
+
 enum WGPUStatus : uint {
     success = 0x0000_0001,
     error   = 0x0000_0002,
@@ -573,6 +585,14 @@ alias WGPUDeviceLostCallback = void function(
 
 alias WGPUUncapturedErrorCallback = void function(
     const(WGPUDevice)* device,
+    WGPUErrorType type,
+    WGPUStringView message,
+    void* userdata1,
+    void* userdata2,
+);
+
+alias WGPUPopErrorScopeCallback = void function(
+    WGPUPopErrorScopeStatus status,
     WGPUErrorType type,
     WGPUStringView message,
     void* userdata1,
@@ -1090,6 +1110,14 @@ struct WGPUBufferMapCallbackInfo {
     void* userdata2;
 }
 
+struct WGPUPopErrorScopeCallbackInfo {
+    WGPUChainedStruct* nextInChain;
+    WGPUCallbackMode mode;
+    WGPUPopErrorScopeCallback callback;
+    void* userdata1;
+    void* userdata2;
+}
+
 // ---------------------------------------------------------------------------
 // Functions
 // ---------------------------------------------------------------------------
@@ -1153,6 +1181,8 @@ extern (D) pragma(inline, true) WGPUBindGroup wgpuDeviceCreateBindGroup(WGPUDevi
     ++wgpuCallStats.bindGroupsCreated;
     return wgpuDeviceCreateBindGroup_(device, descriptor);
 }
+void wgpuDevicePushErrorScope(WGPUDevice device, WGPUErrorFilter filter);
+WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackInfo callbackInfo);
 void wgpuDeviceDestroy(WGPUDevice device);
 void wgpuDeviceAddRef(WGPUDevice device);
 void wgpuDeviceRelease(WGPUDevice device);
