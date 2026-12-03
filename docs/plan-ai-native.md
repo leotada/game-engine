@@ -11,7 +11,7 @@ Core goals:
 - **Zero MCP overhead:** All discovery, validation, simulation, inspection, and optional live debugging run through one fast, quiet CLI (`df` / `dawnforge-cli`) and plain files — zero persistent JSON tool-schema tax in agent context windows, zero protocol lock-in.
 - **Compiler-derived API discovery:** Agents query public engine APIs from compiler-generated metadata (`dmd -X`) in ~100–300 tokens instead of reading 1,500–3,900 line source files.
 - **Text-first verification before vision:** A deterministic headless simulation runner (`df sim`) paired with a **Textual World Oracle** surfaces frustum visibility, screen coverage, physics/spatial anomalies, GC bytes, and render stats in ~200–400 tokens of text; low-resolution screenshots / multi-view contact sheets are generated only when visual judgement is needed.
-- **Single canonical code-first runtime:** Games use one clean runtime facade (`engine.runtime`) with zero imports from `engine.editor.*`, plus a fluent D builder API and an LLM-friendly, diff-friendly v3 scene format.
+- **Single canonical code-first runtime:** Games use one clean runtime facade (`engine.runtime`) with zero imports from `engine.editor.*`, plus a fluent D builder API (`WorldBuilder`) for code/procedural levels and a token-efficient KDL scene format (`*.dfscene`) for declarative scenes and deterministic future editor round-trips.
 - **Zero-noise feedback loops & automated guardrails:** Rules move out of prose prompts into `tools/lint.d` and `df check` (1-line stdout on pass; exact `file:line: message` on failure).
 - **Preserve Dawnforge invariants:** `@safe:`, DIP1000, `@nogc` frame path (`Pod!T`, `Handle!T`, `StringId`, `FrameArena`), manual C bindings, and pure DUB/DMD/LDC builds remain intact.
 
@@ -53,7 +53,7 @@ Verified repository facts this plan builds on and fixes:
 ```text
 AI-0 (df CLI + dmd -X API index) ──┐
 AI-1 (engine.runtime decoupling)  ─┼──► AI-4 (df sim + World Oracle) ──► AI-8 (optional df live IPC)
-AI-2 (Scene v3 + reflect schema)  ─┤
+AI-2 (KDL .dfscene + validation)  ─┤
 AI-3 (Headless GPU + RNG + Input) ─┘
 AI-5 (Procedural shapes + presets)  ── independent after AI-1 (optional tie-in to AI-2 material presets)
 AI-6 (Lint expansion)               ── independent; `no-editor-in-runtime` activates right after AI-1
@@ -68,7 +68,7 @@ Every phase must obey these invariants:
 
 1. **CLI over MCP:** Every capability is a subcommand of `df` (`dub build --config=df`, fast pure-D binary) with `--json` optional and concise plain text default.
 2. **Silence on success, coordinates on failure:** `df check`, `df shader check`, `df scene validate`, and `df sim` print **1 summary line** on success and only `path:line: [code] message` lines on failure.
-3. **Compiler is the single source of truth:** API docs (`df api`) come from `dmd -X`; scene schemas come from `engine.reflect`; architecture rules come from `tools/lint.d`. No manually maintained duplicate docs that drift.
+3. **Compiler is the single source of truth:** API docs (`df api`) come from `dmd -X`; scene component validation rules come from `engine.reflect`; architecture rules come from `tools/lint.d`. No manually maintained duplicate docs that drift.
 4. **Text before pixels:** Spatial/physics/camera/render diagnostics always come out as compact text (<500 tokens). PNG capture is opt-in, defaults to compact resolution (`512x288`), and supports 2×2 contact sheets.
 5. **Zero-GC frame path preserved:** All new runtime modules (`engine.runtime.*`, `engine.core.rng`, `InputState` injection, headless capture except readback allocation) stay `@safe:` and `@nogc` on the frame loop, verified by `--assert-no-gc`.
 6. **Backward compatibility for existing engine tools:** `source/engine/editor/*.d` re-exports moved symbols from `engine.runtime.*`; `scene_file.d` continues reading v1 and v2 scenes; `.gesc` continues working unchanged.
@@ -143,7 +143,7 @@ Every phase must obey these invariants:
 - Create `source/engine/runtime/scene_load.d` — move `loadSceneIntoWorld`, `loadSceneGravity`, `saveWorldToSceneFile` (or runtime loader helpers) from [`source/engine/editor/scene_load.d`](../source/engine/editor/scene_load.d).
 - Create `source/engine/runtime/physics_sim.d` — move `PhysicsSimSession`, `TransformSnapshot`, `PhysicsAssetGeometry`, `PhysicsAssetResolver`, `makeAssetResolver` from [`source/engine/editor/physics_sim.d`](../source/engine/editor/physics_sim.d) and [`source/engine/editor/physics_panel.d`](../source/engine/editor/physics_panel.d).
 - Create `source/engine/runtime/scene_renderer.d` — move `SceneRenderer`, `lightSetIsEmpty`, `defaultSunLight`, `overrideTint`, `findCurrentCamera`, `sceneCameraToGpu` from [`source/engine/editor/scene_renderer.d`](../source/engine/editor/scene_renderer.d) and [`source/engine/editor/demo_level.d`](../source/engine/editor/demo_level.d).
-- Create `source/engine/runtime/builder.d` — fluent code-first ECS entity/scene builder (`WorldBuilder` / `EntityBuilder`).
+- Create `source/engine/runtime/builder.d` — fluent code-first ECS entity/scene builder (`WorldBuilder` / `EntityBuilder`); `spawn(name, string file = __FILE__, uint line = __LINE__)` optionally records dev-build source provenance (`SourceOrigin` POD component with interned `StringId` file + `uint line`) for the World Oracle (AI-4).
 - Create `source/engine/runtime/game_app.d` — high-level `GameApp` struct wrapping `App` (windowed or headless), `SceneWorld`, `PhysicsWorld`, `PhysicsSimSession`, `SceneRenderer`, `SceneLightSettings`, `WorldStreamer`, `GameClock`, `AssetHotReloader`, and `TunableRegistry`.
 - Modify `source/engine/editor/{components,light_panel,scene_load,physics_sim,physics_panel,scene_renderer,demo_level}.d` — replace moved definitions with `public import engine.runtime.*` so `dub build --config=editor` compiles with zero behavioral changes.
 - Modify [`tools/player/player_main.d`](../tools/player/player_main.d) and [`examples/external-game/source/app.d`](../examples/external-game/source/app.d) — migrate to `engine.runtime` (zero `engine.editor.*` imports).
@@ -164,7 +164,7 @@ struct GameConfig {
     bool hotReload = false;
     float fixedDt = 1.0f / 60.0f;
     ulong rngSeed = 0x9E37_79B9_7F4A_7C15UL;
-    string initialScene;         // optional *.scene.json
+    string initialScene;         // optional *.dfscene or legacy *.scene.json
 }
 
 struct GameApp {
@@ -231,73 +231,72 @@ b.spawnDirLight("sun")
 
 ---
 
-### Phase AI-2: AI-Native Scene Format (v3) & Reflection-Generated Schema
+### Phase AI-2: KDL Scene Format (`*.dfscene`) & Reflection-Driven Validation
 
-**Goal:** Make scene files trivial and cheap for LLMs to read, author, diff, and validate without string-table index math, raw quaternions, or minified single-line rewrites.
+**Goal:** Replace minified, string-table-indexed, quaternion-only `*.scene.json` authoring with a **strict KDL subset (`*.dfscene`)** that cuts scene token cost by ~45–50% vs JSON, eliminates trailing-comma `edit_file` failures, supports `//` comments and nested hierarchy, preserves exact `file:line:col` source locations, and guarantees deterministic round-trips for the future visual editor without requiring a D parser.
 
 **Files to create / modify:**
 
-- Modify [`source/engine/scene/scene_file.d`](../source/engine/scene/scene_file.d) — add `sceneSchemaVersionV3 = 3`, `sceneToV3Json(const ref SceneFile)` (pretty-printed, defaults omitted, inline strings, `rotDeg`), and v3 parsing in `parseSceneBody`.
-- Create `source/engine/reflect/schema.d` — emit JSON Schema (`draft-2020-12`) from `engine.reflect.descriptor` (`TypeRegistry`, `ComponentDesc`, `FieldDesc`, `FieldAttrs` range/enum/tooltip metadata).
-- Create `tools/df/scene_cmd.d` — wire `df scene validate <path>`, `df scene fmt <path>`, `df scene upgrade <path> [--in-place]`, and `df scene schema [--out=schema/scene.v3.schema.json]`.
-- Update [`assets/scenes/arena_01.scene.json`](../assets/scenes/arena_01.scene.json) (keep a v1 fixture copy under `tests/fixtures/` for backward-compatibility tests).
+- Create `source/engine/scene/kdl.d` — minimal pure-D `@safe` tokenizer + AST parser/writer (~300–350 lines, zero external deps) for the strict KDL subset (nodes, positional args, `key=value` properties, `(x, y, z)` vector tuples, nested `{ ... }` blocks, `"..."` strings, `//` comments), storing `SourceSpan(uint line, uint col)` on every node and property.
+- Create `source/engine/scene/scene_kdl.d` — maps `KdlDocument` ↔ `SceneFile` (`parseSceneKdl`, `sceneToKdl`, with defaults omitted and Euler `rot=(pitch, yaw, roll)` via `Quat.fromEulerYXZ`), plus `SourceSpan` table per entity for diagnostics and the World Oracle (AI-4).
+- Modify [`source/engine/scene/scene_file.d`](../source/engine/scene/scene_file.d) — dispatch `loadSceneFile(path)` by extension/content (`*.dfscene` → `parseSceneKdl`, `*.scene.json` → legacy v1/v2 JSON parser); add `string preset` to `SceneMaterialData`, `string lightingPreset` to `SceneSettingsData`, and optional `SourceSpan` metadata on `SceneValidationError`.
+- Create `source/engine/reflect/schema.d` — emit compact human/LLM reference & machine validation tables from `engine.reflect.descriptor` (`TypeRegistry`, `ComponentDesc`, `FieldDesc`, `FieldAttrs` range/enum/tooltip metadata) used by `validateScene`.
+- Create `tools/df/scene_cmd.d` — wire `df scene validate <path>`, `df scene fmt <path>`, `df scene upgrade <legacy.scene.json> [--out=<file.dfscene>]`, and `df scene schema` (prints concise KDL grammar + reflected component/field reference).
+- Create `assets/scenes/arena_01.dfscene` (keep [`assets/scenes/arena_01.scene.json`](../assets/scenes/arena_01.scene.json) as v1 backward-compatibility fixture).
+- Modify [`tools/blender_export_scene.py`](../tools/blender_export_scene.py) — add `--format=dfscene` writer (~40 lines of Python) alongside existing JSON and `.gesc` outputs.
 
-**v3 Format Specification (compare against current 1-line `arena_01.scene.json`):**
+**KDL (`*.dfscene`) Format Specification (compare against current 1-line `arena_01.scene.json`):**
 
-```json
-{
-  "format": "dawnforge.scene",
-  "version": 3,
-  "meta": { "name": "arena_01" },
-  "settings": { "iblPreset": "procedural_default" },
-  "entities": [
-    {
-      "name": "Crate",
-      "pos": [3.5, 3.75, -1.5],
-      "rotDeg": [-15, 130, 0],
-      "visual": { "kind": "mesh", "asset": "assets/models/crate.asset.json" },
-      "physics": { "motion": "static", "shape": "triangleMesh" }
-    },
-    {
-      "name": "Box",
-      "pos": [0, 2, 0],
-      "visual": { "kind": "cube" },
-      "material": { "preset": "matte_white" }
-    },
-    {
-      "name": "Sun",
-      "pos": [0, 2, 0],
-      "light": { "type": "directional", "intensity": 2.5, "castShadows": true }
-    }
-  ]
+```kdl
+// arena_01.dfscene — Dawnforge declarative scene (KDL subset)
+scene "arena_01" ibl="procedural_default"
+
+entity "Crate" pos=(3.5, 3.75, -1.5) rot=(-15, 130, 0) {
+    mesh "assets/models/crate.asset.json"
+    physics static triangleMesh
+}
+
+entity "Box" pos=(0, 2, 0) {
+    cube
+    material preset="matte_white"
+}
+
+entity "Sun" pos=(0, 2, 0) {
+    light directional intensity=2.5 shadows=true
 }
 ```
 
 Key rules:
 
-- **Format IDs accepted on read:** `"game-engine.scene"` (v1/v2) and `"dawnforge.scene"` (v3).
-- **No `strings` table in v3:** `"name"`, `"asset"`, `"parent"` (string entity name or numeric id), `"preset"` are written directly inline.
-- **Flat, omitted-default transforms:** `"pos"`, `"rotDeg"` (`[pitch, yaw, roll]` via `Quat.fromEulerYXZ`), `"scale"` directly on the entity (omitted when `[0,0,0]`, `[0,0,0]`, `[1,1,1]`). Raw `"rot": [x,y,z,w]` is still accepted on read for precision exports; `rotDeg` is the canonical authored field (validation fails if both `rot` and `rotDeg` are specified on the same entity).
-- **IDs optional in v3:** If `"id"` is omitted, assign 1-based sequential IDs deterministically in array order; `"parent"` resolves by entity name (duplicate names referenced as parent produce a clear validation error).
-- **Defaults omitted on write:** Every field equal to its struct `.init` default (e.g., `gravity: [0,-9.81,0]`, `halfExtents: [0.5,0.5,0.5]`, `baseMetalness: 0`, `enabled: true` on physics block) is omitted, cutting token size by ~40–60% and keeping `git diff` surgical.
-- **Material preset field:** Add `string preset` to `SceneMaterialData` (empty by default); when present, `loadSceneIntoWorld` starts from `materialPresetByName(preset)` (AI-5) and overlays only explicitly specified fields.
-- **Actionable diagnostics in `validateScene`:** Include entity name + JSON field path + allowed range/values (e.g. `arena_01.scene.json: entity "Box" material.specularRoughness=1.5: expected [0.0..1.0]`). Also reject unknown keys in v3 (`strict` mode default) so typos like `"roughnes"` fail immediately instead of silently using defaults.
+- **Strict, tiny KDL grammar (~5 constructs):**
+  1. Nodes: `<name> [positional args...] [key=value...] [{ child nodes... }]` terminated by newline or `;`.
+  2. Values: string `"..."`, float/int number, `true`/`false`, bare enum identifier (`directional`, `static`, `triangleMesh`), or numeric vector tuple `(x, y)` / `(x, y, z)` / `(x, y, z, w)`.
+  3. Comments: `//` to end of line (preserved as trivia or ignored cleanly by parser).
+  4. Nested hierarchy: child entities nest directly inside their parent's `{ ... }` block (or reference `parent="Name"` for flat lists) — zero numeric ID bookkeeping needed.
+  5. No commas between properties/blocks — surgical `edit_file` edits never break on trailing commas.
+- **No `strings` table:** names, asset paths, and presets are inline; IDs are assigned deterministically in pre-order traversal (optional explicit `id=N` supported if needed).
+- **Euler degrees by default:** `rot=(pitch, yaw, roll)` converts via existing `Quat.fromEulerYXZ`; raw `quat=(x, y, z, w)` is still accepted on read for precision exports (validation fails if both `rot` and `quat` appear on the same entity).
+- **Defaults omitted on write:** every field equal to its `.init` default (`pos=(0,0,0)`, `rot=(0,0,0)`, `scale=(1,1,1)`, `gravity=(0,-9.81,0)`, `halfExtents=(0.5,0.5,0.5)`, `enabled=true`) is omitted, cutting token count by ~45–50% vs pretty JSON (~70% vs legacy v1).
+- **Deterministic future editor round-trip:** the editor loads `.dfscene` into `SceneWorld` and writes canonical formatted `.dfscene` directly back to the same file — zero D AST rewriting, zero split override files, zero AI dependency.
+- **Exact `file:line:col` validation diagnostics:** because `kdl.d` records `SourceSpan` per node/property, `df scene validate` reports exact coordinates (`arena_01.dfscene:11:14: entity "Box" material.specularRoughness=1.5: expected [0.0..1.0]`) and rejects unknown node/property names immediately (`strict` mode default) so typos like `roughnes=0.5` never fail silently.
+- **Dual authoring harmony:** declarative levels live in `*.dfscene` (instant ~5ms hot-reload + future editor round-trip), while procedural/code-only levels use `WorldBuilder` in D (AI-1); both populate the exact same `SceneWorld`.
 
 **Implementation steps:**
 
-1. Add v3 parser and pretty-printer in `source/engine/scene/scene_file.d` (`parseSceneV3` + `sceneToV3Json`), preserving full v1/v2 read compatibility and round-trip tests.
-2. Add unknown-key detection and range validation (using `FieldAttrs.rangeMin/Max` where registered) to `validateScene`.
-3. Implement `source/engine/reflect/schema.d` generating valid JSON Schema for registered components and scene v3 envelope.
+1. Implement `source/engine/scene/kdl.d` with thorough unit tests (lexer, spans, tuples, nested blocks, comments, error reporting with exact `line:col`, canonical formatter).
+2. Implement `source/engine/scene/scene_kdl.d` (`parseSceneKdl` + `sceneToKdl`) and wire extension dispatch into `loadSceneFile` in `scene_file.d`, preserving full v1/v2 JSON read compatibility.
+3. Implement `source/engine/reflect/schema.d` and connect unknown-key + range checks (using `FieldAttrs.rangeMin/Max`) to `validateScene`.
 4. Wire `df scene validate|fmt|upgrade|schema` in `tools/df/scene_cmd.d`.
-5. Verify `dawnforge-gesc` converts v3 scenes to `.gesc` binary chunks with zero changes to the `.gesc` binary layout.
+5. Verify `dawnforge-gesc` accepts `*.dfscene` input and compiles it to identical `.gesc` binary chunks, and add `--format=dfscene` to `tools/blender_export_scene.py`.
 
 **Verification:**
 
-- Round-trip test: `parseSceneJson(sceneToV3Json(sf))` equals `sf` (within `1e-4` for Euler↔Quat).
-- Backward-compatibility test: v1 and v2 fixture scenes still load identically.
-- `df scene validate` catches unknown keys, out-of-range PBR floats, dynamic `triangleMesh` physics, broken parent refs, and missing asset paths in <100ms.
+- Round-trip test: `parseSceneKdl(sceneToKdl(sf))` equals `sf` (within `1e-4` for Euler↔Quat).
+- Backward-compatibility test: legacy v1 and v2 `*.scene.json` fixtures still load identically.
+- `df scene validate` catches syntax errors, unknown properties, out-of-range PBR floats, dynamic `triangleMesh` physics, broken parent refs, and missing asset paths with exact `file:line:col` in <100ms.
+- `df scene upgrade assets/scenes/arena_01.scene.json --out=assets/scenes/arena_01.dfscene` produces a clean ~20-line `.dfscene` file that loads identically in `dawnforge-player`.
 
-**Definition of Done:** Scene v3 pretty-prints with omitted defaults, inline strings, and `rotDeg`, validates strictly against reflection-derived rules via `df scene validate`, and preserves v1/v2/`.gesc` compatibility.
+**Definition of Done:** Pure-D `@safe` KDL (`*.dfscene`) parses/writes scenes with omitted defaults, inline strings, `rot=(p,y,r)`, and `file:line:col` spans, validates strictly against `engine.reflect` via `df scene validate`, and preserves legacy `*.scene.json` v1/v2 and `.gesc` compatibility.
 
 ---
 
@@ -370,12 +369,14 @@ Key names map directly to `enum Key` members in [`source/engine/platform/input.d
 cam: main_cam pos=(0.00, 4.00, 9.00) look=(0.00, 0.50, 0.00) fov=55deg aspect=1.78
 metrics: entities=4 visible=3 draws=5 lights=1(dir=1,pt=0,sp=0) gc_bytes=0 frame_ms=1.42
 entities:
-  Crate      pos=(3.50, 3.75,-1.50) aabb=1.0x1.0x1.0  VIS screen=[0.66..0.77, 0.14..0.33] cov=2.1% dist=11.1m
-  Box        pos=(0.00, 0.50, 0.00) aabb=1.0x1.0x1.0  VIS screen=[0.44..0.56, 0.41..0.60] cov=2.3% dist=9.7m
-  Sphere     pos=(2.00, 0.50, 0.00) aabb=1.0x1.0x1.0  VIS screen=[0.61..0.72, 0.42..0.60] cov=2.0% dist=9.9m
-  HiddenBox  pos=(0.00, 1.00,15.00) aabb=1.0x1.0x1.0  OFF(behind) dist=6.7m
+  Crate      [arena_01.dfscene:4]  pos=(3.50, 3.75,-1.50) aabb=1.0x1.0x1.0  VIS screen=[0.66..0.77, 0.14..0.33] cov=2.1% dist=11.1m
+  Box        [arena_01.dfscene:9]  pos=(0.00, 0.50, 0.00) aabb=1.0x1.0x1.0  VIS screen=[0.44..0.56, 0.41..0.60] cov=2.3% dist=9.7m
+  Sphere     [arena_01.dfscene:14] pos=(2.00, 0.50, 0.00) aabb=1.0x1.0x1.0  VIS screen=[0.61..0.72, 0.42..0.60] cov=2.0% dist=9.9m
+  HiddenBox  [arena_01.dfscene:19] pos=(0.00, 1.00,15.00) aabb=1.0x1.0x1.0  OFF(behind) dist=6.7m
 warnings: none
 ```
+
+*(When an entity was spawned from `.dfscene` or `WorldBuilder` with `__FILE__`/`__LINE__` default args, the oracle includes `[file:line]` so agents jump directly to the source line without running `grep`.)*
 
 **Built-in anomaly detectors (`warnings` section):**
 
@@ -400,11 +401,11 @@ warnings: none
 2. Implement `contact_sheet.d`: pure-D `downscaleRgba` + `stitchGrid2x2` with unit tests.
 3. Implement `sim_harness.d` wrapping `GameApp` (headless CPU or headless GPU) + `InputScript` + `WorldOracle`.
 4. Wire CLI flags into `tools/player/player_main.d` and `tools/df/sim_cmd.d`.
-5. Add regression unit test: load `arena_01.scene.json` in `SimHarness`, run 60 frames, assert `Box` settles onto ground, `warnings.length == 0`, and `visibleCount >= 2`.
+5. Add regression unit test: load `arena_01.dfscene` in `SimHarness`, run 60 frames, assert `Box` settles onto ground, `warnings.length == 0`, and `visibleCount >= 2`.
 
 **Verification:**
 
-- `df sim --scene=assets/scenes/arena_01.scene.json --frames=120 --inspect-at=0,120 --assert-no-gc --assert-no-warnings` exits 0 with <400 tokens of output.
+- `df sim --scene=assets/scenes/arena_01.dfscene --frames=120 --inspect-at=0,120 --assert-no-gc --assert-no-warnings` exits 0 with <400 tokens of output.
 - `df sim ... --shot-at=120 --shot-views=main,top,side,iso --out=/tmp/df-test` writes a valid `768x432` PNG headlessly without opening a window.
 - Intentional bug test (entity placed at `y = -100` or `NaN` pos) triggers warning and non-zero exit with `--assert-no-warnings`.
 
@@ -414,7 +415,7 @@ warnings: none
 
 ### Phase AI-5: Code-First Content Primitives & Named Presets
 
-**Goal:** Eliminate binary asset bottlenecks and verbose 25-field OpenPBR/lighting boilerplate when agents prototype 3D scenes and gameplay spaces in code or v3 scenes.
+**Goal:** Eliminate binary asset bottlenecks and verbose 25-field OpenPBR/lighting boilerplate when agents prototype 3D scenes and gameplay spaces in D (`WorldBuilder`) or KDL (`*.dfscene`).
 
 **Files to create / modify:**
 
@@ -426,23 +427,23 @@ warnings: none
   - `pillar(float radius, float height, uint segments = 16, float capHeight = 0.15f)`
   - `arch(float span, float height, float depth, float thickness, uint segments = 12)`
   - `hollowRoom(Vec3 innerSize, float wallThickness, float doorWidth = 1.4f, float doorHeight = 2.4f)`
-- Create `source/engine/scene/lighting_presets.d` — named single-call lighting/sky/fog/IBL presets (`day_clear`, `golden_hour`, `overcast`, `night_moon`, `studio_neutral`) returning a `LightingPreset` POD struct (`LightSet`, `FogSettings`, sky zenith/horizon/ground RGB) applicable in 1 line to `GameApp` / `Scene3DTextured` / v3 scene `"settings.lightingPreset"`.
+- Create `source/engine/scene/lighting_presets.d` — named single-call lighting/sky/fog/IBL presets (`day_clear`, `golden_hour`, `overcast`, `night_moon`, `studio_neutral`) returning a `LightingPreset` POD struct (`LightSet`, `FogSettings`, sky zenith/horizon/ground RGB) applicable in 1 line to `GameApp` / `Scene3DTextured` / `.dfscene` `scene ... lighting="golden_hour"`.
 - Create `tools/df/asset_cmd.d` — `df asset presets` (lists available material + lighting presets in 1 compact block) and `df asset blender <script.py> -- [args...]` (standardized headless `blender --background --python ...` wrapper matching existing `tools/blender_export_scene.py` and `tools/blender_generate_rocks.py`).
-- Wire `materialPresetByName` into `engine.runtime.builder` (`EntityBuilder.materialPreset(name)`) and `engine.runtime.scene_load` (v3 `"material": { "preset": "..." }`).
+- Wire `materialPresetByName` into `engine.runtime.builder` (`EntityBuilder.materialPreset(name)`) and `engine.runtime.scene_load` (`.dfscene` `material preset="..."`).
 
 **Implementation steps:**
 
 1. Expand `material_presets.d` with `@nogc pure nothrow` preset table and unit tests checking every preset has finite, in-range OpenPBR fields (`roughness in [0..1]`, `metalness in [0..1]`, `ior >= 1.0`).
 2. Implement `arch_shapes.d` with unit tests verifying valid triangle winding, unit-length normals, finite UVs, and non-zero vertex/index counts for every primitive.
-3. Implement `lighting_presets.d` and hook `"lightingPreset"` into `SceneSettingsData` (v3) and `GameApp.applyLightingPreset(name)`.
+3. Implement `lighting_presets.d` and hook `lightingPreset` into `SceneSettingsData` (`.dfscene` `lighting="..."`) and `GameApp.applyLightingPreset(name)`.
 4. Wire `df asset presets` and `df asset blender` in `tools/df/asset_cmd.d`.
 
 **Verification:**
 
 - Unit tests pass for all presets and parametric shapes (`df check engine.graphics.material_presets`, `df check engine.graphics.arch_shapes`).
-- A prototype room with stairs, ramp, pillars, and 3 named materials renders cleanly in `df sim --shot-at=5` using <60 lines of D and zero external `.glb` files.
+- A prototype room with stairs, ramp, pillars, and 3 named materials renders cleanly in `df sim --shot-at=5` using <60 lines of D (or <30 lines of `.dfscene`) and zero external `.glb` files.
 
-**Definition of Done:** Named OpenPBR material presets, lighting presets, and parametric architectural `MeshData` builders work in both D (`WorldBuilder`) and scene v3 JSON, discoverable via `df asset presets`.
+**Definition of Done:** Named OpenPBR material presets, lighting presets, and parametric architectural `MeshData` builders work in both D (`WorldBuilder`) and KDL (`*.dfscene`), discoverable via `df asset presets`.
 
 ---
 
@@ -520,7 +521,7 @@ warnings: none
    - `examples/golden/02_ecs_physics.d` — `@component` POD struct + fixed-step system + Box3D collision (~75 lines)
    - `examples/golden/03_surface_shader.d` — custom WGSL surface shader + `surfaceParams` (~65 lines)
    - `examples/golden/04_headless_sim_test.d` — `SimHarness` + `.inputs` script + `WorldOracle` assertions (~60 lines)
-   - `examples/golden/05_scene_v3.scene.json` — canonical v3 scene with presets & lights (~45 lines)
+   - `examples/golden/05_scene.dfscene` — canonical KDL scene with nested hierarchy, presets & lights (~25 lines, doubles as the complete syntax reference for LLMs)
 
 **Implementation steps:**
 
