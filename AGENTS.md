@@ -78,7 +78,10 @@ Two layers; full reference with examples and measured numbers: **[docs/gc-policy
 ### Documentation
 
 - **All documentation, plans, code comments, docstrings and commit messages are in English.**
-- **Document every change or new feature** in the relevant `docs/*.md` and in `CHANGELOG.md` (`[Unreleased]`).
+- **Always keep the Engine documentation up to date — developers and AI agents rely on it to know how to use the engine.**
+  Whenever you add, change, or remove an engine feature, public API, CLI/config option, or workflow, update the
+  relevant `docs/*.md`, `docs/game-development-guide.md` (if user-facing), docstrings on public symbols, and
+  `CHANGELOG.md` (`[Unreleased]`) in the same delivery — never leave docs stale or defer them for later.
 - `docs/game-development-guide.md` stays concise and practical (quick start, key options, short example) and links
   to the deep-dive docs.
 - **A new doc must be added to the catalog in [docs/README.md](docs/README.md)** (size, status, one-line scope), and
