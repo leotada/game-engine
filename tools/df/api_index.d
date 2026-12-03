@@ -168,10 +168,13 @@ int executeQuery(const(JSONValue)[] modules, ApiOptions opts, string repoRoot = 
     }
 
     immutable q = opts.query;
-    // 1. Exact module match (e.g. `engine.graphics.material`)
+    // 1. Exact module match (e.g. `engine.graphics.material`), unless it's a `package.d` with submodules.
     foreach (ref m; modules) {
         if (jsonStr(m, "name") == q) {
-            return queryModule(m, opts, repoRoot);
+            immutable mfile = jsonStr(m, "file");
+            if (!(mfile.endsWith("/package.d") || mfile.endsWith("\\package.d"))) {
+                return queryModule(m, opts, repoRoot);
+            }
         }
     }
 
@@ -451,7 +454,7 @@ private void printSymbolDetail(ref const SymbolHit hit, bool full) @trusted {
             if (enumVals.length > maxE) writefln("    ... +%s more (use --full)", enumVals.length - maxE);
         }
         if (fields.length > 0) {
-            immutable maxF = full ? fields.length : (fields.length > 28 ? 28 : fields.length);
+            immutable maxF = full ? fields.length : (fields.length > 20 ? 20 : fields.length);
             writefln("  fields (%s):", fields.length);
             foreach (f; fields[0 .. maxF]) writefln("    %s", f);
             if (fields.length > maxF) writefln("    ... +%s more (use --full)", fields.length - maxF);
@@ -611,13 +614,24 @@ string formatFunctionSig(ref const JSONValue node) @trusted {
     string fnAttrs;
     immutable deco = jsonStr(node, "deco");
     if (deco.length > 0) {
-        immutable dem = demangleTypeStr(deco);
+        string dem = demangleTypeStr(deco);
+        string outerQual;
+        foreach (qual; ["const", "immutable", "shared", "inout"]) {
+            if (dem.startsWith(qual ~ "(") && dem.endsWith(")")) {
+                outerQual = qual;
+                dem = dem[qual.length + 1 .. $ - 1].strip();
+                break;
+            }
+        }
         immutable fnIdx = dem.indexOf(" function(");
         if (fnIdx > 0) {
             retType = dem[0 .. fnIdx].strip();
             immutable closeIdx = dem.lastIndexOf(')');
             if (closeIdx > fnIdx && closeIdx + 1 < dem.length) {
                 fnAttrs = dem[closeIdx + 1 .. $].strip();
+            }
+            if (outerQual.length > 0) {
+                fnAttrs = fnAttrs.length > 0 ? (outerQual ~ " " ~ fnAttrs) : outerQual;
             }
         }
     }
@@ -697,7 +711,11 @@ private bool isIdentChar(char c) pure nothrow @safe {
 
 private string cleanLiteral(string lit) pure @safe {
     if (lit.length == 0) return "";
-    return lit.replace(".0F", ".0").replace("F,", ",").replace("F]", "]");
+    string s = lit.replace(".0F", ".0").replace("F,", ",").replace("F]", "]");
+    if (s.endsWith("F") && s.length >= 2 && s[$ - 2] >= '0' && s[$ - 2] <= '9') {
+        s = s[0 .. $ - 1];
+    }
+    return s;
 }
 
 /// Extracts the first sentence of a DDoc comment (capped at 120 chars).
