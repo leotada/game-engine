@@ -762,6 +762,27 @@
             "libs": [],
             "lflags-linux": ["--as-needed"],
             "versions": ["NoSDL", "NoWGPU"]
+        },
+        {
+            "name": "shader-check",
+            "targetType": "executable",
+            "targetName": "dawnforge-shader-check",
+            "mainSourceFile": "tools/shader_check/main.d",
+            "sourcePaths": ["tools/shader_check"],
+            "importPaths": ["source"],
+            "excludedSourceFiles": [
+                "source/engine/*",
+                "source/bindings/*",
+                "source/bindings/box3d/box3d_import.c",
+                "source/bindings/stb_vorbis/stb_vorbis_import.c",
+                "source/bindings/recast/recast_import.c",
+                "source/demo/*",
+                "vendor/zipd/*"
+            ],
+            "dflags": ["-i"],
+            "libs": ["wgpu_native", "SDL3"],
+            "libs-linux": ["stdc++", "m"],
+            "lflags-linux": ["-L$PACKAGE_DIR/libs", "--as-needed"]
         }
     ]
 }

@@ -4,6 +4,7 @@ module tools.df.main;
 import std.stdio : stderr, writeln, writefln;
 import tools.df.api_index : runApiCommand;
 import tools.df.check : runCheckCommand;
+import tools.df.shader_cmd : runShaderCommand;
 import tools.df.scene_cmd : runSceneCommand;
 
 @safe:
@@ -28,8 +29,7 @@ version (unittest) {
             case "scene":
                 return runSceneCommand(rest);
             case "shader":
-                errLine("df shader: planned in Phase AI-3 (offline WGSL validation)");
-                return 2;
+                return runShaderCommand(rest);
             case "sim":
                 errLine("df sim: planned in Phase AI-4 (headless simulation & Textual World Oracle)");
                 return 2;
@@ -67,9 +67,11 @@ Usage:
       Run GC-safety lint and targeted (or full library) unit tests.
   df scene <validate|fmt|schema> ...
       Validate, format, and inspect KDL *.dfscene scenes and reflection schema.
+  df shader check [paths...] [-D <NAME>] [--json]
+      Preprocess and validate WGSL shaders offline via headless WGPU.
   df help
       Show this help message.
 
-Planned commands: shader (AI-3), sim (AI-4), live (AI-8).`
+Planned commands: sim (AI-4), live (AI-8).`
     );
 }
