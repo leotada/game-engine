@@ -111,7 +111,7 @@ The editor features a non-destructive Play Mode:
 - **Blender Worlds:** `tools/blender_export_scene.py` writes a root scene + per-cell chunk scenes + GLB models + `*.splines.json` that open directly in the editor and stream in the player. See [world-pipeline-guide.md §5](world-pipeline-guide.md#5-blender-scenechunk-exporter).
 - **Runtime Streaming (`engine.scene.streamer`):** `WorldStreamer` loads/unloads cells with hysteresis (`unloaded → loading → active → unloading`), runs file I/O on a GC-excluded background worker (`ScopedGcExcludedThread`), bounds GPU/ECS uploads per frame (`processUploadQueue`), and reference-counts `GltfAsset`, `Texture`, `CookedMesh`, and `NavMesh` tiles. The standalone player ([tools/player/player_main.d](../tools/player/player_main.d)) activates `WorldStreamer` automatically when a scene embeds `ChunkManifest`.
 
-**GESC binary chunks.** For large worlds the chunk files streamed by `WorldStreamer` may be compact binary `.gesc` files instead of `.scene.json`; the streamer detects the format by content. `.scene.json` stays the editable source that the editor opens, and `tools/blender_export_scene.py --format=gesc` (or `dawnforge-gesc encode|split`) derives the `.gesc` files from it. GESC decoding runs GC-free on the streamer worker, chunks can be read from a mounted asset pak, and custom components can be cooked into binary blocks with `encodeChunkWithComponents`. See [chunk-format.md](chunk-format.md) and [world-pipeline-guide.md §5](world-pipeline-guide.md#5-blender-scenechunk-exporter).
+**GESC binary chunks.** For large worlds the chunk files streamed by `WorldStreamer` may be compact binary `.gesc` files instead of `.dfscene`; the streamer detects the format by content. `.dfscene` stays the editable source, and `tools/blender_export_scene.py --format=gesc` (or `dawnforge-gesc encode|split`) derives the `.gesc` files from it. GESC decoding runs GC-free on the streamer worker, chunks can be read from a mounted asset pak, and custom components can be cooked into binary blocks with `encodeChunkWithComponents`. See [chunk-format.md](chunk-format.md) and [world-pipeline-guide.md §5](world-pipeline-guide.md#5-blender-scenechunk-exporter).
 
 ### 4.2 Asset, Prefab, Scene & Tunable Hot-Reload
 
@@ -119,7 +119,7 @@ The editor polls an `AssetHotReloader` over `assets/` every frame. It is disable
 
 - **Models:** edits to `*.asset.json`, glTF/GLB, `.bin`, `.meta` or any image a model uses re-import that model and swap it in place. A broken file keeps the previous model and logs the error.
 - **Prefabs:** saving a `*.prefab.json`, from a text editor or with *Apply to Prefab*, rebuilds every live instance and keeps each instance's own overrides. Rebuilt instances get new entity IDs, so a selection pointing into one is cleared.
-- **Open scene:** an external edit to the open `*.scene.json` reopens it. This is skipped for the editor's own saves, while there are unsaved edits (a warning is logged instead), and during Play.
+- **Open scene:** an external edit to the open scene (`*.dfscene`) reopens it. This is skipped for the editor's own saves, while there are unsaved edits (a warning is logged instead), and during Play.
 - **Tunables:** every `assets/**/*.tune.json` is loaded at startup and reloads live, during Play too.
 
 Details: [world-pipeline-guide.md §1](world-pipeline-guide.md#1-asset-hot-reload-hr-1).

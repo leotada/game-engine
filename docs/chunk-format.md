@@ -117,27 +117,27 @@ component : str typeName | u32 count | u32 stringCount, stringCount x str |
 
 Limits: `customJson` blocks are validated structurally on the worker but their JSON text is parsed on the main
 thread at apply time (`std.json` needs the GC), so a JSON syntax error surfaces there, not in `readChunkNoGc`.
-`*.scene.json` chunks have no GC-free path and are still parsed on the main thread. Cook custom components into
-binary blocks (`encodeChunkWithComponents`) to keep the main thread free of JSON.
+`*.dfscene` chunks have no GC-free path and are still parsed on the main thread. Cook custom components into
+binary blocks (`encodeChunkWithComponents`) to keep the main thread free of KDL/JSON parsing.
 
 ## Tool
 
 `dub build --config=gesc` builds `dawnforge-gesc`:
 
 ```
-dawnforge-gesc encode <in.scene.json> <out.gesc> [--level=6]
-dawnforge-gesc decode <in.gesc> <out.scene.json>
+dawnforge-gesc encode <in.dfscene> <out.gesc> [--level=6]
+dawnforge-gesc decode <in.gesc> <out.dfscene>
 dawnforge-gesc info   <file.gesc>
 dawnforge-gesc verify <file.gesc> ...
-dawnforge-gesc split  <in.scene.json> <outDir> [--cell-size=256] [--level=6] [--json]
-dawnforge-gesc bench  <in.scene.json>
+dawnforge-gesc split  <in.dfscene> <outDir> [--cell-size=256] [--level=6] [--json]
+dawnforge-gesc bench  <in.dfscene>
 ```
 
 `decode` refuses files that carry binary component blocks (the tool does not link `chunk_components` yet; keep the
-`.scene.json` source). `bench` measures the SceneFile-level decode.
+`.dfscene` source). `bench` measures the SceneFile-level decode.
 
 `split` writes one chunk per cell (by the XZ origin of each root entity; children follow their parent, ids and
-strings are renumbered per chunk) plus `world.scene.json`, a v2 root scene with the chunk manifest.
+strings are renumbered per chunk) plus `world.scene.json` (KDL content), a v2 root scene with the chunk manifest.
 
 ## Versioning
 

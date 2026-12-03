@@ -60,7 +60,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | `engine.platform` | window, display, input, input_map, gamepad | [window-and-displays.md](window-and-displays.md), guide §8 |
 | `engine.gpu` | WGPU context, renderer, pipelines, buffers, shaders, shadow, sky, IBL, clustered lights, post / AA / GTAO / volumetric / exposure, skinning, static culling, text, profiler, frame stats | [graphics.md](graphics.md) |
 | `engine.graphics` | mesh, texmesh, texture, material (+ pool, presets), model (glTF), LOD, decals, particles, sprites, primitives | [graphics.md](graphics.md) |
-| `engine.scene` | camera, controllers, scene graph, lights, `Scene3D(Textured)`, scene files v2, prefabs, streamer, spatial grid, static instances, cascades, atmosphere, time of day, splines, GESC chunks, pipeline warmup | [graphics.md](graphics.md), [world-pipeline-guide.md](world-pipeline-guide.md), [chunk-format.md](chunk-format.md) |
+| `engine.scene` | camera, controllers, scene graph, lights, `Scene3D(Textured)`, KDL `*.dfscene` (`kdl`, `scene_kdl`, `scene_file`), prefabs, streamer, spatial grid, static instances, cascades, atmosphere, time of day, splines, GESC chunks, pipeline warmup | [graphics.md](graphics.md), [world-pipeline-guide.md](world-pipeline-guide.md), [chunk-format.md](chunk-format.md) |
 | `engine.assets` | image (SDL3_image), BMP, PNG, glTF (+ optimize), KTX2, BC, cube LUT, pak, zstd (pure-D) | guide §10, [export-guide.md](export-guide.md) |
 | `engine.meshopt` | pure-D meshoptimizer v1.3: indexgen, vcache, overdraw, simplify, codecs, meshlets, tangents | [plan-meshoptimizer.md](plan-meshoptimizer.md) |
 | `engine.terrain` | heightmap chunks, generation, splat, renderer, Box3D colliders | [terrain-guide.md](terrain-guide.md) |
@@ -71,7 +71,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | `engine.nav` | Recast/Detour bake, navmesh, crowd, ECS, debug draw | [navigation-guide.md](navigation-guide.md) |
 | `engine.ui` | retained UI tree, style/theme, flexbox layout, SDF text, widgets, docking | guide §6 |
 | `engine.script` | `ScriptContext`, module entry | [scripting-guide.md](scripting-guide.md) |
-| `engine.reflect` | UDAs (`@component`, `@export_`), descriptors, serialize | [scripting-guide.md](scripting-guide.md) |
+| `engine.reflect` | UDAs (`@component`, `@export_`, `@range`, `@choices`), descriptors, schema & validation, serialize | [scripting-guide.md](scripting-guide.md) |
 | `engine.hotreload` | inotify watcher, build runner, module loader, asset / shader / tunable reload | [world-pipeline-guide.md](world-pipeline-guide.md), [scripting-guide.md](scripting-guide.md) |
 | `engine.project` | `project.json`, `AssetDatabase` (GUIDs + `.meta`), asset refs | [editor-guide.md](editor-guide.md) |
 | `engine.devtools` | gizmos, overlay, profiler, animation overlay | [profiling.md](profiling.md), guide §14 |
@@ -84,7 +84,7 @@ Outside `source/engine/`:
 | `source/bindings/` | `extern(C)` bindings: `wgpu.d`, `sdl3.d`, `sdl3_image.d`, `sdl3_ttf.d`, `box3d/`, `recast/` (C++ shim), `stb_vorbis/` |
 | `source/editor/` | editor app: `editor_app.d`, `play_mode.d`, `build_export.d`, `shortcuts.d`, `panels/` |
 | `source/demo/`, `tools/player/` | demos (one `dub.json` config each) and the standalone player |
-| `tools/` | `df/` (`df` unified CLI), `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
+| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`), `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
 | `assets/shaders/` | WGSL shaders (`common/` holds shared includes) |
 | `vendor/` | vendored sources (`symgc`, `zipd`, `box3d`, `recastnavigation`, `stb`) |
 | `dub.json` | every build config: `grep -n '"name"' dub.json` |
