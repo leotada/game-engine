@@ -18,6 +18,7 @@ import engine.core.pod : isPod;
 import engine.core.podbuf : PodBuffer;
 import engine.math.mat : Mat4;
 import engine.math.vec : Vec3;
+import engine.reflect.attrs : range;
 public import engine.scene.cascades : CascadeSettings, MAX_CASCADES;
 
 @safe:
@@ -68,14 +69,14 @@ enum LightType : uint {
 /// ECS light component. Position/orientation live on `Transform`.
 struct Light {
     LightType type = LightType.directional;
-    float[3] color = [1.0f, 1.0f, 1.0f];
-    float intensity = 1.0f;
+    @range(0, 1) float[3] color = [1.0f, 1.0f, 1.0f];
+    @range(0, 10000) float intensity = 1.0f;
     /// Attenuation cutoff for point / spot (world units).
-    float range = 10.0f;
+    @range(0.01f, 10000) float range = 10.0f;
     /// Spot inner cone half-angle in degrees (full intensity).
-    float innerConeDeg = 15.0f;
+    @range(0, 89) float innerConeDeg = 15.0f;
     /// Spot outer cone half-angle in degrees (falloff end).
-    float outerConeDeg = 25.0f;
+    @range(1, 90) float outerConeDeg = 25.0f;
     /// Request a shadow map (subject to caster budget).
     uint castShadows = 0;
 }

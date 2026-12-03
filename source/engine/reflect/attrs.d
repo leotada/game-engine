@@ -19,6 +19,11 @@ struct range {
     float max = 1;
 }
 
+/// Restricts a string or enum field to a fixed set of allowed identifiers.
+struct choices {
+    const(string)[] values;
+}
+
 /// Tooltip documentation displayed when hovering over the field in the Inspector.
 struct tooltip {
     string text;
