@@ -135,7 +135,10 @@ struct GameApp {
         }
 
         if (g._enableGpu) {
-            g.app = App.create(cfg.title, cfg.width, cfg.height);
+            if (cfg.headless)
+                g.app = App.createHeadless(cfg.width, cfg.height);
+            else
+                g.app = App.create(cfg.title, cfg.width, cfg.height);
             g.renderer = SceneRenderer.create(g.app.gpu);
             g._gpuInitialized = true;
             g.renderer.syncAssets(g.app.gpu, g.world);
@@ -261,8 +264,12 @@ struct GameApp {
         if (!_running || !_gpuInitialized)
             return;
 
-        immutable uint winW = app.window.width > 0 ? app.window.width : 1280;
-        immutable uint winH = app.window.height > 0 ? app.window.height : 720;
+        immutable uint winW = app.gpu.isHeadless()
+            ? (app.gpu.width() > 0 ? app.gpu.width() : 1280)
+            : (app.window.width > 0 ? app.window.width : 1280);
+        immutable uint winH = app.gpu.isHeadless()
+            ? (app.gpu.height() > 0 ? app.gpu.height() : 720)
+            : (app.window.height > 0 ? app.window.height : 720);
         immutable Camera viewCam = resolveActiveCamera(winW, winH);
         _lastCameraPos = viewCam.position;
 

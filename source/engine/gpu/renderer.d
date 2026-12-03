@@ -42,6 +42,8 @@ struct Renderer {
     private WGPUQueue    queue;
     private uint uiGpuScope = NO_GPU_SCOPE; /// GPU profiler scope over the UI pass
     private WGPUSurface  surface;
+    private WGPUTexture  headlessTarget;
+    private WGPUTextureView headlessTargetView;
     private WGPUTexture  depthTexture;
     private WGPUTextureView depthView;
     private WGPUTexture  hdrTexture;
@@ -251,6 +253,21 @@ struct Renderer {
             viewDesc.format    = SCENE_COLOR_FORMAT;
             viewDesc.dimension = WGPUTextureViewDimension.dim2D;
             hdrView = wgpuTextureCreateView(hdrTexture, &viewDesc);
+        }
+
+        // Headless offscreen presentation target (when no WGPUSurface is attached)
+        if (surface is null && w > 0 && h > 0) {
+            WGPUTextureDescriptor desc;
+            desc.usage     = WGPUTextureUsage.renderAttachment | WGPUTextureUsage.copySrc;
+            desc.dimension = WGPUTextureDimension.dim2D;
+            desc.size      = WGPUExtent3D(w, h, 1);
+            desc.format    = surfaceFormat;
+            headlessTarget = wgpuDeviceCreateTexture(device, &desc);
+            if (headlessTarget is null) fatal("Headless render target texture creation failed");
+            WGPUTextureViewDescriptor viewDesc;
+            viewDesc.format    = surfaceFormat;
+            viewDesc.dimension = WGPUTextureViewDimension.dim2D;
+            headlessTargetView = wgpuTextureCreateView(headlessTarget, &viewDesc);
         }
 
         if (snapshotActive) {
@@ -540,7 +557,9 @@ struct Renderer {
 
     private void releaseSceneTargets() nothrow @nogc @trusted {
         releaseSnapshotTargets();
-        if (depthView !is null)    { wgpuTextureViewRelease(depthView); depthView = null; }
+        if (headlessTargetView !is null) { wgpuTextureViewRelease(headlessTargetView); headlessTargetView = null; }
+        if (headlessTarget !is null)     { wgpuTextureRelease(headlessTarget); headlessTarget = null; }
+        if (depthView !is null)          { wgpuTextureViewRelease(depthView); depthView = null; }
         if (depthTexture !is null) { wgpuTextureRelease(depthTexture); depthTexture = null; }
         if (hdrView !is null)      { wgpuTextureViewRelease(hdrView); hdrView = null; }
         if (hdrTexture !is null)   { wgpuTextureRelease(hdrTexture); hdrTexture = null; }
@@ -606,34 +625,43 @@ struct Renderer {
         wgpuRenderPassEncoderRelease(frame.pass);
         frame.pass = null;
 
-        // Acquire swapchain
-        WGPUSurfaceTexture surfTex;
-        {
-            auto z = profileZone!"renderer.acquire"();
-            wgpuSurfaceGetCurrentTexture(surface, &surfTex);
-        }
-        frame.acquireStatus = surfTex.status;
-        if (surfTex.status != WGPUSurfaceGetCurrentTextureStatus.successOptimal &&
-            surfTex.status != WGPUSurfaceGetCurrentTextureStatus.successSuboptimal)
-        {
-            // Swapchain not available this frame (outdated / timeout / lost):
-            // drop the recorded work instead of leaking the encoder + texture.
-            if (surfTex.texture !is null) wgpuTextureRelease(surfTex.texture);
-            gpuProfilerDiscardFrame();
-            wgpuCommandEncoderRelease(frame.encoder);
-            frame.encoder = null;
-            frame.valid = false;
-            return;
-        }
+        WGPUTextureView targetView = null;
+        if (surface is null) {
+            // Headless mode: render into the owned offscreen target.
+            frame.acquireStatus = WGPUSurfaceGetCurrentTextureStatus.successOptimal;
+            frame.texture = headlessTarget;
+            frame.view = headlessTargetView;
+            targetView = headlessTargetView;
+        } else {
+            // Acquire swapchain
+            WGPUSurfaceTexture surfTex;
+            {
+                auto z = profileZone!"renderer.acquire"();
+                wgpuSurfaceGetCurrentTexture(surface, &surfTex);
+            }
+            frame.acquireStatus = surfTex.status;
+            if (surfTex.status != WGPUSurfaceGetCurrentTextureStatus.successOptimal &&
+                surfTex.status != WGPUSurfaceGetCurrentTextureStatus.successSuboptimal)
+            {
+                // Swapchain not available this frame (outdated / timeout / lost):
+                // drop the recorded work instead of leaking the encoder + texture.
+                if (surfTex.texture !is null) wgpuTextureRelease(surfTex.texture);
+                gpuProfilerDiscardFrame();
+                wgpuCommandEncoderRelease(frame.encoder);
+                frame.encoder = null;
+                frame.valid = false;
+                return;
+            }
 
-        WGPUTextureViewDescriptor viewDesc;
-        auto surfView = wgpuTextureCreateView(surfTex.texture, &viewDesc);
-        frame.texture = surfTex.texture;
-        frame.view = surfView;
+            WGPUTextureViewDescriptor viewDesc;
+            targetView = wgpuTextureCreateView(surfTex.texture, &viewDesc);
+            frame.texture = surfTex.texture;
+            frame.view = targetView;
+        }
 
         immutable bool useUiRT = post.hasActiveAfterUiPasses();
-        WGPUTextureView uiDst = useUiRT ? post.ensureUiTargetView() : surfView;
-        if (uiDst is null) uiDst = surfView;
+        WGPUTextureView uiDst = useUiRT ? post.ensureUiTargetView() : targetView;
+        if (uiDst is null) uiDst = targetView;
 
         {
             auto z = profileZone!"renderer.post"();
@@ -701,13 +729,14 @@ struct Renderer {
             gpuFrameStatsEndFrame(); // counts of what this submit carried (gpu.count.*)
         }
 
-        {
-            auto z = profileZone!"renderer.present"();
-            wgpuSurfacePresent(surface);
+        if (surface !is null) {
+            {
+                auto z = profileZone!"renderer.present"();
+                wgpuSurfacePresent(surface);
+            }
+            if (frame.view !is null) wgpuTextureViewRelease(frame.view);
+            if (frame.texture !is null) wgpuTextureRelease(frame.texture);
         }
-
-        if (frame.view !is null) wgpuTextureViewRelease(frame.view);
-        if (frame.texture !is null) wgpuTextureRelease(frame.texture);
 
         frame = FrameContext.init;
     }
@@ -863,6 +892,7 @@ struct Renderer {
 
     void destroy() nothrow @nogc @trusted {
         gpuProfilerDestroy();
+        if (captureBuf !is null) { wgpuBufferRelease(captureBuf); captureBuf = null; }
         releaseSceneTargets();
         if (opaqueDownPipe !is null)    { wgpuRenderPipelineRelease(opaqueDownPipe); opaqueDownPipe = null; }
         if (opaqueDownPL !is null)      { wgpuPipelineLayoutRelease(opaqueDownPL); opaqueDownPL = null; }

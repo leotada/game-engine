@@ -64,6 +64,17 @@ struct App {
         return app;
     }
 
+    /// Create a headless `App` with an offscreen `GpuContext` and no OS window.
+    static App createHeadless(uint width, uint height,
+                              WGPUTextureFormat format = WGPUTextureFormat.rgba8Unorm) @trusted {
+        App app;
+        GpuContext.createHeadless(app.gpu, width, height, format);
+        app.renderer = Renderer.create(app.gpu);
+        app.frameArena = FrameArena(FRAME_ARENA_CAPACITY);
+        info("Headless App ready (", width, "x", height, ")");
+        return app;
+    }
+
     bool running() const nothrow @nogc { return _running; }
 
     void close() nothrow @nogc { _running = false; }
@@ -130,7 +141,8 @@ struct App {
     void pollEvents() nothrow @nogc @trusted {
         version (WebAssembly) engine_web_next_frame();
         input.beginFrame();
-        drainEvents();
+        if (!gpu.isHeadless())
+            drainEvents();
     }
 
     /// Drain the OS queue without starting a new input frame.
@@ -138,6 +150,7 @@ struct App {
     /// is not left unread on the Wayland socket while wgpu waits. Edges, motion, wheel and
     /// text that arrive here are delivered by the next `pollEvents`.
     void pumpEvents() nothrow @nogc {
+        if (gpu.isHeadless()) return;
         input.beginLateEvents();
         drainEvents();
     }
@@ -158,6 +171,7 @@ struct App {
     /// Reconfigure the swapchain and scene targets at the current size.
     /// Used when acquire returns timeout / outdated / lost.
     void recoverSurface() @trusted {
+        if (gpu.isHeadless()) return;
         gpu.resize(window.width(), window.height());
         renderer.resize(window.width(), window.height());
     }
@@ -165,7 +179,7 @@ struct App {
     /// Track the window's drawable size: reconfigure the swapchain and the
     /// HDR/post targets when it changes. Returns true if a resize happened.
     bool handleResize() @trusted {
-        if (!window.refreshSize()) return false;
+        if (gpu.isHeadless() || !window.refreshSize()) return false;
         gpu.resize(window.width(), window.height());
         renderer.resize(window.width(), window.height());
         info("Window resized to ", window.width(), "x", window.height());
@@ -177,6 +191,7 @@ struct App {
     /// Games should call this instead of `window.setFullscreen`, then resize
     /// their own size-dependent state (camera, UI) from `window.width/height`.
     bool setFullscreen(bool enabled) @trusted {
+        if (gpu.isHeadless()) return false;
         immutable bool ok = window.setFullscreen(enabled);
         handleResize();
         return ok;
@@ -188,6 +203,12 @@ struct App {
     /// the window is fullscreen (leave fullscreen first) or SDL refused the change.
     /// Games should call this instead of `window.setSize`.
     bool setSize(uint width, uint height) @trusted {
+        if (gpu.isHeadless()) {
+            if (width == 0 || height == 0) return false;
+            gpu.resize(width, height);
+            renderer.resize(width, height);
+            return true;
+        }
         immutable bool ok = window.setSize(width, height);
         handleResize();
         return ok;
@@ -258,11 +279,12 @@ struct App {
     }
 
     void destroy() {
-        if (!window.valid()) return;
+        if (!window.valid() && gpu.getDevice() is null) return;
         input.destroy();
         renderer.destroy();
         gpu.destroy();
-        window.destroy();
+        if (window.valid())
+            window.destroy();
         info("App destroyed");
     }
 

@@ -5152,8 +5152,10 @@ private immutable Check[] checks = [
 int main(string[] args) {
     import std.algorithm.searching : startsWith;
     string only;
+    bool headless = false;
     foreach (a; args[1 .. $]) {
         if (a.startsWith("--check=")) only = a["--check=".length .. $];
+        else if (a == "--headless") headless = true;
         else if (a == "--bench") bench = true;
         else if (a.startsWith("--size=")) {
             import std.conv : to;
@@ -5163,8 +5165,10 @@ int main(string[] args) {
         }
         else if (a.startsWith("--dump=")) dumpDir = a["--dump=".length .. $];
     }
-    auto app = App.create("Render check", WIN_W, WIN_H);
-    app.setVsync(false);
+    auto app = headless
+        ? App.createHeadless(WIN_W, WIN_H)
+        : App.create("Render check", WIN_W, WIN_H);
+    if (!headless) app.setVsync(false);
     uint failed = 0, ran = 0;
     foreach (ref c; checks) {
         if (only.length && c.name != only) continue;

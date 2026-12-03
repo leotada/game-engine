@@ -99,9 +99,92 @@ struct GpuContext {
         }
         info("WGPU surface created (backend=", cast(int) surfInfo.backend, ")");
 
-        // 3. Adapter (synchronous via processEvents)
+        initAdapterAndDevice(ctx, ctx.surface);
+
+        // 6. Negotiate surface format and present mode dynamically
+        WGPUTextureFormat chosenFormat = WGPUTextureFormat.bgra8Unorm;
+        WGPUPresentMode chosenPresent = presentMode;
+
+        WGPUSurfaceCapabilities caps;
+        if (wgpuSurfaceGetCapabilities(ctx.surface, ctx.adapter, &caps) == WGPUStatus.success) {
+            scope (exit) wgpuSurfaceCapabilitiesFreeMembers(caps);
+
+            bool hasBgra = false;
+            bool hasRgba = false;
+            foreach (i; 0 .. caps.formatCount) {
+                if (caps.formats[i] == WGPUTextureFormat.bgra8Unorm) hasBgra = true;
+                if (caps.formats[i] == WGPUTextureFormat.rgba8Unorm) hasRgba = true;
+            }
+
+            if (hasBgra) {
+                chosenFormat = WGPUTextureFormat.bgra8Unorm;
+            } else if (hasRgba) {
+                chosenFormat = WGPUTextureFormat.rgba8Unorm;
+            } else if (caps.formatCount > 0) {
+                chosenFormat = caps.formats[0];
+            }
+
+            bool presentSupported = false;
+            foreach (i; 0 .. caps.presentModeCount) {
+                if (caps.presentModes[i] == presentMode) {
+                    presentSupported = true;
+                    break;
+                }
+            }
+            if (!presentSupported && caps.presentModeCount > 0) {
+                chosenPresent = WGPUPresentMode.fifo;
+            }
+        }
+
+        // Canvases only present with vsync.
+        version (WebAssembly) chosenPresent = WGPUPresentMode.fifo;
+
+        ctx.surfaceFormat = chosenFormat;
+        ctx.presentModeVal = chosenPresent;
+        ctx.surfW = width;
+        ctx.surfH = height;
+        ctx.configureSurface();
+
+        info("GPU context fully initialized (format=", cast(uint) ctx.surfaceFormat, ")");
+    }
+
+    /// Legacy overload for Wayland display + surface pointers.
+    static void create(ref GpuContext ctx, void* wlDisplay, void* wlSurface,
+                       uint width, uint height,
+                       WGPUPresentMode presentMode = WGPUPresentMode.fifo) @trusted {
+        import engine.platform.window : NativeSurfaceInfo, NativeSurfaceBackend;
+        NativeSurfaceInfo info;
+        info.backend = NativeSurfaceBackend.wayland;
+        info.displayOrInstance = wlDisplay;
+        info.windowOrSurface   = wlSurface;
+        create(ctx, info, width, height, presentMode);
+    }
+
+    /// Initialize a headless WGPU stack without an OS surface or window.
+    static void createHeadless(ref GpuContext ctx, uint width, uint height,
+                               WGPUTextureFormat format = WGPUTextureFormat.rgba8Unorm) @trusted {
+        WGPUInstanceDescriptor instDesc;
+        ctx.instance = wgpuCreateInstance(&instDesc);
+        if (ctx.instance is null) {
+            fatal("wgpuCreateInstance failed");
+        }
+        version (WebAssembly) wgpuWebInstance = ctx.instance;
+        info("WGPU instance created (headless)");
+
+        ctx.surface = null;
+        initAdapterAndDevice(ctx, null);
+
+        ctx.surfaceFormat = format;
+        ctx.presentModeVal = WGPUPresentMode.fifo;
+        ctx.surfW = width;
+        ctx.surfH = height;
+        info("Headless GPU context initialized (", width, "x", height, ", format=", cast(uint) format, ")");
+    }
+
+    private static void initAdapterAndDevice(ref GpuContext ctx, WGPUSurface compatibleSurface) @trusted {
+        // Adapter (synchronous via processEvents)
         WGPURequestAdapterOptions adapterOpts;
-        adapterOpts.compatibleSurface  = ctx.surface;
+        adapterOpts.compatibleSurface  = compatibleSurface;
         adapterOpts.powerPreference    = WGPUPowerPreference.highPerformance;
 
         WGPURequestAdapterCallbackInfo adapterCb;
@@ -129,7 +212,7 @@ struct GpuContext {
         }
         info("WGPU adapter obtained");
 
-        // 4. Device (request raised limits for OpenPBR layer maps & Clustered Forward compute)
+        // Device (request raised limits for OpenPBR layer maps & Clustered Forward compute)
         WGPULimits adapterLimits;
         adapterLimits.nextInChain = null;
         WGPULimits reqLimits;
@@ -202,66 +285,8 @@ struct GpuContext {
         }
         info("GPU timestamps: ", ctx.timestamps ? "available" : "unavailable");
 
-        // 5. Queue
+        // Queue
         ctx.queue = wgpuDeviceGetQueue(ctx.device);
-
-        // 6. Negotiate surface format and present mode dynamically
-        WGPUTextureFormat chosenFormat = WGPUTextureFormat.bgra8Unorm;
-        WGPUPresentMode chosenPresent = presentMode;
-
-        WGPUSurfaceCapabilities caps;
-        if (wgpuSurfaceGetCapabilities(ctx.surface, ctx.adapter, &caps) == WGPUStatus.success) {
-            scope (exit) wgpuSurfaceCapabilitiesFreeMembers(caps);
-
-            bool hasBgra = false;
-            bool hasRgba = false;
-            foreach (i; 0 .. caps.formatCount) {
-                if (caps.formats[i] == WGPUTextureFormat.bgra8Unorm) hasBgra = true;
-                if (caps.formats[i] == WGPUTextureFormat.rgba8Unorm) hasRgba = true;
-            }
-
-            if (hasBgra) {
-                chosenFormat = WGPUTextureFormat.bgra8Unorm;
-            } else if (hasRgba) {
-                chosenFormat = WGPUTextureFormat.rgba8Unorm;
-            } else if (caps.formatCount > 0) {
-                chosenFormat = caps.formats[0];
-            }
-
-            bool presentSupported = false;
-            foreach (i; 0 .. caps.presentModeCount) {
-                if (caps.presentModes[i] == presentMode) {
-                    presentSupported = true;
-                    break;
-                }
-            }
-            if (!presentSupported && caps.presentModeCount > 0) {
-                chosenPresent = WGPUPresentMode.fifo;
-            }
-        }
-
-        // Canvases only present with vsync.
-        version (WebAssembly) chosenPresent = WGPUPresentMode.fifo;
-
-        ctx.surfaceFormat = chosenFormat;
-        ctx.presentModeVal = chosenPresent;
-        ctx.surfW = width;
-        ctx.surfH = height;
-        ctx.configureSurface();
-
-        info("GPU context fully initialized (format=", cast(uint) ctx.surfaceFormat, ")");
-    }
-
-    /// Legacy overload for Wayland display + surface pointers.
-    static void create(ref GpuContext ctx, void* wlDisplay, void* wlSurface,
-                       uint width, uint height,
-                       WGPUPresentMode presentMode = WGPUPresentMode.fifo) @trusted {
-        import engine.platform.window : NativeSurfaceInfo, NativeSurfaceBackend;
-        NativeSurfaceInfo info;
-        info.backend = NativeSurfaceBackend.wayland;
-        info.displayOrInstance = wlDisplay;
-        info.windowOrSurface   = wlSurface;
-        create(ctx, info, width, height, presentMode);
     }
 
     private void configureSurface() @trusted {
@@ -279,7 +304,8 @@ struct GpuContext {
     void resize(uint w, uint h) @trusted {
         surfW = w;
         surfH = h;
-        configureSurface();
+        if (surface !is null)
+            configureSurface();
     }
 
     /// Reconfigure swapchain present mode at runtime (`fifo` = vsync, `immediate`/`mailbox` = uncapped).
@@ -313,8 +339,10 @@ struct GpuContext {
 
     WGPUPresentMode presentMode() const nothrow @nogc { return presentModeVal; }
 
+    WGPUInstance getInstance() nothrow @nogc { return instance; }
     WGPUDevice   getDevice()  nothrow @nogc { return device; }
     WGPUQueue    getQueue()   nothrow @nogc { return queue; }
+    bool         isHeadless() const nothrow @nogc { return surface is null; }
     /// True when GPU timestamp queries (between and inside passes) are enabled on the device.
     bool timestampsSupported() const nothrow @nogc { return timestamps; }
     /// True when the device was opened with the optional feature `f`.
