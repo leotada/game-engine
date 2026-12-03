@@ -50,6 +50,8 @@ void main() @trusted
             || rel.canFind("/hotreload/")
             || rel.canFind("/project/")
             || rel.canFind("scene_file.d")
+            || rel.canFind("kdl.d")
+            || rel.canFind("reflect/schema.d")
             || rel.canFind("chunk_binary.d")
             || rel.canFind("chunk_components.d")
             || rel.canFind("scene_load.d")
