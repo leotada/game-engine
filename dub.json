@@ -149,6 +149,7 @@
                 "source/editor/panels/*",
                 "tools/lint.d",
                 "tools/pak_main.d",
+                "tools/df/*",
                 "tools/player/*",
                 "tools/spikes/*",
                 "tools/ozz/*",
@@ -170,6 +171,7 @@
             "excludedSourceFiles": [
                 "tools/export_main.d",
                 "tools/lint.d",
+                "tools/df/*",
                 "tools/spikes/*",
                 "tools/ozz/*",
                 "tools/meshopt-oracle/*",
@@ -316,7 +318,7 @@
             "sourcePaths": ["tools"],
             "importPaths": ["tools"],
             "excludedSourceFiles": [
-                "tools/export_main.d", "tools/spikes/*", "tools/ozz/*", "tools/meshopt-oracle/*", "tools/player/*", "tools/benchmarks/*",
+                "tools/export_main.d", "tools/df/*", "tools/spikes/*", "tools/ozz/*", "tools/meshopt-oracle/*", "tools/player/*", "tools/benchmarks/*",
                 "source/demo/*",
                 "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*",
                 "source/engine/*",
@@ -604,6 +606,26 @@
             ],
             "dflags-ldc": ["-fsanitize=address,fuzzer"],
             "libs": []
+        },
+        {
+            "name": "df",
+            "targetType": "executable",
+            "targetName": "df",
+            "mainSourceFile": "tools/df/main.d",
+            "sourcePaths": ["tools/df"],
+            "importPaths": ["tools/df", "source"],
+            "excludedSourceFiles": [
+                "source/engine/*",
+                "source/bindings/*",
+                "source/bindings/box3d/box3d_import.c",
+                "source/bindings/stb_vorbis/stb_vorbis_import.c",
+                "source/bindings/recast/recast_import.c",
+                "source/demo/*",
+                "vendor/zipd/*"
+            ],
+            "libs": [],
+            "lflags-linux": ["--as-needed"],
+            "versions": ["NoSDL", "NoWGPU"]
         }
     ]
 }
