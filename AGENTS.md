@@ -9,6 +9,9 @@ variadic templates.
 
 - **Index: [docs/README.md](docs/README.md)** — task → doc → code routing, `engine.*` module map, and a catalog of
   every doc with its size in tokens and its status. Start there instead of listing or grepping `docs/`.
+- **API lookup (`df api`):** build once with `dub build --config=df`, then query public `engine.*` symbols,
+  modules, or packages via `./df api <query>` / `./df api --search <sub|q>` (derived from `dmd -X` into
+  `.engine/api.json`) instead of reading large source files.
 - **Never read a large doc whole.** Get its outline with `grep -n '^##' docs/<doc>.md`, then read only the section
   (Read with `offset`/`limit`). The index flags docs over ~8k tokens.
 - **Search by heading:** `grep -rn -i '^#.*<term>' docs/`. **By body:** `grep -rln -i '<term>' docs/`.
@@ -91,7 +94,10 @@ Two layers; full reference with examples and measured numbers: **[docs/gc-policy
 ## Build commands
 
 ```bash
-dub test --config=library            # all unit tests
+dub build --config=df                # unified quiet CLI (`./df`)
+./df check [module_or_path]          # lint + targeted (or full library) unit tests
+./df api <symbol|package|--search q> # public API lookup via dmd -X (.engine/api.json)
+dub test --config=library            # all unit tests (set DF_LOG=off to silence logs)
 dub run --config=lint                # GC-safe storage lint
 dub build --config=editor            # visual editor (dub run --config=editor to run)
 dub build --config=player            # standalone game player

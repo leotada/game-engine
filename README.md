@@ -246,6 +246,7 @@ The [Game Development Guide](docs/game-development-guide.md) walks through every
 | `dub build --config=gesc` | Encode, decode, inspect and verify `.gesc` world chunks |
 | `dub build --config=texc` | Compress PNG textures to KTX2 BC7 / BC5 |
 | `dub run --config=render-check` | GPU pixel checks of the renderer |
+| `dub build --config=df` | Unified quiet CLI (`./df api` for `dmd -X` symbol lookup, `./df check` for lint + targeted tests) |
 | `dub run --config=lint` | Check that engine storage holds no GC pointers |
 
 The editor, the player and the large demos accept `--headless-frames=N --assert-no-gc`, which fails if the frame

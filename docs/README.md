@@ -41,6 +41,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | Profile a slow frame / hitch | [profiling-guide.md](profiling-guide.md) (how-to), [profiling.md](profiling.md) (reference) | `engine/devtools/profiler.d`, `engine/gpu/gpu_profiler.d`, `engine/gpu/frame_stats.d` |
 | Add a WGPU / SDL3 binding | [AGENTS.md](../AGENTS.md) "Bindings" | `source/bindings/` |
 | DMD release build crashes (`-inline`) | [dmd-inline-crash.md](dmd-inline-crash.md) | — |
+| Look up public `engine.*` APIs, run quiet lint/tests | `./df api`, `./df check`, `DF_LOG=off` | `tools/df/` |
 | Check what is pending | [roadmap.md](roadmap.md) | — |
 | Third-party licenses | [third-party-licenses.md](third-party-licenses.md) | `vendor/*/LICENSE*`, `engine/animation/LICENSE-ozz-animation.md` |
 
