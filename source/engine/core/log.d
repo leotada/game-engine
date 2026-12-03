@@ -14,6 +14,7 @@ enum LogLevel {
     warn,
     err,
     fatal,
+    off,
 }
 
 struct LogEntry {
@@ -35,6 +36,53 @@ private __gshared size_t g_logCount = 0;
 
 void setLogLevel(LogLevel level) nothrow @nogc @trusted {
     g_minLevel = level;
+}
+
+LogLevel getLogLevel() nothrow @nogc @trusted {
+    return g_minLevel;
+}
+
+/// Parses a log level name (`trace`, `info`, `warn`, `err`, `fatal`, `off`), case-insensitively.
+bool parseLogLevel(scope const(char)[] value, out LogLevel level) nothrow @nogc pure {
+    size_t start = 0;
+    size_t end = value.length;
+    while (start < end && (value[start] == ' ' || value[start] == '\t' || value[start] == '\r' || value[start] == '\n'))
+        start++;
+    while (end > start && (value[end - 1] == ' ' || value[end - 1] == '\t' || value[end - 1] == '\r' || value[end - 1] == '\n'))
+        end--;
+    scope const(char)[] s = value[start .. end];
+    if (s.length == 0 || s.length > 7) return false;
+
+    char[7] lower = void;
+    foreach (i, c; s) {
+        lower[i] = (c >= 'A' && c <= 'Z') ? cast(char)(c + ('a' - 'A')) : c;
+    }
+    scope const(char)[] norm = lower[0 .. s.length];
+
+    if (norm == "trace") { level = LogLevel.trace; return true; }
+    if (norm == "info")  { level = LogLevel.info;  return true; }
+    if (norm == "warn" || norm == "warning") { level = LogLevel.warn; return true; }
+    if (norm == "err" || norm == "error")    { level = LogLevel.err;  return true; }
+    if (norm == "fatal") { level = LogLevel.fatal; return true; }
+    if (norm == "off" || norm == "none" || norm == "silent") { level = LogLevel.off; return true; }
+    return false;
+}
+
+/// Reads `DF_LOG=trace|info|warn|err|fatal|off` from the environment and updates the log level.
+void initLogLevelFromEnv() nothrow @nogc @trusted {
+    import core.stdc.stdlib : getenv;
+    import core.stdc.string : strlen;
+    const(char)* raw = getenv("DF_LOG");
+    if (raw is null) return;
+    immutable len = strlen(raw);
+    LogLevel lvl = LogLevel.info;
+    if (parseLogLevel(raw[0 .. len], lvl)) {
+        setLogLevel(lvl);
+    }
+}
+
+shared static this() nothrow @nogc @trusted {
+    initLogLevelFromEnv();
 }
 
 void trace(Args...)(string fmt, Args args) nothrow @nogc { logImpl(LogLevel.trace, fmt, args); }
@@ -66,7 +114,7 @@ void clearLogHistory() nothrow @nogc @trusted {
 }
 
 private void logImpl(Args...)(LogLevel level, string fmt, Args args) nothrow @nogc @trusted {
-    if (level < g_minLevel) return;
+    if (level < g_minLevel || level >= LogLevel.off) return;
 
     static immutable string[5] tags = ["TRACE", "INFO ", "WARN ", "ERROR", "FATAL"];
 
@@ -207,6 +255,10 @@ void ensure(bool cond, string msg = "assertion failed") nothrow @nogc @trusted {
 }
 
 @safe unittest {
+    immutable prev = getLogLevel();
+    scope (exit) setLogLevel(prev);
+    setLogLevel(LogLevel.info);
+
     clearLogHistory();
     info("Test message ", 42, " extra");
 
@@ -219,6 +271,10 @@ void ensure(bool cond, string msg = "assertion failed") nothrow @nogc @trusted {
 
 @("log: printf placeholders, appended arguments and number formatting")
 @safe unittest {
+    immutable prev = getLogLevel();
+    scope (exit) setLogLevel(prev);
+    setLogLevel(LogLevel.info);
+
     static string last(Args...)(string fmt, Args args) {
         clearLogHistory();
         info(fmt, args);
@@ -238,4 +294,28 @@ void ensure(bool cond, string msg = "assertion failed") nothrow @nogc @trusted {
     assert(last("", long.min) == "-9223372036854775808");
     assert(last("", ulong.max) == "18446744073709551615");
     assert(last("", 'c', float.infinity) == "cinf");
+}
+
+@("log: parseLogLevel and LogLevel.off")
+@safe unittest {
+    LogLevel lvl;
+    assert(parseLogLevel("trace", lvl) && lvl == LogLevel.trace);
+    assert(parseLogLevel(" INFO ", lvl) && lvl == LogLevel.info);
+    assert(parseLogLevel("Warning", lvl) && lvl == LogLevel.warn);
+    assert(parseLogLevel("err", lvl) && lvl == LogLevel.err);
+    assert(parseLogLevel("error", lvl) && lvl == LogLevel.err);
+    assert(parseLogLevel("fatal", lvl) && lvl == LogLevel.fatal);
+    assert(parseLogLevel("off", lvl) && lvl == LogLevel.off);
+    assert(parseLogLevel("SILENT", lvl) && lvl == LogLevel.off);
+    assert(!parseLogLevel("", lvl));
+    assert(!parseLogLevel("bogus", lvl));
+
+    immutable prev = getLogLevel();
+    scope (exit) setLogLevel(prev);
+    clearLogHistory();
+    setLogLevel(LogLevel.off);
+    info("suppressed");
+    err("suppressed");
+    LogEntry[4] entries;
+    assert(copyLogHistory(entries) == 0);
 }
