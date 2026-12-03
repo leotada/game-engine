@@ -644,7 +644,7 @@ Verification: `dub run --config=render-check -- --check=derive`. A derived mesh 
 
 A loose XZ grid (default 64 m cells) for dynamic objects: `insert(userId, sphere)`, `update`, `remove` are O(1) (intrusive per-cell lists, malloc storage, free-list reuse); `query(frustum, camPos, maxDistance, outIds)` writes visible ids into a caller buffer. Spheres larger than half a cell or outside the grid go to an always-tested overflow list. Use it to skip whole groups of gameplay entities before they reach `drawModel`.
 
-### Editor and player scenes (`engine.editor.scene_renderer`)
+### Runtime and player scenes (`engine.runtime.scene_renderer`)
 
 `SceneRenderer` draws a `SceneWorld` (`Transform` + `Visual` + `MaterialOverride` + `Light`) through `Scene3DTextured`, and is shared by the editor's Scene/Game views and the standalone player:
 

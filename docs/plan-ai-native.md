@@ -227,7 +227,7 @@ b.spawnDirLight("sun")
 - `grep -rn "engine\.editor" tools/player/ examples/external-game/ source/engine/runtime/` returns **0 matches**.
 - `dub test --config=library`, `dub build --config=editor`, `dub run --config=player -- --headless-frames=60 --assert-no-gc`, and `dub build --root=examples/external-game` all pass.
 
-**Definition of Done:** `engine.runtime` owns all runtime scene/physics/rendering/builder APIs, `tools/player` and `examples/external-game` have zero `engine.editor.*` imports, and `editor` builds cleanly via shims.
+**Definition of Done:** `engine.runtime` owns all runtime scene/physics/rendering/builder APIs, `tools/player` and `examples/external-game` have zero `engine.editor.*` imports, and `editor` builds cleanly importing `engine.runtime.*` directly (shims removed).
 
 ---
 

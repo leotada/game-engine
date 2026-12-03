@@ -20,7 +20,7 @@ All of these tools run at load time or dev time. Their frame-path queries are `@
 |:---|:---|:---|
 | `FileWatcher` | `engine.hotreload.watcher` | Debounced change detection. Backends: `inotify` on Linux (watches new subdirectories too), and `polling` (mtime rescan, every platform; used on Windows/macOS/Web and as the Linux fallback). `poll(dt)` returns true once a batch has been quiet for the debounce window, and `changedPaths()` lists that batch. |
 | `AssetHotReloader` | `engine.hotreload.asset_reload` | Owns one watcher over the asset roots and routes each batch to the owner of each file. |
-| `SceneRenderer.reloadChangedFiles` | `engine.editor.scene_renderer` | Re-imports every cached model built from a changed file and swaps it in place. |
+| `SceneRenderer.reloadChangedFiles` | `engine.runtime.scene_renderer` | Re-imports every cached model built from a changed file and swaps it in place. |
 | `reloadPrefabInstances` | `engine.scene.prefab` | Rebuilds the live instances of an edited prefab and keeps each instance's overrides. |
 | `TunableRegistry` | `engine.hotreload.tunables` | Gameplay values; see §2. |
 

@@ -799,7 +799,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
 - **Visual Editor (`dub run --config=editor`):** Unity/Godot-style docked editor with Hierarchy, Scene/Game View, reflected Inspector, Project Browser (128-bit GUIDs + `.meta`), Console, Prefabs (`*.prefab.json`), Scenes (`*.scene.json`), and non-destructive Play/Pause/Step mode. Deep dive: [editor-guide.md](editor-guide.md).
 - **Additive Scenes, Prefabs & World Chunk Streaming (`OW-7`):**
   - **Generational Handles (`engine.ecs`):** `auto h = world.handle(e);` pairs `EntityId` with a generation counter (`world.aliveHandle(h)`) so recycled IDs never alias stale references.
-  - **Additive Scenes & Prefabs (`engine.editor.scene_load`, `engine.scene.prefab`):** `loadSceneAdditive(world, chunkScene, offset)` merges chunks without clearing existing entities; `instantiatePrefab` is additive, `revertPrefab` destroys the full child hierarchy, `applyPrefabOverrides` exports only the prefab subtree, and `diffPrefabOverrides` / `applyPropertyOverrides` track per-field overrides.
+  - **Additive Scenes & Prefabs (`engine.runtime.scene_load`, `engine.scene.prefab`):** `loadSceneAdditive(world, chunkScene, offset)` merges chunks without clearing existing entities; `instantiatePrefab` is additive, `revertPrefab` destroys the full child hierarchy, `applyPrefabOverrides` exports only the prefab subtree, and `diffPrefabOverrides` / `applyPropertyOverrides` track per-field overrides.
   - **9 km² World Streaming (`engine.scene.streamer`, `SceneFile` v2):**
     ```d
     WorldStreamer streamer;

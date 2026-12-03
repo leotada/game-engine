@@ -106,7 +106,7 @@ The editor features a non-destructive Play Mode:
 
 ### 4.1 Additive Scenes & World Chunk Streaming (`SceneFile` v2)
 
-- **Additive Scene Loading (`engine.editor.scene_load`):** `loadSceneAdditive(world, scene, rootOffset)` spawns entities into an existing `World` / `SceneWorld` and remaps file-local `id` and `parent` indices without wiping existing entities.
+- **Additive Scene Loading (`engine.runtime.scene_load`):** `loadSceneAdditive(world, scene, rootOffset)` spawns entities into an existing `World` / `SceneWorld` and remaps file-local `id` and `parent` indices without wiping existing entities.
 - **`SceneFile` v2 (`engine.scene.scene_file`):** Adds `ChunkManifest` (`cellSize`, `loadRadius`, `unloadRadius`, `chunks[]`), `SceneCellBounds`, `SceneAssetLink` (`AssetGuid` + `strings[]` path + `kind`), `visual.assetGuid`, and per-chunk light-cap validation.
 - **Blender Worlds:** `tools/blender_export_scene.py` writes a root scene + per-cell chunk scenes + GLB models + `*.splines.json` that open directly in the editor and stream in the player. See [world-pipeline-guide.md §5](world-pipeline-guide.md#5-blender-scenechunk-exporter).
 - **Runtime Streaming (`engine.scene.streamer`):** `WorldStreamer` loads/unloads cells with hysteresis (`unloaded → loading → active → unloading`), runs file I/O on a GC-excluded background worker (`ScopedGcExcludedThread`), bounds GPU/ECS uploads per frame (`processUploadQueue`), and reference-counts `GltfAsset`, `Texture`, `CookedMesh`, and `NavMesh` tiles. The standalone player ([tools/player/player_main.d](../tools/player/player_main.d)) activates `WorldStreamer` automatically when a scene embeds `ChunkManifest`.
