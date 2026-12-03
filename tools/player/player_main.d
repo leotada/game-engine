@@ -5,7 +5,8 @@ import core.memory : GC;
 import std.file : exists;
 import std.stdio : writefln;
 
-import engine.core.log : info;
+import engine.core.log : err, info;
+import engine.platform.input_script : InputPlayer, InputScript, loadInputScript;
 import engine.runtime;
 
 version (Symgc_cards) {
@@ -22,6 +23,8 @@ void main(string[] args) {
     bool assertNoGc = false;
     bool renderHeadless = false;
     bool hotReloadEnabled = false;
+    string inputsPath;
+    ulong rngSeed = GameConfig.init.rngSeed;
 
     foreach (arg; args[1 .. $]) {
         if (arg.length > 8 && arg[0 .. 8] == "--scene=") {
@@ -30,6 +33,11 @@ void main(string[] args) {
             import std.conv : to;
             headless = true;
             headlessFrames = arg[18 .. $].to!uint();
+        } else if (arg.length > 7 && arg[0 .. 7] == "--seed=") {
+            import std.conv : to;
+            rngSeed = arg[7 .. $].to!ulong();
+        } else if (arg.length > 9 && arg[0 .. 9] == "--inputs=") {
+            inputsPath = arg[9 .. $];
         } else if (arg == "--assert-no-gc") {
             assertNoGc = true;
         } else if (arg == "--render") {
@@ -40,6 +48,18 @@ void main(string[] args) {
     }
     if (headless) hotReloadEnabled = false;
 
+    InputScript inputScript;
+    InputPlayer inputPlayer;
+    bool hasInputs = false;
+    if (inputsPath.length > 0) {
+        auto st = loadInputScript(inputsPath, inputScript);
+        if (!st.ok) {
+            err("Player: failed to load input script %s:%u: %s", inputsPath, st.errorLine, st.message());
+            return;
+        }
+        hasInputs = true;
+    }
+
     info("Player: launching scene %s (headless=%s)", scenePath, headless ? "true" : "false");
 
     GameConfig cfg;
@@ -49,6 +69,7 @@ void main(string[] args) {
     cfg.enablePhysics = true;
     cfg.enableWater = cfg.enableGpu;
     cfg.hotReload = hotReloadEnabled;
+    cfg.rngSeed = rngSeed;
     if (exists(scenePath))
         cfg.initialScene = scenePath;
 
@@ -63,8 +84,13 @@ void main(string[] args) {
             gcBefore = GC.stats().allocatedInCurrentThread;
         }
 
-        foreach (_; 0 .. headlessFrames)
+        foreach (frameIdx; 0 .. headlessFrames) {
+            if (hasInputs) {
+                game.input.beginFrame();
+                inputPlayer.applyFrame(frameIdx, game.input, inputScript);
+            }
             game.stepFixed(1.0f / 60.0f);
+        }
 
         if (assertNoGc) {
             immutable ulong delta = GC.stats().allocatedInCurrentThread - gcBefore;
@@ -87,8 +113,12 @@ void main(string[] args) {
             gcBefore = GC.stats().allocatedInCurrentThread;
         }
 
-        foreach (_; 0 .. headlessFrames)
-            game.stepFrame(1.0f / 60.0f);
+        foreach (frameIdx; 0 .. headlessFrames) {
+            game.stepFrame(1.0f / 60.0f, (ref GameApp g, float dt) {
+                if (hasInputs)
+                    inputPlayer.applyFrame(frameIdx, g.input, inputScript);
+            });
+        }
 
         if (assertNoGc) {
             immutable delta = GC.stats().allocatedInCurrentThread - gcBefore;
