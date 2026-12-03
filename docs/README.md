@@ -55,10 +55,10 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 |:---|:---|:---|
 | `engine.app` (`app.d`) | `App`: window + GPU + input + run loop | guide §2 |
 | `engine.runtime` | canonical code-first runtime: `GameApp`, `worldBuilder`, components, lighting, `scene_load`, `physics_sim`, `SceneRenderer` | guide §1–2 |
-| `engine.core` | log, RAII `resource`, `pod`, `podbuf`, `handle`, `strings`, `arena`, `gc`, `jobs`, `clock`, `tween`, `profiling`, `attrs` | [gc-policy.md](gc-policy.md), guide §7, §9 |
+| `engine.core` | log, RAII `resource`, `pod`, `podbuf`, `handle`, `strings`, `arena`, `gc`, `jobs`, `clock`, `tween`, `rng`, `profiling`, `attrs` | [gc-policy.md](gc-policy.md), guide §7, §9 |
 | `engine.ecs` | `World!(...)`, `ComponentStore`, `SceneWorld` | guide §7 |
 | `engine.math` | vec, mat, mat3, quat, bounds, frustum, ray, spline, noise | — |
-| `engine.platform` | window, display, input, input_map, gamepad | [window-and-displays.md](window-and-displays.md), guide §8 |
+| `engine.platform` | window, display, input, input_map, input_script, gamepad | [window-and-displays.md](window-and-displays.md), guide §8 |
 | `engine.gpu` | WGPU context, renderer, pipelines, buffers, shaders, shadow, sky, IBL, clustered lights, post / AA / GTAO / volumetric / exposure, skinning, static culling, text, profiler, frame stats | [graphics.md](graphics.md) |
 | `engine.graphics` | mesh, texmesh, texture, material (+ pool, presets), model (glTF), LOD, decals, particles, sprites, primitives | [graphics.md](graphics.md) |
 | `engine.scene` | camera, controllers, scene graph, lights, `Scene3D(Textured)`, KDL `*.dfscene` (`kdl`, `scene_kdl`, `scene_file`), prefabs, streamer, spatial grid, static instances, cascades, atmosphere, time of day, splines, GESC chunks, pipeline warmup | [graphics.md](graphics.md), [world-pipeline-guide.md](world-pipeline-guide.md), [chunk-format.md](chunk-format.md) |
@@ -85,7 +85,7 @@ Outside `source/engine/`:
 | `source/bindings/` | `extern(C)` bindings: `wgpu.d`, `sdl3.d`, `sdl3_image.d`, `sdl3_ttf.d`, `box3d/`, `recast/` (C++ shim), `stb_vorbis/` |
 | `source/editor/` | editor app: `editor_app.d`, `play_mode.d`, `build_export.d`, `shortcuts.d`, `panels/` |
 | `source/demo/`, `tools/player/` | demos (one `dub.json` config each) and the standalone player |
-| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`), `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
+| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
 | `assets/shaders/` | WGSL shaders (`common/` holds shared includes) |
 | `vendor/` | vendored sources (`symgc`, `zipd`, `box3d`, `recastnavigation`, `stb`) |
 | `dub.json` | every build config: `grep -n '"name"' dub.json` |
@@ -126,7 +126,7 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | Doc | ~tok | Status | Scope |
 |:---|---:|:---|:---|
 | [roadmap.md](roadmap.md) | 3k | Active | Backlog, priorities, implementation order |
-| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-2` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, guardrails (#15) |
+| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-3` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, guardrails (#15) |
 | [plan-split-screen.md](plan-split-screen.md) | 8k | Pending | Split-screen co-op: multi-viewport rendering + gamepads (#11) |
 | [plan-parallel-ecs.md](plan-parallel-ecs.md) | 1k | Pending | Parallel system scheduler (#9) |
 | [plan-networking.md](plan-networking.md) | 2k | Pending | Multiplayer primitives, platform connectors (#10) |

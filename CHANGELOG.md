@@ -9,6 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Headless GPU context, offline WGSL validation & deterministic simulation core (`AI-3`).**
+  - Added WGPU `WGPUErrorFilter`, `WGPUPopErrorScopeStatus`, `WGPUPopErrorScopeCallbackInfo`,
+    `wgpuDevicePushErrorScope`, and `wgpuDevicePopErrorScope` bindings in `bindings.wgpu`.
+  - Added `GpuContext.createHeadless`, `GpuContext.isHeadless`, offscreen `Renderer` target
+    (`headlessTarget` when `surface is null` with `requestCapture` / `readCapture` intact),
+    `App.createHeadless`, `GameApp` headless GPU wiring, and `render-check --headless`.
+  - Added `engine.gpu.shader.validateWgsl` (`ShaderCheckResult`) and `df shader check` (backed by
+    lazy-built `dawnforge-shader-check` linked only against `wgpu_native` + `SDL3`), validating all
+    32 `assets/shaders/*.wgsl` shaders offline in ~0.13s with zero display server.
+  - Added deterministic `@nogc pure nothrow` POD `Rng` / `Pcg32` (`engine.core.rng`) wired to
+    `GameApp.rng`, `@nogc` synthetic `InputState` injection (`injectKeyDown`/`Up`,
+    `injectMouseMove`/`Delta`/`Button`, `injectWheel`), `.inputs` script parser/player/recorder
+    (`engine.platform.input_script`), and `dawnforge-player --seed=` / `--inputs=` support.
+
 - **KDL scene format (`*.dfscene`) & reflection-driven validation (`AI-2`).** Added pure-D
   `@safe` KDL subset parser/formatter (`engine.scene.kdl`) with exact 1-based `SourceSpan`
   tracking, `SceneFile` ↔ KDL mapper (`engine.scene.scene_kdl`) with inline strings, nested

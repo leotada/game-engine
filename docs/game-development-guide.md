@@ -99,7 +99,7 @@ void main() {
   ```
 
   Details, units and platform caveats: [window-and-displays.md](window-and-displays.md).
-- **Screenshots:** Call `app.saveScreenshot("shot.png")` before `app.endFrame(frame)` to capture the presented frame via SDL3 (`SDL_SavePNG`).
+- **Screenshots & Headless GPU:** Call `app.saveScreenshot("shot.png")` before `app.endFrame(frame)` to capture the presented frame via SDL3 (`SDL_SavePNG`), or `app.requestCapture()` / `app.readCapture(w, h)` for raw RGBA8 pixels. For windowless CI/agent rendering (even with `DISPLAY=""` / `WAYLAND_DISPLAY=""`), use `App.createHeadless(w, h)` or `GameConfig.headless = true` (`GpuContext.createHeadless` + offscreen `Renderer` target).
 
 ---
 
@@ -572,6 +572,8 @@ For a key-remapping UI, read the table back instead of keeping a parallel copy: 
 
 Direct queries include `keyPressed`/`keyDown`/`keyUp`, `mousePressed`/`mouseDown`/`mouseUp`, `mx`/`my`/`mdx`/`mdy`, `wheelX`/`wheelY`, `textInput()`, `padLeftStick`/`padRightStick`, and `padLeftTrigger`/`padRightTrigger`. Gamepad demo: `dub run --config=gamepad`.
 
+For deterministic testing and headless replay, `InputState` supports `@nogc` synthetic injection (`injectKeyDown`, `injectKeyUp`, `injectMouseMove`, `injectMouseDelta`, `injectMouseButton`, `injectWheel`) and `engine.platform.input_script` provides `.inputs` script parsing (`loadInputScript` / `parseInputScript`), `@nogc` playback (`InputPlayer`), and recording (`InputRecorder`). Also available: `engine.core.rng` (`Rng.fromSeed(seed)`, `nextU32`, `nextF32`, `range`, `rangeInt`, `chance`) for deterministic `@nogc` POD random numbers.
+
 ---
 
 ## 9. Timing, Tweens & Timers (`engine.core.clock`, `engine.core.tween`)
@@ -794,8 +796,8 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
   startProfilerRing(30);                        // flight recorder: profilerRingJson() dumps the last 30 frames
   ```
   The engine already instruments the renderer, scene passes, shadows, post, terrain, decals, water, UI and physics; zones inside `JobQueue` jobs show up per worker, lazy GPU object creation has `*.create.*` zones, and `gpuFrameStats()` / `gpu.count.*` give the per-frame wgpu call counts. Recipes: [profiling-guide.md](profiling-guide.md); reference: [profiling.md](profiling.md).
-- **WGSL Shader Hot-Reload (`engine.hotreload.shader_reload`):** `ShaderHotReloader` watches `assets/shaders/` (supporting `#include`, `#define`, `#ifdef`) and transactionally swaps pipelines without dropping frames on syntax errors. Deep dive: [multiplatform-and-shaders.md](multiplatform-and-shaders.md).
-- **Scene rendering (editor + player):** both draw scenes with the shared `SceneRenderer` (OpenPBR, glTF/GLB mesh assets, scene lights with shadows, culling, LOD); `dawnforge-player --headless-frames=600 --render --assert-no-gc` checks zero GC with real rendering. See [editor-guide.md §2.3.1](editor-guide.md).
+- **WGSL Shader Hot-Reload & Offline Validation (`engine.hotreload.shader_reload`, `df shader check`):** `ShaderHotReloader` watches `assets/shaders/` (supporting `#include`, `#define`, `#ifdef`) and transactionally swaps pipelines without dropping frames on syntax errors. Run `./df shader check [paths...] [-D NAME] [--json]` (backed by `engine.gpu.shader.validateWgsl` and `GpuContext.createHeadless`) to validate all WGSL shaders offline without a window. Deep dive: [multiplatform-and-shaders.md](multiplatform-and-shaders.md).
+- **Scene rendering (editor + player):** both draw scenes with the shared `SceneRenderer` (OpenPBR, glTF/GLB mesh assets, scene lights with shadows, culling, LOD); `dawnforge-player --headless-frames=600 --render --assert-no-gc --seed=1337 --inputs=run.inputs` checks zero GC and deterministic replay with real headless rendering. See [editor-guide.md §2.3.1](editor-guide.md).
 - **Visual Editor (`dub run --config=editor`):** Unity/Godot-style docked editor with Hierarchy, Scene/Game View, reflected Inspector, Project Browser (128-bit GUIDs + `.meta`), Console, Prefabs (`*.prefab.json`), Scenes (`*.scene.json`), and non-destructive Play/Pause/Step mode. Deep dive: [editor-guide.md](editor-guide.md).
 - **Additive Scenes, Prefabs & World Chunk Streaming (`OW-7`):**
   - **Generational Handles (`engine.ecs`):** `auto h = world.handle(e);` pairs `EntityId` with a generation counter (`world.aliveHandle(h)`) so recycled IDs never alias stale references.
