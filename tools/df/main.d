@@ -4,6 +4,7 @@ module tools.df.main;
 import std.stdio : stderr, writeln, writefln;
 import tools.df.api_index : runApiCommand;
 import tools.df.check : runCheckCommand;
+import tools.df.scene_cmd : runSceneCommand;
 
 @safe:
 
@@ -25,8 +26,7 @@ version (unittest) {
             case "api":
                 return runApiCommand(rest);
             case "scene":
-                errLine("df scene: planned in Phase AI-2 (KDL .dfscene & reflection validation)");
-                return 2;
+                return runSceneCommand(rest);
             case "shader":
                 errLine("df shader: planned in Phase AI-3 (offline WGSL validation)");
                 return 2;
@@ -65,9 +65,11 @@ Usage:
       Query public engine.* APIs from compiler metadata (dmd -X).
   df check [module_or_path] [--lint-only] [--all] [--json]
       Run GC-safety lint and targeted (or full library) unit tests.
+  df scene <validate|fmt|schema> ...
+      Validate, format, and inspect KDL *.dfscene scenes and reflection schema.
   df help
       Show this help message.
 
-Planned commands: scene (AI-2), shader (AI-3), sim (AI-4), live (AI-8).`
+Planned commands: shader (AI-3), sim (AI-4), live (AI-8).`
     );
 }
