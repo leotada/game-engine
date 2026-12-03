@@ -37,7 +37,7 @@ The visual editor (`--config=editor`) is built natively using the engine's custo
 - Active camera rendering with lighting, materials, and physics simulation.
 
 ### 2.3.1 Scene Rendering (`SceneRenderer`)
-The Scene View, the Game View and the standalone player all draw the scene with the same `engine.runtime.scene_renderer.SceneRenderer` (re-exported by `engine.editor.scene_renderer`), built on `Scene3DTextured`, so what you see in the editor is what the player shows:
+The Scene View, the Game View and the standalone player all draw the scene with the same `engine.runtime.scene_renderer.SceneRenderer`, built on `Scene3DTextured`, so what you see in the editor is what the player shows:
 - **Primitives** (Cubo, Esfera, Plano) use a white OpenPBR material; the entity's `MaterialOverride.baseColor` / `geometryOpacity` is applied as the instance tint. The other OpenPBR override fields (metalness, roughness, coat…) are not applied per entity yet.
 - **Mesh entities** (`Visual.kind = mesh`, `*.asset.json`) load the asset's glTF/GLB `render.source` once with `loadGltfAsset` — every node, primitive, material and texture (mipmapped, 8× anisotropic sampler). Assets that fail to load are logged once and drawn as a cube.
 - **Lights** come from the scene's `Light` components (`packLightsFromWorld`), scaled via Clustered Forward (`1` dir, `1,024` point, `256` spot active lights; shadow casters stay budgeted at `1 / 4 / 2` and the Light Inspector reports `Lts` and `Sh` counters). A scene with no lights gets a default sun, so it is never black.

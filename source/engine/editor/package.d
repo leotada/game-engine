@@ -49,8 +49,8 @@
 /// ```
 module engine.editor;
 
+public import engine.runtime;
 public import engine.editor.ui;
-public import engine.editor.components;
 public import engine.editor.picking;
 public import engine.editor.selection;
 public import engine.editor.gizmo_tool;
@@ -59,8 +59,7 @@ public import engine.editor.hierarchy;
 public import engine.editor.inspector;
 public import engine.editor.light_panel;
 public import engine.editor.light_gizmos;
-public import engine.editor.physics_sim;
 public import engine.editor.physics_panel;
-public import engine.editor.scene_load;
 public import engine.editor.scene_io;
-public import engine.editor.scene_renderer;
+
+alias EditorWorld = RuntimeWorld;

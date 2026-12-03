@@ -7,7 +7,6 @@ import engine.math.vec : Vec3;
 import engine.runtime.components :
     Camera3D, MaterialOverride, Name, PhysicsBody, PhysicsMotion, PhysicsShapeKind,
     Visual, VisualKind, defaultHalfExtents;
-public import engine.runtime.scene_renderer : findCurrentCamera, sceneCameraToGpu;
 import engine.scene.graph : Transform;
 
 @safe:
@@ -91,7 +90,8 @@ void spawnDemoLevel(W)(ref W world, ref Selection selection) {
 
 @safe unittest {
     import engine.ecs.scene_world : SceneWorld;
-    import engine.editor.physics_sim : PhysicsSimSession;
+    import engine.runtime.physics_sim : PhysicsSimSession;
+    import engine.runtime.scene_renderer : findCurrentCamera, sceneCameraToGpu;
     import engine.physics.world : PhysicsWorld;
 
     SceneWorld world;

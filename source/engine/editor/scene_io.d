@@ -17,9 +17,9 @@ module engine.editor.scene_io;
 import std.exception : enforce;
 import std.file : exists;
 
-import engine.editor.components : EditorWorld;
-import engine.editor.light_panel : SceneLightSettings;
-import engine.editor.scene_load :
+import engine.runtime.components : RuntimeWorld;
+import engine.runtime.lighting : SceneLightSettings;
+import engine.runtime.scene_load :
     SceneLoadOptions, SceneLoadResult, loadSceneGravity, loadSceneIntoWorld,
     worldToSceneFile;
 import engine.scene.scene_file :
@@ -29,18 +29,18 @@ import engine.scene.scene_file :
 
 /// Clear the editor world and reset scene settings (Ctrl+N / New).
 void newScene(
-    ref EditorWorld world,
+    ref RuntimeWorld world,
     ref SceneLightSettings lights,
     ref float[3] gravity
 ) {
-    world = EditorWorld.init;
+    world = RuntimeWorld.init;
     lights = SceneLightSettings.init;
     gravity = [0, -9.81f, 0];
 }
 
 /// Save the current editor world to `path` (Ctrl+S). Minified JSON.
 void saveScene(
-    ref EditorWorld world,
+    ref RuntimeWorld world,
     string path,
     const ref SceneLightSettings lights,
     float[3] gravity = [0, -9.81f, 0],
@@ -57,7 +57,7 @@ void saveScene(
 
 /// Load `path` into the editor world, replacing current contents (Ctrl+O).
 SceneLoadResult loadScene(
-    ref EditorWorld world,
+    ref RuntimeWorld world,
     string path,
     ref SceneLightSettings lights,
     ref float[3] gravity,
@@ -73,7 +73,7 @@ SceneLoadResult loadScene(
 
 /// Serialize world to minified JSON string (tests / clipboard helpers).
 string sceneToJson(
-    ref EditorWorld world,
+    ref RuntimeWorld world,
     const ref SceneLightSettings lights,
     float[3] gravity = [0, -9.81f, 0],
     string metaName = "untitled"

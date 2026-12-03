@@ -19,7 +19,6 @@ import engine.physics.world : PhysicsWorld;
 import engine.runtime.components :
     PhysicsBody, PhysicsMotion, PhysicsShapeKind, Visual, VisualKind,
     isMeshDynamicForbidden, refuseMeshDynamic, worldMatrix;
-public import engine.runtime.physics_sim : loadPhysicsAssetGeometry, makeAssetResolver;
 import engine.runtime.physics_sim :
     PhysicsAssetGeometry, PhysicsAssetResolver, PhysicsSimSession,
     trySetPhysicsShapeMotion;

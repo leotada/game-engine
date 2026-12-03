@@ -359,9 +359,6 @@ b3BodyId createBodyFromComponents(
     return id;
 }
 
-/// Backward-compatible alias for `createBodyFromComponents`.
-alias createBodyFromEditor = createBodyFromComponents;
-
 /// Public policy gate used by UI + spawn paths.
 bool trySetPhysicsShapeMotion(ref PhysicsBody body, uint shape, uint motion) pure nothrow @nogc {
     if (isMeshDynamicForbidden(shape, motion))

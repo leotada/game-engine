@@ -4,7 +4,7 @@ module editor.panels.hierarchy;
 import editor.panels.inspector : nameFieldTag;
 import engine.core.strings : StringTable;
 import engine.ecs.store : EntityId;
-import engine.editor.components : Camera3D, Name, Parent, Visual, VisualKind, noParent;
+import engine.runtime.components : Camera3D, Name, Parent, Visual, VisualKind, noParent;
 import engine.editor.selection : Selection, noSelection;
 import engine.graphics.types : Color4;
 import engine.scene.graph : Transform;

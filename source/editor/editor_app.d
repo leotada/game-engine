@@ -20,19 +20,19 @@ import engine.editor.commands :
     CommandEntry, CommandKind, CommandStack, applySnapshotTo, captureEntity,
     deleteSelected, focusPoint, recordGizmoDrag, recordMaterial, recordTransform,
     spawnPrimitive;
-import engine.editor.components :
-    Camera3D, MaterialOverride, Name, PhysicsBody, PhysicsMotion, PhysicsShapeKind,
-    Visual, VisualKind, defaultHalfExtents, localTransform, worldPosition;
-import engine.editor.demo_level : findCurrentCamera, sceneCameraToGpu, spawnDemoLevel;
+import engine.editor.demo_level : spawnDemoLevel;
 import engine.editor.gizmo_tool : GizmoMode, GizmoSpace, GizmoTool;
-import engine.editor.light_panel : SceneLightSettings;
-import engine.editor.physics_sim;
 import engine.editor.picking : drawSelectionHighlights, pickClosestAabb;
 import engine.editor.scene_frame : framePose;
-import engine.editor.scene_load :
-    SceneLoadResult, UnresolvedComponent, loadSceneIntoWorld, worldToSceneFile;
 import engine.editor.scene_picker : findScenePaths, isScenePath, scenePickerLabel;
-import engine.editor.scene_renderer : SceneRenderer;
+import engine.runtime.components :
+    Camera3D, MaterialOverride, Name, PhysicsBody, PhysicsMotion, PhysicsShapeKind,
+    Visual, VisualKind, defaultHalfExtents, localTransform, worldPosition;
+import engine.runtime.lighting : SceneLightSettings;
+import engine.runtime.physics_sim;
+import engine.runtime.scene_load :
+    SceneLoadResult, UnresolvedComponent, loadSceneIntoWorld, worldToSceneFile;
+import engine.runtime.scene_renderer : SceneRenderer, findCurrentCamera, sceneCameraToGpu;
 import engine.water.component : WaterSurface;
 import engine.water.water_body : WaterStyle;
 import engine.editor.selection : Selection, noSelection;

@@ -7,7 +7,7 @@ import engine.ecs.store : EntityId;
 import engine.editor.selection : noSelection;
 import engine.editor.ui :
     UiContext, UiRect, checkbox, combo, label, panel, separator, sliderFloat;
-public import engine.runtime.lighting;
+import engine.runtime.lighting;
 import engine.scene.light :
     Light, LightType, MAX_DIR_LIGHTS, MAX_DIR_SHADOW_CASTERS, MAX_POINT_LIGHTS,
     MAX_POINT_SHADOW_CASTERS, MAX_SPOT_LIGHTS, MAX_SPOT_SHADOW_CASTERS;
@@ -281,11 +281,11 @@ bool drawSceneSettingsInline(ref UiContext ui, ref LightPanelState state) {
 }
 
 @safe unittest {
-    import engine.editor.components : EditorWorld;
+    import engine.runtime.components : RuntimeWorld;
     import engine.math.vec : Vec3;
     import engine.scene.graph : Transform;
 
-    EditorWorld world;
+    RuntimeWorld world;
     LightPanelState panel;
 
     assert(canSpawnAnyLight(world));

@@ -4,10 +4,10 @@ module engine.editor.commands;
 import engine.water.component : WaterSurface;
 import engine.core.log : warn;
 import engine.core.strings : StringId, StringTable;
-import engine.editor.components :
+import engine.runtime.components :
     Camera3D, MaterialOverride, Name, Parent, PhysicsBody, Visual, VisualKind,
     defaultHalfExtents, noParent, worldPosition;
-import engine.editor.light_panel :
+import engine.runtime.lighting :
     canSpawnAnyLight, canSpawnLightType, defaultLightForSpawn;
 import engine.editor.selection : Selection, noSelection;
 import engine.ecs.store : EntityId;
@@ -543,11 +543,11 @@ StringId defaultLightName(ref StringTable strings) {
 }
 
 @safe unittest {
-    import engine.editor.components : EditorWorld;
+    import engine.runtime.components : RuntimeWorld;
     import engine.editor.picking : pickClosestAabb;
     import engine.math.ray : Ray;
 
-    EditorWorld world;
+    RuntimeWorld world;
     CommandStack stack;
     Selection sel;
 
@@ -587,9 +587,9 @@ StringId defaultLightName(ref StringTable strings) {
 }
 
 @safe unittest {
-    import engine.editor.components : EditorWorld;
+    import engine.runtime.components : RuntimeWorld;
 
-    EditorWorld world;
+    RuntimeWorld world;
     CommandStack stack;
     Selection sel;
 
@@ -640,11 +640,11 @@ StringId defaultLightName(ref StringTable strings) {
 }
 
 @safe unittest {
-    import engine.editor.components : EditorWorld;
+    import engine.runtime.components : RuntimeWorld;
     import engine.editor.gizmo_tool : GizmoMode, GizmoSpace, GizmoTool;
     import engine.math.ray : Ray;
 
-    EditorWorld world;
+    RuntimeWorld world;
     CommandStack stack;
     Selection sel;
 

@@ -3,7 +3,7 @@
 module engine.editor.gizmo_tool;
 
 import engine.devtools.gizmos : GizmoRenderer;
-import engine.editor.components : worldPosition;
+import engine.runtime.components : worldPosition;
 import engine.editor.selection : Selection, noSelection;
 import engine.ecs.store : EntityId;
 import engine.graphics.types : Color4;
@@ -436,9 +436,9 @@ private float rayPointDistance(Ray ray, Vec3 point) pure nothrow @nogc {
 }
 
 @safe unittest {
-    import engine.editor.components : EditorWorld;
+    import engine.runtime.components : RuntimeWorld;
 
-    EditorWorld world;
+    RuntimeWorld world;
     auto id = world.spawn();
     world.set(id, Transform.init);
     Selection sel;

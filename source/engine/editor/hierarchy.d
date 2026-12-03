@@ -5,10 +5,10 @@ import engine.editor.commands :
     CommandStack, alignSelectedToGround, copyAttrsFromPrimary, defaultLightName,
     defaultNameFor, deleteSelected, duplicateSelected, spawnDefaultLightEntity,
     spawnPrimitive;
-import engine.editor.components : Name, Parent, VisualKind, noParent;
+import engine.runtime.components : Name, Parent, VisualKind, noParent;
 import engine.editor.light_panel :
-    LightPanelState, canSpawnAnyLight, countLightBudgets, drawSceneSettingsInline,
-    formatLightBudgetHint;
+    LightPanelState, drawSceneSettingsInline, formatLightBudgetHint;
+import engine.runtime.lighting : canSpawnAnyLight, countLightBudgets;
 import engine.editor.selection : Selection, noSelection;
 import engine.editor.ui :
     UiContext, UiRect, button, label, panel, pushIndent, popIndent, separator, treeNode;

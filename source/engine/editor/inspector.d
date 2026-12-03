@@ -4,7 +4,7 @@ module engine.editor.inspector;
 
 import engine.core.strings : StringId;
 import engine.editor.commands : CommandStack, recordMaterial, recordTransform;
-import engine.editor.components : MaterialOverride, Name, Visual, VisualKind;
+import engine.runtime.components : MaterialOverride, Name, Visual, VisualKind;
 import engine.editor.gizmo_tool : GizmoMode, GizmoSpace, GizmoTool;
 import engine.editor.light_panel : LightPanelState, drawLightInspectorSection;
 import engine.editor.physics_panel : PhysicsPanelState, drawPhysicsPanel;

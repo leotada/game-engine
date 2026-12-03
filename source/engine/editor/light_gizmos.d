@@ -4,8 +4,8 @@ module engine.editor.light_gizmos;
 
 import engine.devtools.gizmos : GizmoRenderer;
 import engine.ecs.store : EntityId;
-import engine.editor.components : worldPosition;
-import engine.editor.light_panel : SceneLightSettings, lightRayDirection;
+import engine.runtime.components : worldPosition;
+import engine.runtime.lighting : SceneLightSettings, lightRayDirection;
 import engine.editor.selection : noSelection;
 import engine.graphics.types : Color4;
 import engine.math.vec : Vec3;

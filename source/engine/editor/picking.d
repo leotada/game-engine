@@ -2,7 +2,7 @@
 module engine.editor.picking;
 
 import engine.devtools.gizmos : GizmoRenderer;
-import engine.editor.components : Visual, worldMatrix;
+import engine.runtime.components : Visual, worldMatrix;
 import engine.editor.selection : Selection;
 import engine.ecs.store : EntityId;
 import engine.graphics.types : Color4;
@@ -92,7 +92,7 @@ Aabb worldAabbFromLocal(Mat4 world, Vec3 localHalfExtents) nothrow @nogc {
 
 /// World AABB for an entity with `Transform` + optional `Visual`.
 Aabb entityWorldAabb(W)(ref W world, EntityId id) {
-    import engine.editor.components : defaultHalfExtents;
+    import engine.runtime.components : defaultHalfExtents;
 
     Vec3 half = Vec3(0.5f, 0.5f, 0.5f);
     if (world.has!Visual(id)) {
@@ -198,10 +198,10 @@ void drawSelectionHighlights(W)(ref W world, ref const Selection sel, ref GizmoR
 }
 
 @safe unittest {
-    import engine.editor.components : EditorWorld, Visual, VisualKind;
+    import engine.runtime.components : RuntimeWorld, Visual, VisualKind;
     import engine.scene.graph : Transform;
 
-    EditorWorld world;
+    RuntimeWorld world;
     auto id = world.spawn();
     world.set(id, Transform.init);
     Visual vis;

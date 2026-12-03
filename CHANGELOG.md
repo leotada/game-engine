@@ -18,9 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   into `engine.runtime.*` (re-exported by `engine.runtime` and `engine`). Added fluent
   `WorldBuilder` / `EntityBuilder` (`engine.runtime.builder`) with dev-build `SourceOrigin`
   provenance and `GameApp` / `GameConfig` (`engine.runtime.game_app`) supporting both
-  windowed and CPU headless (`enableGpu = false`) execution. Replaced moved definitions in
-  `source/engine/editor/*.d` with thin `public import` shims, switched all non-editor engine
-  callers to `engine.runtime.*`, and refactored `tools/player/player_main.d` and
+  windowed and CPU headless (`enableGpu = false`) execution. Removed the old editor definitions
+  from `source/engine/editor/*.d`, updated all editor and non-editor callers to import
+  `engine.runtime.*` directly, and refactored `tools/player/player_main.d` and
   `examples/external-game/source/app.d` to use `GameApp` + `worldBuilder` with zero
   `engine.editor.*` imports.
 - **Unified quiet CLI (`df`) & compiler-driven API index (`AI-0`).** Added `tools/df/`

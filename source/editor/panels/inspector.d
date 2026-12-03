@@ -3,7 +3,7 @@
 module editor.panels.inspector;
 
 import engine.ecs.store : EntityId;
-import engine.editor.components : Camera3D, MaterialOverride, PhysicsBody, PhysicsMotion, Visual, VisualKind;
+import engine.runtime.components : Camera3D, MaterialOverride, PhysicsBody, PhysicsMotion, Visual, VisualKind;
 import engine.editor.selection : Selection;
 import engine.water.component : WaterSurface;
 import engine.water.water_body : WaterStyle;
