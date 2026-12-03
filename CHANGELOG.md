@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **AI-native, code-first engine architecture plan (`AI-0..AI-8`).** Added
+  [plan-ai-native.md](docs/plan-ai-native.md) (#15 in [roadmap.md](docs/roadmap.md)): a 9-phase,
+  handoff-ready blueprint to optimize Dawnforge for agentic programming at minimum token cost
+  without MCP (`df` quiet CLI + `dmd -X` API index, `engine.runtime` decoupling from
+  `engine.editor`, v3 diff-friendly scenes + reflection-generated schema, headless GPU + offline
+  WGSL validation + deterministic `Rng`/`InputScript`, `df sim` Textual World Oracle, procedural
+  presets/shapes, expanded `tools/lint.d`, god-file splits + Golden Examples, and optional
+  `df live` Unix-socket IPC).
 - **ozz archive writing (OZ-15).** `engine.animation.io.archive_writer.OutputArchive`,
   `saveSkeleton`, `saveAnimation`, `saveTrack!T`, `encodeGV4Stream` and `floatToHalf`: the write
   side the native glTF → `.ozz` pipeline needs. Loading then saving any vendored archive is
