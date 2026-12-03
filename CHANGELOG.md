@@ -9,6 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Canonical code-first runtime `engine.runtime` & editor decoupling (`AI-1`).** Extracted
+  runtime components (`Name`, `Parent`, `Visual`, `MaterialOverride`, `PhysicsBody`, `Camera3D`,
+  `MeshLod`, `ReflectionProbe`, `SourceOrigin`, `worldMatrix`), lighting (`SceneLightSettings`,
+  `packLightsFromWorld`), scene loading (`loadSceneIntoWorld`, `loadSceneAdditive`,
+  `worldToSceneFile`), physics simulation (`PhysicsSimSession`, `makeAssetResolver`), and
+  rendering (`SceneRenderer`, `findCurrentCamera`, `sceneCameraToGpu`) out of `engine.editor.*`
+  into `engine.runtime.*` (re-exported by `engine.runtime` and `engine`). Added fluent
+  `WorldBuilder` / `EntityBuilder` (`engine.runtime.builder`) with dev-build `SourceOrigin`
+  provenance and `GameApp` / `GameConfig` (`engine.runtime.game_app`) supporting both
+  windowed and CPU headless (`enableGpu = false`) execution. Replaced moved definitions in
+  `source/engine/editor/*.d` with thin `public import` shims, switched all non-editor engine
+  callers to `engine.runtime.*`, and refactored `tools/player/player_main.d` and
+  `examples/external-game/source/app.d` to use `GameApp` + `worldBuilder` with zero
+  `engine.editor.*` imports.
 - **Unified quiet CLI (`df`) & compiler-driven API index (`AI-0`).** Added `tools/df/`
   (`dub build --config=df`, zero native link dependencies) with `df api` (caches `dmd -X -D`
   AST + docstrings in `.engine/api.json`, decodes mangled types via `core.demangle`, and answers

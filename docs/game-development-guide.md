@@ -6,10 +6,11 @@ A concise, practical guide to building 2D and 3D games with the engine's high-le
 
 ## 1. Module Map & Imports
 
-A single `import engine;` re-exports the core runtime (`core`, `ecs`, `math`, `platform`, `gpu`, `graphics`, `meshopt`, `scene`, `assets`, `audio`, `devtools`, `physics`, `app`). Subsystems outside the core runtime are imported explicitly when needed:
+A single `import engine;` re-exports the core runtime (`core`, `ecs`, `math`, `platform`, `gpu`, `graphics`, `meshopt`, `scene`, `assets`, `audio`, `devtools`, `physics`, `app`, `runtime`). You can also import `engine.runtime;` directly for `GameApp`, `worldBuilder`, and scene/physics/rendering helpers. Subsystems outside the core runtime are imported explicitly when needed:
 
 | Area | Primary Modules | Deep Dive |
 |:---|:---|:---|
+| **Code-First Runtime & Builder** | `engine.runtime` (`GameApp`, `worldBuilder`, `SceneRenderer`) | [plan-ai-native.md](plan-ai-native.md) |
 | **App, Window & Loop** | `engine.app`, `engine.platform.*` | [multiplatform-and-shaders.md](multiplatform-and-shaders.md) |
 | **3D, OpenPBR, IBL, Shadows & Post** | `engine.scene.*`, `engine.graphics.*`, `engine.gpu.*` | [graphics.md](graphics.md) · [plan-openpbr.md](plan-openpbr.md) · [plan-post-processing.md](plan-post-processing.md) |
 | **Outdoor: Terrain, Sky, Weather, Decals** | `engine.terrain`, `engine.scene.time_of_day`, `engine.scene.atmosphere`, `engine.gpu.ibl_dynamic`, `engine.graphics.decals` | [terrain-guide.md](terrain-guide.md) · [graphics.md](graphics.md#outdoor-rendering-ow-3) |

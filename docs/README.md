@@ -53,6 +53,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | Package | Contents | Doc |
 |:---|:---|:---|
 | `engine.app` (`app.d`) | `App`: window + GPU + input + run loop | guide §2 |
+| `engine.runtime` | canonical code-first runtime: `GameApp`, `worldBuilder`, components, lighting, `scene_load`, `physics_sim`, `SceneRenderer` | guide §1–2 |
 | `engine.core` | log, RAII `resource`, `pod`, `podbuf`, `handle`, `strings`, `arena`, `gc`, `jobs`, `clock`, `tween`, `profiling`, `attrs` | [gc-policy.md](gc-policy.md), guide §7, §9 |
 | `engine.ecs` | `World!(...)`, `ComponentStore`, `SceneWorld` | guide §7 |
 | `engine.math` | vec, mat, mat3, quat, bounds, frustum, ray, spline, noise | — |
@@ -124,7 +125,7 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | Doc | ~tok | Status | Scope |
 |:---|---:|:---|:---|
 | [roadmap.md](roadmap.md) | 3k | Active | Backlog, priorities, implementation order |
-| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, guardrails (#15) |
+| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`, `AI-1` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, guardrails (#15) |
 | [plan-split-screen.md](plan-split-screen.md) | 8k | Pending | Split-screen co-op: multi-viewport rendering + gamepads (#11) |
 | [plan-parallel-ecs.md](plan-parallel-ecs.md) | 1k | Pending | Parallel system scheduler (#9) |
 | [plan-networking.md](plan-networking.md) | 2k | Pending | Multiplayer primitives, platform connectors (#10) |
