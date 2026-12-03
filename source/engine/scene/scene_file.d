@@ -1,20 +1,22 @@
-/// `game-engine.scene` v1 — minified JSON reader/writer for level scenes.
+/// Dawnforge declarative scene format (`*.dfscene`, KDL subset) & validation.
 ///
-/// Disk format holds entities (transforms as quat `[x,y,z,w]`), light/physics
-/// components, a shared `strings` table, and scene settings (gravity / IBL).
-/// Geometry lives in `*.asset.json`; the scene only stores string-table refs.
+/// Disk format holds entities (transforms as Euler degrees `rot=(p,y,r)` or
+/// `quat=(x,y,z,w)`), visual/material/light/physics components, and scene
+/// settings (gravity / IBL / fog). Geometry lives in `*.asset.json`.
 /// GC is allowed (assets/scene layer).
 module engine.scene.scene_file;
 
 import std.algorithm : canFind;
-import std.array : appender, Appender;
 import std.conv : to;
-import std.exception : enforce;
 import std.file : exists, readText, write;
-import std.format : formattedWrite;
-import std.json;
-import std.math : floor, isNaN;
-import std.string : strip;
+import std.json : JSONValue;
+import std.math : floor;
+
+import engine.reflect.attrs : attrRange = range, choices;
+import engine.reflect.schema;
+import engine.scene.kdl : SourceSpan;
+import engine.scene.scene_kdl : parseSceneKdl, parseSceneKdlWithSpans, sceneToKdl,
+    SceneKdlParseResult, SceneSourceMap;
 
 @safe:
 
@@ -46,20 +48,21 @@ struct SceneMeta {
 struct SceneSettingsData {
     float[3] gravity = [0, -9.81f, 0];
     string iblPreset = "procedural_default";
-    /// Optional `settings.fog` object (written only when `hasFog`).
+    string lightingPreset;
+    /// Optional `fog` child block (written only when `hasFog`).
     bool hasFog = false;
     SceneFogData fog;
 }
 
-/// Atmospheric fog stored in `settings.fog` (see `engine.scene.atmosphere.FogSettings`).
+/// Atmospheric fog stored in `scene { fog ... }` (see `engine.scene.atmosphere.FogSettings`).
 struct SceneFogData {
     bool enabled = true;
-    float[3] color = [0.62f, 0.72f, 0.84f];
-    float density = 0.002f;
+    @attrRange(0, 1) float[3] color = [0.62f, 0.72f, 0.84f];
+    @attrRange(0, 10) float density = 0.002f;
     float heightBase = 0;
-    float heightFalloff = 0.02f;
-    float startDistance = 0;
-    float maxOpacity = 1;
+    @attrRange(0, 10) float heightFalloff = 0.02f;
+    @attrRange(0, 10000) float startDistance = 0;
+    @attrRange(0, 1) float maxOpacity = 1;
 }
 
 struct SceneTransformData {
@@ -74,69 +77,70 @@ struct SceneVisualData {
     bool hasAssetGuid;
     string assetGuid; /// Optional v2 32-char hex AssetGuid
     bool hasKind;
-    string kind; /// `"cube"` / `"sphere"` / `"plane"` / `"mesh"`
+    @choices(["cube", "sphere", "plane", "mesh", "none"]) string kind;
     bool hasHalfExtents;
     float[3] halfExtents = [0.5f, 0.5f, 0.5f];
 }
 
 struct SceneMaterialData {
-    float[3] baseColor = [1.0f, 1.0f, 1.0f];
-    float    baseWeight = 1.0f;
-    float    baseMetalness = 0.0f;
-    float    baseDiffuseRoughness = 0.0f;
-    float    specularWeight = 1.0f;
-    float    specularRoughness = 0.5f;
-    float[3] specularColor = [1.0f, 1.0f, 1.0f];
-    float    specularIor = 1.5f;
-    float    specularAnisotropy = 0.0f;
-    float    coatWeight = 0.0f;
-    float[3] coatColor = [1.0f, 1.0f, 1.0f];
-    float    coatRoughness = 0.1f;
-    float    coatIor = 1.6f;
-    float    coatDarkening = 1.0f;
-    float    fuzzWeight = 0.0f;
-    float[3] fuzzColor = [1.0f, 1.0f, 1.0f];
-    float    fuzzRoughness = 0.5f;
-    float    thinFilmWeight = 0.0f;
-    float    thinFilmThickness = 500.0f;
-    float    thinFilmIor = 1.4f;
-    float[3] emissionColor = [1.0f, 1.0f, 1.0f];
-    float    emissionLuminance = 0.0f;
-    float    geometryOpacity = 1.0f;
-    float    anisotropyRotation = 0.0f;
-    float    thinFilmThicknessMin = 300.0f;
-    float[3] transmissionColor = [1.0f, 1.0f, 1.0f];
-    float    transmissionWeight = 0.0f;
-    float    transmissionDepth = 0.0f;
-    float    transmissionDispersion = 0.0f;
-    float    transmissionThickness = 0.0f;
-    float    subsurfaceWeight = 0.0f;
-    float[3] subsurfaceColor = [1.0f, 0.4f, 0.25f];
-    float    subsurfaceRadius = 1.0f;
-    float[3] subsurfaceRadiusScale = [1.0f, 0.35f, 0.15f];
-    float    subsurfaceAnisotropy = 0.0f;
+    string preset;
+    @attrRange(0, 1) float[3] baseColor = [1.0f, 1.0f, 1.0f];
+    @attrRange(0, 1) float    baseWeight = 1.0f;
+    @attrRange(0, 1) float    baseMetalness = 0.0f;
+    @attrRange(0, 1) float    baseDiffuseRoughness = 0.0f;
+    @attrRange(0, 1) float    specularWeight = 1.0f;
+    @attrRange(0, 1) float    specularRoughness = 0.5f;
+    @attrRange(0, 1) float[3] specularColor = [1.0f, 1.0f, 1.0f];
+    @attrRange(1, 3) float    specularIor = 1.5f;
+    @attrRange(-1, 1) float   specularAnisotropy = 0.0f;
+    @attrRange(0, 1) float    coatWeight = 0.0f;
+    @attrRange(0, 1) float[3] coatColor = [1.0f, 1.0f, 1.0f];
+    @attrRange(0, 1) float    coatRoughness = 0.1f;
+    @attrRange(1, 3) float    coatIor = 1.6f;
+    @attrRange(0, 1) float    coatDarkening = 1.0f;
+    @attrRange(0, 1) float    fuzzWeight = 0.0f;
+    @attrRange(0, 1) float[3] fuzzColor = [1.0f, 1.0f, 1.0f];
+    @attrRange(0, 1) float    fuzzRoughness = 0.5f;
+    @attrRange(0, 1) float    thinFilmWeight = 0.0f;
+    @attrRange(0, 2000) float thinFilmThickness = 500.0f;
+    @attrRange(1, 3) float    thinFilmIor = 1.4f;
+    @attrRange(0, 1) float[3] emissionColor = [1.0f, 1.0f, 1.0f];
+    @attrRange(0, 1000) float emissionLuminance = 0.0f;
+    @attrRange(0, 1) float    geometryOpacity = 1.0f;
+    @attrRange(0, 6.283185f) float anisotropyRotation = 0.0f;
+    @attrRange(0, 2000) float thinFilmThicknessMin = 300.0f;
+    @attrRange(0, 1) float[3] transmissionColor = [1.0f, 1.0f, 1.0f];
+    @attrRange(0, 1) float    transmissionWeight = 0.0f;
+    @attrRange(0, 100) float  transmissionDepth = 0.0f;
+    @attrRange(0, 10) float   transmissionDispersion = 0.0f;
+    @attrRange(0, 100) float  transmissionThickness = 0.0f;
+    @attrRange(0, 1) float    subsurfaceWeight = 0.0f;
+    @attrRange(0, 1) float[3] subsurfaceColor = [1.0f, 0.4f, 0.25f];
+    @attrRange(0, 100) float  subsurfaceRadius = 1.0f;
+    @attrRange(0, 10) float[3] subsurfaceRadiusScale = [1.0f, 0.35f, 0.15f];
+    @attrRange(-1, 1) float   subsurfaceAnisotropy = 0.0f;
     uint     flags = 0;
 }
 
 struct ScenePhysicsData {
     bool enabled = true;
-    string motion = "static"; /// static | dynamic | kinematic
-    string shape = "primitive"; /// primitive | convexHull | triangleMesh
-    float friction = 0.5f;
-    float restitution = 0;
-    float mass = 1;
-    float linearDamping = 0;
-    float angularDamping = 0;
-    uint maxHullVertices = 64;
+    @choices(["static", "dynamic", "kinematic"]) string motion = "static";
+    @choices(["primitive", "convexHull", "triangleMesh"]) string shape = "primitive";
+    @attrRange(0, 10) float friction = 0.5f;
+    @attrRange(0, 1) float restitution = 0;
+    @attrRange(0.001f, 100000.0f) float mass = 1;
+    @attrRange(0, 100) float linearDamping = 0;
+    @attrRange(0, 100) float angularDamping = 0;
+    @attrRange(4, 1024) uint maxHullVertices = 64;
 }
 
 struct SceneLightData {
-    string type = "directional"; /// directional | point | spot
-    float[3] color = [1, 1, 1];
-    float intensity = 1;
-    float range = 10;
-    float innerConeDeg = 15;
-    float outerConeDeg = 25;
+    @choices(["directional", "point", "spot"]) string type = "directional";
+    @attrRange(0, 1) float[3] color = [1, 1, 1];
+    @attrRange(0, 10000) float intensity = 1;
+    @attrRange(0.01f, 10000) float range = 10;
+    @attrRange(0, 89) float innerConeDeg = 15;
+    @attrRange(1, 90) float outerConeDeg = 25;
     bool castShadows = false;
 }
 
@@ -193,7 +197,7 @@ struct ChunkManifest {
     SceneChunkDescriptor[] chunks;
 }
 
-/// Parsed `*.scene.json` (game-engine.scene v1 / v2).
+/// Parsed `*.dfscene` scene.
 struct SceneFile {
     int schemaVersion = sceneSchemaVersion;
     SceneMeta meta;
@@ -206,6 +210,22 @@ struct SceneFile {
     SceneAssetLink[] assetLinks;
     bool hasChunkManifest = false;
     ChunkManifest chunkManifest;
+}
+
+// ---------------------------------------------------------------------------
+// Reflection Schema
+// ---------------------------------------------------------------------------
+
+/// Build the reflection-derived `SchemaTable` for all built-in scene node types.
+SchemaTable buildSceneBuiltinSchema() {
+    SchemaTable table;
+    table.components ~= describeStructSchema!SceneSettingsData("Settings", "scene");
+    table.components ~= describeStructSchema!SceneFogData("Fog", "fog");
+    table.components ~= describeStructSchema!SceneVisualData("Visual", "visual");
+    table.components ~= describeStructSchema!SceneMaterialData("Material", "material");
+    table.components ~= describeStructSchema!ScenePhysicsData("Physics", "physics");
+    table.components ~= describeStructSchema!SceneLightData("Light", "light");
+    return table;
 }
 
 // ---------------------------------------------------------------------------
@@ -223,13 +243,24 @@ enum SceneValidationCode : uint {
     shadowBudgetExceeded = 7,
     duplicateEntityId = 8,
     parentCycle = 9,
+    syntaxError = 10,
+    unknownNode = 11,
+    unknownProperty = 12,
+    invalidType = 13,
+    outOfRange = 14,
+    invalidEnum = 15,
+    missingParent = 16,
+    conflictingProperty = 17,
 }
 
 struct SceneValidationIssue {
     SceneValidationCode code;
     string message;
     uint entityId;
+    SourceSpan span;
 }
+
+alias SceneValidationError = SceneValidationIssue;
 
 struct SceneValidationResult {
     SceneValidationIssue[] errors;
@@ -240,7 +271,47 @@ struct SceneValidationResult {
     }
 }
 
-private void checkParentCycles(const ref SceneFile scene, ref SceneValidationResult result) {
+private SourceSpan lookupEntitySpan(scope const(SceneSourceMap)* spans, uint entityId, string propKey = "") @trusted {
+    if (spans is null)
+        return SourceSpan.init;
+    if (entityId == 0) {
+        if (propKey.length > 0) {
+            if (auto p = propKey in spans.sceneProps)
+                return *p;
+        }
+        return spans.sceneSpan;
+    }
+    if (auto esp = entityId in spans.entities) {
+        if (propKey.length > 0) {
+            if (auto p = propKey in esp.propSpans)
+                return *p;
+        }
+        if (propKey == "visual.asset" && esp.visualAsset.valid())
+            return esp.visualAsset;
+        if (propKey == "parent" && esp.parent.valid())
+            return esp.parent;
+        return esp.entity;
+    }
+    return SourceSpan.init;
+}
+
+private bool isValidPresetId(string s) pure nothrow @nogc {
+    if (s.length == 0)
+        return false;
+    foreach (char ch; s) {
+        immutable ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+            || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+private void checkParentCycles(
+    const ref SceneFile scene,
+    ref SceneValidationResult result,
+    scope const(SceneSourceMap)* spans
+) {
     uint[uint] parentOf;
     foreach (ref e; scene.entities)
         parentOf[e.id] = e.parent;
@@ -259,7 +330,8 @@ private void checkParentCycles(const ref SceneFile scene, ref SceneValidationRes
                 result.errors ~= SceneValidationIssue(
                     SceneValidationCode.parentCycle,
                     "entity " ~ id.to!string ~ " is its own ancestor",
-                    id);
+                    id,
+                    lookupEntitySpan(spans, id, "parent"));
         }
         foreach (c; chain)
             state[c] = 2;
@@ -267,27 +339,59 @@ private void checkParentCycles(const ref SceneFile scene, ref SceneValidationRes
 }
 
 /// Validate light UBO limits, mesh+dynamic, string indices, missing assets,
+/// parent references, reflection-driven `@range` / `@choices` constraints,
 /// and shadow-caster budget (budget overflow → warning).
-SceneValidationResult validateScene(const ref SceneFile scene, bool checkAssetFiles = true) {
+SceneValidationResult validateScene(
+    const ref SceneFile scene,
+    bool checkAssetFiles = true,
+    scope const(SceneSourceMap)* spans = null,
+    scope const(SchemaTable)* extraSchema = null
+) {
     SceneValidationResult result;
+    const schema = buildSceneBuiltinSchema();
     uint dir, point, spot;
     uint dirSh, pointSh, spotSh;
     bool[uint] seenIds;
+
+    if (scene.settings.lightingPreset.length > 0 && !isValidPresetId(scene.settings.lightingPreset)) {
+        result.errors ~= SceneValidationIssue(
+            SceneValidationCode.invalidEnum,
+            "scene lighting preset '" ~ scene.settings.lightingPreset ~ "' must match [A-Za-z0-9_-]+",
+            0,
+            lookupEntitySpan(spans, 0, "lighting"));
+    }
+
+    if (scene.settings.hasFog) {
+        validateFogData(scene.settings.fog, schema, spans, result);
+    }
 
     foreach (ref e; scene.entities) {
         if (e.id in seenIds) {
             result.errors ~= SceneValidationIssue(
                 SceneValidationCode.duplicateEntityId,
                 "duplicate entity id " ~ e.id.to!string,
-                e.id);
+                e.id,
+                lookupEntitySpan(spans, e.id));
         }
         seenIds[e.id] = true;
 
         if (e.hasName)
-            checkStringIndex(scene, e.name, e.id, "name", result);
+            checkStringIndex(scene, e.name, e.id, "name", result, spans);
         if (e.hasVisual) {
             if (e.visual.hasAsset)
-                checkStringIndex(scene, e.visual.asset, e.id, "visual.asset", result);
+                checkStringIndex(scene, e.visual.asset, e.id, "visual.asset", result, spans);
+            if (e.visual.hasKind) {
+                if (auto kf = schema.findField("Visual", "kind")) {
+                    string reason;
+                    if (!validateChoice(*kf, e.visual.kind, reason)) {
+                        result.errors ~= SceneValidationIssue(
+                            SceneValidationCode.invalidEnum,
+                            "visual.kind=" ~ e.visual.kind ~ ": " ~ reason,
+                            e.id,
+                            lookupEntitySpan(spans, e.id, "visual.kind"));
+                    }
+                }
+            }
             if (e.visual.hasAsset && checkAssetFiles && e.visual.asset >= 0
                     && e.visual.asset < cast(int) scene.strings.length) {
                 immutable path = scene.strings[e.visual.asset];
@@ -295,23 +399,31 @@ SceneValidationResult validateScene(const ref SceneFile scene, bool checkAssetFi
                     result.errors ~= SceneValidationIssue(
                         SceneValidationCode.missingAsset,
                         "missing asset '" ~ path ~ "'",
-                        e.id);
+                        e.id,
+                        lookupEntitySpan(spans, e.id, "visual.asset"));
                 }
             }
         }
 
+        if (e.hasMaterial) {
+            validateMaterialData(e.material, e.id, schema, spans, result);
+        }
+
         if (e.hasPhysics) {
+            validatePhysicsData(e.physics, e.id, schema, spans, result);
             immutable meshDyn = e.physics.shape == "triangleMesh"
                 && e.physics.motion == "dynamic";
             if (meshDyn) {
                 result.errors ~= SceneValidationIssue(
                     SceneValidationCode.meshDynamicForbidden,
                     "triangleMesh + dynamic is forbidden",
-                    e.id);
+                    e.id,
+                    lookupEntitySpan(spans, e.id, "physics.shape"));
             }
         }
 
         if (e.hasLight) {
+            validateLightData(e.light, e.id, schema, spans, result);
             immutable t = e.light.type;
             if (t == "directional") {
                 dir++;
@@ -327,9 +439,33 @@ SceneValidationResult validateScene(const ref SceneFile scene, bool checkAssetFi
                     spotSh++;
             }
         }
+
+        if (extraSchema !is null) {
+            foreach (ref const comp; e.customComponents) {
+                if (auto cs = extraSchema.findComponent(comp.typeName)) {
+                    foreach (ref issue; validateCustomComponentJson(*cs, comp.data)) {
+                        result.errors ~= SceneValidationIssue(
+                            SceneValidationCode.outOfRange,
+                            "component '" ~ comp.typeName ~ "' " ~ issue.message,
+                            e.id,
+                            lookupEntitySpan(spans, e.id, "component." ~ comp.typeName ~ "." ~ issue.field));
+                    }
+                }
+            }
+        }
     }
 
-    checkParentCycles(scene, result);
+    foreach (ref e; scene.entities) {
+        if (e.parent != sceneNoParent && (e.parent !in seenIds)) {
+            result.errors ~= SceneValidationIssue(
+                SceneValidationCode.missingParent,
+                "entity " ~ e.id.to!string ~ " references missing parent id " ~ e.parent.to!string,
+                e.id,
+                lookupEntitySpan(spans, e.id, "parent"));
+        }
+    }
+
+    checkParentCycles(scene, result, spans);
 
     if (dir > SCENE_MAX_DIR_LIGHTS) {
         result.errors ~= SceneValidationIssue(
@@ -410,6 +546,178 @@ SceneValidationResult validateScene(const ref SceneFile scene, bool checkAssetFi
     return result;
 }
 
+private void checkFloatField(
+    const ref SchemaTable schema,
+    string compName,
+    string fieldName,
+    float val,
+    uint entityId,
+    string propKey,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    auto f = schema.findField(compName, fieldName);
+    if (f is null)
+        return;
+    string reason;
+    if (!validateFloatRange(*f, val, reason)) {
+        result.errors ~= SceneValidationIssue(
+            SceneValidationCode.outOfRange,
+            propKey ~ "=" ~ val.to!string ~ ": " ~ reason,
+            entityId,
+            lookupEntitySpan(spans, entityId, propKey));
+    }
+}
+
+private void checkVec3Field(
+    const ref SchemaTable schema,
+    string compName,
+    string fieldName,
+    const float[3] vals,
+    uint entityId,
+    string propKey,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    auto f = schema.findField(compName, fieldName);
+    if (f is null)
+        return;
+    string reason;
+    if (!validateVecRange(*f, vals[], reason)) {
+        result.errors ~= SceneValidationIssue(
+            SceneValidationCode.outOfRange,
+            propKey ~ ": " ~ reason,
+            entityId,
+            lookupEntitySpan(spans, entityId, propKey));
+    }
+}
+
+private void checkChoiceField(
+    const ref SchemaTable schema,
+    string compName,
+    string fieldName,
+    string val,
+    uint entityId,
+    string propKey,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    auto f = schema.findField(compName, fieldName);
+    if (f is null)
+        return;
+    string reason;
+    if (!validateChoice(*f, val, reason)) {
+        result.errors ~= SceneValidationIssue(
+            SceneValidationCode.invalidEnum,
+            propKey ~ "=" ~ val ~ ": " ~ reason,
+            entityId,
+            lookupEntitySpan(spans, entityId, propKey));
+    }
+}
+
+private void validateFogData(
+    const ref SceneFogData f,
+    const ref SchemaTable schema,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    checkVec3Field(schema, "Fog", "color", f.color, 0, "fog.color", spans, result);
+    checkFloatField(schema, "Fog", "density", f.density, 0, "fog.density", spans, result);
+    checkFloatField(schema, "Fog", "heightFalloff", f.heightFalloff, 0, "fog.heightFalloff", spans, result);
+    checkFloatField(schema, "Fog", "startDistance", f.startDistance, 0, "fog.startDistance", spans, result);
+    checkFloatField(schema, "Fog", "maxOpacity", f.maxOpacity, 0, "fog.maxOpacity", spans, result);
+}
+
+private void validateMaterialData(
+    const ref SceneMaterialData m,
+    uint entityId,
+    const ref SchemaTable schema,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    if (m.preset.length > 0 && !isValidPresetId(m.preset)) {
+        result.errors ~= SceneValidationIssue(
+            SceneValidationCode.invalidEnum,
+            "material.preset '" ~ m.preset ~ "' must match [A-Za-z0-9_-]+",
+            entityId,
+            lookupEntitySpan(spans, entityId, "material.preset"));
+    }
+    checkVec3Field(schema, "Material", "baseColor", m.baseColor, entityId, "material.baseColor", spans, result);
+    checkFloatField(schema, "Material", "baseWeight", m.baseWeight, entityId, "material.baseWeight", spans, result);
+    checkFloatField(schema, "Material", "baseMetalness", m.baseMetalness, entityId, "material.baseMetalness", spans, result);
+    checkFloatField(schema, "Material", "baseDiffuseRoughness", m.baseDiffuseRoughness, entityId, "material.baseDiffuseRoughness", spans, result);
+    checkFloatField(schema, "Material", "specularWeight", m.specularWeight, entityId, "material.specularWeight", spans, result);
+    checkFloatField(schema, "Material", "specularRoughness", m.specularRoughness, entityId, "material.specularRoughness", spans, result);
+    checkVec3Field(schema, "Material", "specularColor", m.specularColor, entityId, "material.specularColor", spans, result);
+    checkFloatField(schema, "Material", "specularIor", m.specularIor, entityId, "material.specularIor", spans, result);
+    checkFloatField(schema, "Material", "specularAnisotropy", m.specularAnisotropy, entityId, "material.specularAnisotropy", spans, result);
+    checkFloatField(schema, "Material", "anisotropyRotation", m.anisotropyRotation, entityId, "material.anisotropyRotation", spans, result);
+    checkFloatField(schema, "Material", "coatWeight", m.coatWeight, entityId, "material.coatWeight", spans, result);
+    checkVec3Field(schema, "Material", "coatColor", m.coatColor, entityId, "material.coatColor", spans, result);
+    checkFloatField(schema, "Material", "coatRoughness", m.coatRoughness, entityId, "material.coatRoughness", spans, result);
+    checkFloatField(schema, "Material", "coatIor", m.coatIor, entityId, "material.coatIor", spans, result);
+    checkFloatField(schema, "Material", "coatDarkening", m.coatDarkening, entityId, "material.coatDarkening", spans, result);
+    checkFloatField(schema, "Material", "fuzzWeight", m.fuzzWeight, entityId, "material.fuzzWeight", spans, result);
+    checkVec3Field(schema, "Material", "fuzzColor", m.fuzzColor, entityId, "material.fuzzColor", spans, result);
+    checkFloatField(schema, "Material", "fuzzRoughness", m.fuzzRoughness, entityId, "material.fuzzRoughness", spans, result);
+    checkFloatField(schema, "Material", "thinFilmWeight", m.thinFilmWeight, entityId, "material.thinFilmWeight", spans, result);
+    checkFloatField(schema, "Material", "thinFilmThickness", m.thinFilmThickness, entityId, "material.thinFilmThickness", spans, result);
+    checkFloatField(schema, "Material", "thinFilmThicknessMin", m.thinFilmThicknessMin, entityId, "material.thinFilmThicknessMin", spans, result);
+    checkFloatField(schema, "Material", "thinFilmIor", m.thinFilmIor, entityId, "material.thinFilmIor", spans, result);
+    checkVec3Field(schema, "Material", "emissionColor", m.emissionColor, entityId, "material.emissionColor", spans, result);
+    checkFloatField(schema, "Material", "emissionLuminance", m.emissionLuminance, entityId, "material.emissionLuminance", spans, result);
+    checkFloatField(schema, "Material", "geometryOpacity", m.geometryOpacity, entityId, "material.geometryOpacity", spans, result);
+    checkVec3Field(schema, "Material", "transmissionColor", m.transmissionColor, entityId, "material.transmissionColor", spans, result);
+    checkFloatField(schema, "Material", "transmissionWeight", m.transmissionWeight, entityId, "material.transmissionWeight", spans, result);
+    checkFloatField(schema, "Material", "transmissionDepth", m.transmissionDepth, entityId, "material.transmissionDepth", spans, result);
+    checkFloatField(schema, "Material", "transmissionDispersion", m.transmissionDispersion, entityId, "material.transmissionDispersion", spans, result);
+    checkFloatField(schema, "Material", "transmissionThickness", m.transmissionThickness, entityId, "material.transmissionThickness", spans, result);
+    checkFloatField(schema, "Material", "subsurfaceWeight", m.subsurfaceWeight, entityId, "material.subsurfaceWeight", spans, result);
+    checkVec3Field(schema, "Material", "subsurfaceColor", m.subsurfaceColor, entityId, "material.subsurfaceColor", spans, result);
+    checkFloatField(schema, "Material", "subsurfaceRadius", m.subsurfaceRadius, entityId, "material.subsurfaceRadius", spans, result);
+    checkVec3Field(schema, "Material", "subsurfaceRadiusScale", m.subsurfaceRadiusScale, entityId, "material.subsurfaceRadiusScale", spans, result);
+    checkFloatField(schema, "Material", "subsurfaceAnisotropy", m.subsurfaceAnisotropy, entityId, "material.subsurfaceAnisotropy", spans, result);
+}
+
+private void validatePhysicsData(
+    const ref ScenePhysicsData p,
+    uint entityId,
+    const ref SchemaTable schema,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    checkChoiceField(schema, "Physics", "motion", p.motion, entityId, "physics.motion", spans, result);
+    checkChoiceField(schema, "Physics", "shape", p.shape, entityId, "physics.shape", spans, result);
+    checkFloatField(schema, "Physics", "friction", p.friction, entityId, "physics.friction", spans, result);
+    checkFloatField(schema, "Physics", "restitution", p.restitution, entityId, "physics.restitution", spans, result);
+    checkFloatField(schema, "Physics", "mass", p.mass, entityId, "physics.mass", spans, result);
+    checkFloatField(schema, "Physics", "linearDamping", p.linearDamping, entityId, "physics.linearDamping", spans, result);
+    checkFloatField(schema, "Physics", "angularDamping", p.angularDamping, entityId, "physics.angularDamping", spans, result);
+    checkFloatField(schema, "Physics", "maxHullVertices", cast(float) p.maxHullVertices, entityId, "physics.maxHullVertices", spans, result);
+}
+
+private void validateLightData(
+    const ref SceneLightData l,
+    uint entityId,
+    const ref SchemaTable schema,
+    scope const(SceneSourceMap)* spans,
+    ref SceneValidationResult result
+) {
+    checkChoiceField(schema, "Light", "type", l.type, entityId, "light.type", spans, result);
+    checkVec3Field(schema, "Light", "color", l.color, entityId, "light.color", spans, result);
+    checkFloatField(schema, "Light", "intensity", l.intensity, entityId, "light.intensity", spans, result);
+    checkFloatField(schema, "Light", "range", l.range, entityId, "light.range", spans, result);
+    checkFloatField(schema, "Light", "innerConeDeg", l.innerConeDeg, entityId, "light.innerConeDeg", spans, result);
+    checkFloatField(schema, "Light", "outerConeDeg", l.outerConeDeg, entityId, "light.outerConeDeg", spans, result);
+    if (l.type == "spot" && l.innerConeDeg > l.outerConeDeg) {
+        result.errors ~= SceneValidationIssue(
+            SceneValidationCode.outOfRange,
+            "light.innerConeDeg (" ~ l.innerConeDeg.to!string ~ ") > outerConeDeg (" ~ l.outerConeDeg.to!string ~ ")",
+            entityId,
+            lookupEntitySpan(spans, entityId, "light.innerConeDeg"));
+    }
+}
+
 /// Clamp excess `castShadows` flags so the scene fits the shadow budget.
 /// Returns the number of lights that had shadows disabled.
 uint clampShadowBudget(ref SceneFile scene) {
@@ -447,95 +755,61 @@ private void checkStringIndex(
     int idx,
     uint entityId,
     string field,
-    ref SceneValidationResult result
+    ref SceneValidationResult result,
+    scope const(SceneSourceMap)* spans
 ) {
     if (idx < 0 || idx >= cast(int) scene.strings.length) {
         result.errors ~= SceneValidationIssue(
             SceneValidationCode.badStringIndex,
             field ~ " string index " ~ idx.to!string ~ " out of range",
-            entityId);
+            entityId,
+            lookupEntitySpan(spans, entityId, field));
     }
 }
 
 // ---------------------------------------------------------------------------
-// Public API
+// Public API (KDL *.dfscene)
 // ---------------------------------------------------------------------------
 
-/// Read and parse a `*.scene.json` from disk.
+/// Read and parse a `*.dfscene` from disk.
 SceneFile loadSceneFile(string path) {
-    return parseSceneJson(readText(path));
+    return parseSceneKdl(readText(path));
 }
 
-/// Parse scene JSON text (minified or spaced).
-SceneFile parseSceneJson(string text) {
-    auto root = parseJSON(text.strip());
-    enforce(root.type == JSONType.object, "scene root must be a JSON object");
-    requireOnlyKeys(root, [
-        "format", "version", "meta", "strings", "settings", "entities",
-        "cellBounds", "assetLinks", "chunks"
-    ], "scene root");
-
-    enforce("format" in root, "scene missing 'format'");
-    enforce(root["format"].type == JSONType.string, "scene 'format' must be string");
-    enforce(root["format"].str == sceneFormatId,
-        "unsupported scene format '" ~ root["format"].str ~ "' (expected " ~ sceneFormatId ~ ")");
-
-    enforce("version" in root, "scene missing 'version'");
-    immutable ver = jsonInt(root["version"], "version");
-    enforce(ver >= 1, "scene version must be >= 1");
-
-    SceneFile scene;
-    scene = parseSceneBody(root);
-    scene.schemaVersion = ver;
-    return migrateScene(scene, ver);
+/// Read and parse a `*.dfscene` from disk, returning exact `SourceSpan`s and parse issues.
+SceneKdlParseResult loadSceneFileWithSpans(string path) {
+    return parseSceneKdlWithSpans(readText(path), path);
 }
 
-/// Write minified JSON with stable key order to disk.
+/// Parse scene text (`*.dfscene` KDL).
+SceneFile parseSceneText(string text) {
+    return parseSceneKdl(text);
+}
+
+/// Write canonical `.dfscene` KDL to disk.
 void saveSceneFile(string path, const ref SceneFile scene) {
-    write(path, sceneToMinifiedJson(scene));
+    write(path, sceneToKdl(scene));
 }
 
-/// Serialize to minified JSON; key order is deterministic.
-string sceneToMinifiedJson(const SceneFile scene) {
-    auto app = appender!string();
-    writeScene(app, scene);
-    return app.data;
-}
+// ---------------------------------------------------------------------------
+// Golden & validation tests (also invoked from `dub run --config=test-scene`)
+// ---------------------------------------------------------------------------
 
-/// Version migration chain: accepts v1 and v2 scenes.
-SceneFile migrateScene(SceneFile scene, int fromVersion) {
-    enforce(fromVersion >= sceneSchemaVersion && fromVersion <= sceneSchemaVersionV2,
-        "unsupported scene version " ~ fromVersion.to!string
-            ~ " (supported " ~ sceneSchemaVersion.to!string ~ ".."
-            ~ sceneSchemaVersionV2.to!string ~ ")");
-    scene.schemaVersion = fromVersion;
-    return scene;
-}
-
-/// Alias kept for plan wording (`migrate_vN`).
-alias migrate_vN = migrateScene;
-
-/// Golden + validation checks (also invoked from `dub run --config=test-scene`).
 void runSceneFileGoldenTests() {
     enum golden =
-        `{"format":"game-engine.scene","version":1,`
-        ~ `"meta":{"name":"arena_01","units":"meters"},`
-        ~ `"strings":["Sun","assets/models/crate.asset.json","Lamp"],`
-        ~ `"settings":{"gravity":[0,-9.81,0],"iblPreset":"procedural_default"},`
-        ~ `"entities":[`
-        ~ `{"id":1,"name":0,"parent":0,`
-        ~ `"transform":{"pos":[0,1,0],"rot":[0,0,0,1],"scale":[1,1,1]},`
-        ~ `"visual":{"asset":1},`
-        ~ `"physics":{"enabled":true,"motion":"static","shape":"triangleMesh",`
-        ~ `"friction":0.5,"restitution":0.1,"mass":1,"linearDamping":0,`
-        ~ `"angularDamping":0,"maxHullVertices":64}},`
-        ~ `{"id":2,"name":2,"parent":0,`
-        ~ `"transform":{"pos":[0,5,0],"rot":[0,0,0,1],"scale":[1,1,1]},`
-        ~ `"light":{"type":"point","color":[1,0.9,0.8],"intensity":40,`
-        ~ `"range":12,"innerConeDeg":15,"outerConeDeg":25,"castShadows":true}}`
-        ~ `]}`;
+`scene "arena_01"
 
-    auto a = parseSceneJson(golden);
+entity "Sun" pos=(0, 1, 0) {
+    mesh "assets/models/crate.asset.json"
+    physics static triangleMesh restitution=0.1
+}
+
+entity "Lamp" pos=(0, 5, 0) {
+    light point color=(1, 0.9, 0.8) intensity=40 range=12 shadows=true
+}
+`;
+
+    auto a = parseSceneKdl(golden);
     assert(a.meta.name == "arena_01");
     assert(a.meta.units == "meters");
     assert(a.strings.length == 3);
@@ -558,30 +832,9 @@ void runSceneFileGoldenTests() {
     assert(a.entities[1].light.castShadows);
     assert(a.entities[1].light.intensity == 40f);
 
-    immutable written = sceneToMinifiedJson(a);
-    assert(written == golden, "minified write must match golden exactly");
-    assert(sceneToMinifiedJson(parseSceneJson(written)) == golden);
-
-    // Quat `[x,y,z,w]` survives parse → write → parse (value equality).
-    {
-        auto qScene = a;
-        qScene.entities[1].transform.rot = [0.0f, 0.5f, 0.0f, 0.8660254f];
-        auto q2 = parseSceneJson(sceneToMinifiedJson(qScene));
-        assert(q2.entities[1].transform.rot[1] == 0.5f);
-        assert(q2.entities[1].transform.rot[3] > 0.86f && q2.entities[1].transform.rot[3] < 0.87f);
-    }
-
-    // Unknown field → error.
-    bool threw;
-    try {
-        parseSceneJson(`{"format":"game-engine.scene","version":1,`
-            ~ `"meta":{"name":"x","units":"meters"},"strings":[],`
-            ~ `"settings":{"gravity":[0,-9.81,0],"iblPreset":"procedural_default"},`
-            ~ `"entities":[],"extra":1}`);
-    } catch (Exception) {
-        threw = true;
-    }
-    assert(threw, "unknown root field must error");
+    immutable written = sceneToKdl(a);
+    assert(written == golden, "canonical KDL write must match golden exactly");
+    assert(sceneToKdl(parseSceneKdl(written)) == golden);
 
     // Validation: mesh+dynamic
     {
@@ -590,6 +843,15 @@ void runSceneFileGoldenTests() {
         auto v = validateScene(bad, false);
         assert(!v.ok);
         assert(v.errors.canFind!(i => i.code == SceneValidationCode.meshDynamicForbidden));
+    }
+
+    // Validation: out-of-range PBR float with exact SourceSpan
+    {
+        auto res = parseSceneKdlWithSpans("scene \"x\"\nentity \"Box\" {\n    material specularRoughness=1.5\n}\n", "test.dfscene");
+        assert(res.ok);
+        auto v = validateScene(res.scene, false, &res.spans);
+        assert(!v.ok);
+        assert(v.errors.canFind!(i => i.code == SceneValidationCode.outOfRange && i.span.line == 3));
     }
 
     // Validation: light UBO overflow
@@ -672,8 +934,8 @@ void runSceneFileGoldenTests() {
         e.material.transmissionDispersion = 0.5f;
         e.material.transmissionThickness = 0.8f;
         opbr.entities ~= e;
-        immutable json = sceneToMinifiedJson(opbr);
-        auto parsed = parseSceneJson(json);
+        immutable kdl = sceneToKdl(opbr);
+        auto parsed = parseSceneKdl(kdl);
         assert(parsed.entities.length == 1 && parsed.entities[0].hasMaterial);
         assert(parsed.entities[0].material.specularIor == 1.7f);
         assert(parsed.entities[0].material.coatWeight == 0.9f);
@@ -686,7 +948,7 @@ void runSceneFileGoldenTests() {
         assert(parsed.entities[0].material.transmissionDepth == 2.0f);
         assert(parsed.entities[0].material.transmissionDispersion == 0.5f);
         assert(parsed.entities[0].material.transmissionThickness == 0.8f);
-        assert(sceneToMinifiedJson(parsed) == json);
+        assert(sceneToKdl(parsed) == kdl);
     }
 }
 
@@ -694,768 +956,22 @@ void runSceneFileGoldenTests() {
     runSceneFileGoldenTests();
 }
 
-// ---------------------------------------------------------------------------
-// Parse
-// ---------------------------------------------------------------------------
-
-private SceneFile parseSceneBody(ref JSONValue root) {
-    SceneFile s;
-
-    enforce("meta" in root, "scene missing 'meta'");
-    s.meta = parseMeta(root["meta"]);
-
-    enforce("strings" in root, "scene missing 'strings'");
-    s.strings = parseStrings(root["strings"]);
-
-    enforce("settings" in root, "scene missing 'settings'");
-    s.settings = parseSettings(root["settings"]);
-
-    enforce("entities" in root, "scene missing 'entities'");
-    s.entities = parseEntities(root["entities"]);
-
-    if ("cellBounds" in root) {
-        s.hasCellBounds = true;
-        s.cellBounds = parseCellBounds(root["cellBounds"]);
-    }
-    if ("assetLinks" in root) {
-        s.assetLinks = parseAssetLinks(root["assetLinks"]);
-    }
-    if ("chunks" in root) {
-        s.hasChunkManifest = true;
-        s.chunkManifest = parseChunkManifest(root["chunks"]);
-    }
-
-    return s;
-}
-
-private SceneCellBounds parseCellBounds(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "cellBounds must be object");
-    requireOnlyKeys(v, ["min", "max"], "cellBounds");
-    enforce("min" in v && "max" in v, "cellBounds missing min/max");
-    SceneCellBounds b;
-    b.min = jsonFloat3(v["min"], "cellBounds.min");
-    b.max = jsonFloat3(v["max"], "cellBounds.max");
-    return b;
-}
-
-private SceneAssetLink[] parseAssetLinks(ref JSONValue v) {
-    enforce(v.type == JSONType.array, "assetLinks must be array");
-    SceneAssetLink[] out_;
-    foreach (ref item; jsonArray(v)) {
-        enforce(item.type == JSONType.object, "assetLinks[] must be object");
-        requireOnlyKeys(item, ["guid", "path", "kind"], "assetLinks[]");
-        enforce("guid" in item && item["guid"].type == JSONType.string, "assetLinks[].guid must be string");
-        SceneAssetLink link;
-        link.guid = item["guid"].str;
-        if ("path" in item)
-            link.path = jsonInt(item["path"], "assetLinks[].path");
-        if ("kind" in item) {
-            enforce(item["kind"].type == JSONType.string, "assetLinks[].kind must be string");
-            link.kind = item["kind"].str;
-        }
-        out_ ~= link;
-    }
-    return out_;
-}
-
-private ChunkManifest parseChunkManifest(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "chunks must be object");
-    requireOnlyKeys(v, ["cellSize", "loadRadius", "unloadRadius", "items"], "chunks");
-    ChunkManifest m;
-    if ("cellSize" in v) m.cellSize = jsonFloat(v["cellSize"], "chunks.cellSize");
-    if ("loadRadius" in v) m.loadRadius = jsonFloat(v["loadRadius"], "chunks.loadRadius");
-    if ("unloadRadius" in v) m.unloadRadius = jsonFloat(v["unloadRadius"], "chunks.unloadRadius");
-    if ("items" in v) {
-        enforce(v["items"].type == JSONType.array, "chunks.items must be array");
-        foreach (ref item; jsonArray(v["items"])) {
-            enforce(item.type == JSONType.object, "chunks.items[] must be object");
-            requireOnlyKeys(item, ["coord", "bounds", "scenePath", "navmeshPath"], "chunks.items[]");
-            SceneChunkDescriptor d;
-            if ("coord" in item) {
-                auto arr = jsonArray(item["coord"]);
-                enforce(item["coord"].type == JSONType.array && arr.length == 2,
-                    "chunks.items[].coord must be [x,z]");
-                d.coordX = jsonInt(arr[0], "chunks.items[].coord[0]");
-                d.coordZ = jsonInt(arr[1], "chunks.items[].coord[1]");
-            }
-            if ("bounds" in item) {
-                d.bounds = parseCellBounds(item["bounds"]);
-            }
-            if ("scenePath" in item) {
-                enforce(item["scenePath"].type == JSONType.string, "chunks.items[].scenePath must be string");
-                d.scenePath = item["scenePath"].str;
-            }
-            if ("navmeshPath" in item) {
-                enforce(item["navmeshPath"].type == JSONType.string, "chunks.items[].navmeshPath must be string");
-                d.navmeshPath = item["navmeshPath"].str;
-            }
-            m.chunks ~= d;
-        }
-    }
-    return m;
-}
-
-private SceneMeta parseMeta(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "'meta' must be object");
-    requireOnlyKeys(v, ["name", "units"], "meta");
-    enforce("name" in v && v["name"].type == JSONType.string, "meta.name must be string");
-    enforce("units" in v && v["units"].type == JSONType.string, "meta.units must be string");
-    return SceneMeta(v["name"].str, v["units"].str);
-}
-
-private string[] parseStrings(ref JSONValue v) {
-    enforce(v.type == JSONType.array, "'strings' must be array");
-    string[] out_;
-    foreach (ref s; jsonArray(v)) {
-        enforce(s.type == JSONType.string, "strings[] must be string");
-        out_ ~= s.str;
-    }
-    return out_;
-}
-
-private SceneSettingsData parseSettings(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "'settings' must be object");
-    requireOnlyKeys(v, ["gravity", "iblPreset", "fog"], "settings");
-    enforce("gravity" in v, "settings missing 'gravity'");
-    enforce("iblPreset" in v && v["iblPreset"].type == JSONType.string,
-        "settings.iblPreset must be string");
-    SceneSettingsData s;
-    s.gravity = jsonFloat3(v["gravity"], "settings.gravity");
-    s.iblPreset = v["iblPreset"].str;
-    if (auto f = "fog" in v) {
-        enforce(f.type == JSONType.object, "settings.fog must be object");
-        requireOnlyKeys(*f, ["enabled", "color", "density", "heightBase", "heightFalloff",
-            "startDistance", "maxOpacity"], "settings.fog");
-        s.hasFog = true;
-        if (auto e = "enabled" in *f) {
-            enforce(e.type == JSONType.true_ || e.type == JSONType.false_, "settings.fog.enabled must be bool");
-            s.fog.enabled = e.type == JSONType.true_;
-        }
-        if (auto c = "color" in *f) s.fog.color = jsonFloat3(*c, "settings.fog.color");
-        float num(string key, float def) {
-            if (auto n = key in *f) return jsonFloat(*n, "settings.fog." ~ key);
-            return def;
-        }
-        s.fog.density = num("density", s.fog.density);
-        s.fog.heightBase = num("heightBase", s.fog.heightBase);
-        s.fog.heightFalloff = num("heightFalloff", s.fog.heightFalloff);
-        s.fog.startDistance = num("startDistance", s.fog.startDistance);
-        s.fog.maxOpacity = num("maxOpacity", s.fog.maxOpacity);
-    }
-    return s;
-}
-
-private SceneEntityData[] parseEntities(ref JSONValue v) {
-    enforce(v.type == JSONType.array, "'entities' must be array");
-    SceneEntityData[] out_;
-    foreach (ref e; jsonArray(v))
-        out_ ~= parseEntity(e);
-    return out_;
-}
-
-private SceneEntityData parseEntity(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "entities[] must be object");
-    requireOnlyKeys(v, [
-        "id", "name", "parent", "transform", "visual", "material", "physics", "light", "components"
-    ], "entities[]");
-
-    enforce("id" in v, "entities[] missing 'id'");
-    enforce("parent" in v, "entities[] missing 'parent'");
-    enforce("transform" in v, "entities[] missing 'transform'");
-
-    SceneEntityData e;
-    e.id = cast(uint) jsonInt(v["id"], "entities[].id");
-    e.parent = cast(uint) jsonInt(v["parent"], "entities[].parent");
-    e.transform = parseTransform(v["transform"]);
-
-    if ("name" in v) {
-        e.hasName = true;
-        e.name = jsonInt(v["name"], "entities[].name");
-    }
-    if ("visual" in v) {
-        e.hasVisual = true;
-        e.visual = parseVisual(v["visual"]);
-    }
-    if ("material" in v) {
-        e.hasMaterial = true;
-        e.material = parseMaterial(v["material"]);
-    }
-    if ("physics" in v) {
-        e.hasPhysics = true;
-        e.physics = parsePhysics(v["physics"]);
-    }
-    if ("light" in v) {
-        e.hasLight = true;
-        e.light = parseLight(v["light"]);
-    }
-    if ("components" in v) {
-        auto cVal = v["components"];
-        if (cVal.type == JSONType.object) {
-            foreach (typeName, compVal; jsonObject(cVal)) {
-                e.customComponents ~= SceneComponentData(typeName, compVal);
-            }
-        }
-    }
-    return e;
-}
-
-private SceneTransformData parseTransform(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "transform must be object");
-    requireOnlyKeys(v, ["pos", "rot", "scale"], "transform");
-    enforce("pos" in v && "rot" in v && "scale" in v, "transform missing pos/rot/scale");
-    SceneTransformData t;
-    t.pos = jsonFloat3(v["pos"], "transform.pos");
-    t.rot = jsonFloat4(v["rot"], "transform.rot");
-    t.scale = jsonFloat3(v["scale"], "transform.scale");
-    return t;
-}
-
-private SceneVisualData parseVisual(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "visual must be object");
-    requireOnlyKeys(v, ["asset", "assetGuid", "kind", "halfExtents"], "visual");
-    SceneVisualData vis;
-    if ("asset" in v) {
-        vis.hasAsset = true;
-        vis.asset = jsonInt(v["asset"], "visual.asset");
-    }
-    if ("assetGuid" in v) {
-        enforce(v["assetGuid"].type == JSONType.string, "visual.assetGuid must be string");
-        vis.hasAssetGuid = true;
-        vis.assetGuid = v["assetGuid"].str;
-    }
-    if ("kind" in v) {
-        enforce(v["kind"].type == JSONType.string, "visual.kind must be string");
-        vis.hasKind = true;
-        vis.kind = v["kind"].str;
-    }
-    if ("halfExtents" in v) {
-        vis.hasHalfExtents = true;
-        vis.halfExtents = jsonFloat3(v["halfExtents"], "visual.halfExtents");
-    }
-    enforce(vis.hasAsset || vis.hasAssetGuid || vis.hasKind,
-        "visual requires 'asset', 'assetGuid', and/or 'kind'");
-    return vis;
-}
-
-private SceneMaterialData parseMaterial(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "material must be object");
-    requireOnlyKeys(v, [
-        "baseColor", "baseWeight", "baseMetalness", "baseDiffuseRoughness",
-        "specularWeight", "specularRoughness", "specularColor", "specularIor",
-        "specularAnisotropy", "anisotropyRotation", "coatWeight", "coatColor", "coatRoughness",
-        "coatIor", "coatDarkening", "fuzzWeight", "fuzzColor", "fuzzRoughness",
-        "thinFilmWeight", "thinFilmThickness", "thinFilmThicknessMin", "thinFilmIor",
-        "transmissionColor", "transmissionWeight", "transmissionDepth",
-        "transmissionDispersion", "transmissionThickness",
-        "subsurfaceWeight", "subsurfaceColor", "subsurfaceRadius",
-        "subsurfaceRadiusScale", "subsurfaceAnisotropy",
-        "emissionColor", "emissionLuminance", "geometryOpacity",
-        "flags"
-    ], "material");
-    SceneMaterialData m;
-    m.baseColor = jsonFloat3(v["baseColor"], "material.baseColor");
-    m.baseMetalness = jsonFloat(v["baseMetalness"], "material.baseMetalness");
-    m.specularRoughness = jsonFloat(v["specularRoughness"], "material.specularRoughness");
-    m.flags = cast(uint) jsonInt(v["flags"], "material.flags");
-    if ("baseWeight" in v) m.baseWeight = jsonFloat(v["baseWeight"], "material.baseWeight");
-    if ("baseDiffuseRoughness" in v) m.baseDiffuseRoughness = jsonFloat(v["baseDiffuseRoughness"], "material.baseDiffuseRoughness");
-    if ("specularWeight" in v) m.specularWeight = jsonFloat(v["specularWeight"], "material.specularWeight");
-    if ("specularColor" in v) m.specularColor = jsonFloat3(v["specularColor"], "material.specularColor");
-    if ("specularIor" in v) m.specularIor = jsonFloat(v["specularIor"], "material.specularIor");
-    if ("specularAnisotropy" in v) m.specularAnisotropy = jsonFloat(v["specularAnisotropy"], "material.specularAnisotropy");
-    if ("coatWeight" in v) m.coatWeight = jsonFloat(v["coatWeight"], "material.coatWeight");
-    if ("coatColor" in v) m.coatColor = jsonFloat3(v["coatColor"], "material.coatColor");
-    if ("coatRoughness" in v) m.coatRoughness = jsonFloat(v["coatRoughness"], "material.coatRoughness");
-    if ("coatIor" in v) m.coatIor = jsonFloat(v["coatIor"], "material.coatIor");
-    if ("coatDarkening" in v) m.coatDarkening = jsonFloat(v["coatDarkening"], "material.coatDarkening");
-    if ("fuzzWeight" in v) m.fuzzWeight = jsonFloat(v["fuzzWeight"], "material.fuzzWeight");
-    if ("fuzzColor" in v) m.fuzzColor = jsonFloat3(v["fuzzColor"], "material.fuzzColor");
-    if ("fuzzRoughness" in v) m.fuzzRoughness = jsonFloat(v["fuzzRoughness"], "material.fuzzRoughness");
-    if ("thinFilmWeight" in v) m.thinFilmWeight = jsonFloat(v["thinFilmWeight"], "material.thinFilmWeight");
-    if ("thinFilmThickness" in v) m.thinFilmThickness = jsonFloat(v["thinFilmThickness"], "material.thinFilmThickness");
-    if ("thinFilmThicknessMin" in v) m.thinFilmThicknessMin = jsonFloat(v["thinFilmThicknessMin"], "material.thinFilmThicknessMin");
-    if ("thinFilmIor" in v) m.thinFilmIor = jsonFloat(v["thinFilmIor"], "material.thinFilmIor");
-    if ("anisotropyRotation" in v) m.anisotropyRotation = jsonFloat(v["anisotropyRotation"], "material.anisotropyRotation");
-    if ("transmissionColor" in v) m.transmissionColor = jsonFloat3(v["transmissionColor"], "material.transmissionColor");
-    if ("transmissionWeight" in v) m.transmissionWeight = jsonFloat(v["transmissionWeight"], "material.transmissionWeight");
-    if ("transmissionDepth" in v) m.transmissionDepth = jsonFloat(v["transmissionDepth"], "material.transmissionDepth");
-    if ("transmissionDispersion" in v) m.transmissionDispersion = jsonFloat(v["transmissionDispersion"], "material.transmissionDispersion");
-    if ("transmissionThickness" in v) m.transmissionThickness = jsonFloat(v["transmissionThickness"], "material.transmissionThickness");
-    if ("subsurfaceWeight" in v) m.subsurfaceWeight = jsonFloat(v["subsurfaceWeight"], "material.subsurfaceWeight");
-    if ("subsurfaceColor" in v) m.subsurfaceColor = jsonFloat3(v["subsurfaceColor"], "material.subsurfaceColor");
-    if ("subsurfaceRadius" in v) m.subsurfaceRadius = jsonFloat(v["subsurfaceRadius"], "material.subsurfaceRadius");
-    if ("subsurfaceRadiusScale" in v) m.subsurfaceRadiusScale = jsonFloat3(v["subsurfaceRadiusScale"], "material.subsurfaceRadiusScale");
-    if ("subsurfaceAnisotropy" in v) m.subsurfaceAnisotropy = jsonFloat(v["subsurfaceAnisotropy"], "material.subsurfaceAnisotropy");
-    if ("emissionColor" in v) m.emissionColor = jsonFloat3(v["emissionColor"], "material.emissionColor");
-    if ("emissionLuminance" in v) m.emissionLuminance = jsonFloat(v["emissionLuminance"], "material.emissionLuminance");
-    if ("geometryOpacity" in v) m.geometryOpacity = jsonFloat(v["geometryOpacity"], "material.geometryOpacity");
-    return m;
-}
-
-private ScenePhysicsData parsePhysics(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "physics must be object");
-    requireOnlyKeys(v, [
-        "enabled", "motion", "shape", "friction", "restitution",
-        "mass", "linearDamping", "angularDamping", "maxHullVertices"
-    ], "physics");
-    ScenePhysicsData p;
-    enforce("enabled" in v, "physics missing 'enabled'");
-    p.enabled = jsonBool(v["enabled"], "physics.enabled");
-    enforce("motion" in v && v["motion"].type == JSONType.string, "physics.motion must be string");
-    p.motion = v["motion"].str;
-    enforce("shape" in v && v["shape"].type == JSONType.string, "physics.shape must be string");
-    p.shape = v["shape"].str;
-    p.friction = jsonFloat(v["friction"], "physics.friction");
-    p.restitution = jsonFloat(v["restitution"], "physics.restitution");
-    p.mass = jsonFloat(v["mass"], "physics.mass");
-    p.linearDamping = jsonFloat(v["linearDamping"], "physics.linearDamping");
-    p.angularDamping = jsonFloat(v["angularDamping"], "physics.angularDamping");
-    p.maxHullVertices = cast(uint) jsonInt(v["maxHullVertices"], "physics.maxHullVertices");
-    return p;
-}
-
-private SceneLightData parseLight(ref JSONValue v) {
-    enforce(v.type == JSONType.object, "light must be object");
-    requireOnlyKeys(v, [
-        "type", "color", "intensity", "range", "innerConeDeg", "outerConeDeg", "castShadows"
-    ], "light");
-    SceneLightData l;
-    enforce("type" in v && v["type"].type == JSONType.string, "light.type must be string");
-    l.type = v["type"].str;
-    l.color = jsonFloat3(v["color"], "light.color");
-    l.intensity = jsonFloat(v["intensity"], "light.intensity");
-    l.range = jsonFloat(v["range"], "light.range");
-    l.innerConeDeg = jsonFloat(v["innerConeDeg"], "light.innerConeDeg");
-    l.outerConeDeg = jsonFloat(v["outerConeDeg"], "light.outerConeDeg");
-    l.castShadows = jsonBool(v["castShadows"], "light.castShadows");
-    return l;
-}
-
-// ---------------------------------------------------------------------------
-// Write (minified, stable key order)
-// ---------------------------------------------------------------------------
-
-private bool isV2Scene(const ref SceneFile s) pure nothrow @nogc {
-    if (s.schemaVersion >= sceneSchemaVersionV2 || s.hasCellBounds ||
-        s.assetLinks.length > 0 || s.hasChunkManifest) {
-        return true;
-    }
-    foreach (ref e; s.entities) {
-        if (e.hasVisual && e.visual.hasAssetGuid)
-            return true;
-    }
-    return false;
-}
-
-private void writeScene(ref Appender!string app, const ref SceneFile s) {
-    immutable int outVersion = isV2Scene(s) ? sceneSchemaVersionV2 : sceneSchemaVersion;
-    app.put(`{"format":"`);
-    app.put(sceneFormatId);
-    app.put(`","version":`);
-    app.formattedWrite("%d", outVersion);
-    app.put(`,"meta":{"name":`);
-    writeJsonString(app, s.meta.name);
-    app.put(`,"units":`);
-    writeJsonString(app, s.meta.units);
-    app.put(`},"strings":[`);
-    foreach (i, ref str; s.strings) {
-        if (i)
-            app.put(',');
-        writeJsonString(app, str);
-    }
-    app.put(`],"settings":{"gravity":[`);
-    writeFloat(app, s.settings.gravity[0]);
-    app.put(',');
-    writeFloat(app, s.settings.gravity[1]);
-    app.put(',');
-    writeFloat(app, s.settings.gravity[2]);
-    app.put(`],"iblPreset":`);
-    writeJsonString(app, s.settings.iblPreset);
-    if (s.settings.hasFog) {
-        immutable f = s.settings.fog;
-        app.put(f.enabled ? `,"fog":{"enabled":true,"color":[` : `,"fog":{"enabled":false,"color":[`);
-        writeFloat(app, f.color[0]); app.put(',');
-        writeFloat(app, f.color[1]); app.put(',');
-        writeFloat(app, f.color[2]);
-        app.put(`],"density":`); writeFloat(app, f.density);
-        app.put(`,"heightBase":`); writeFloat(app, f.heightBase);
-        app.put(`,"heightFalloff":`); writeFloat(app, f.heightFalloff);
-        app.put(`,"startDistance":`); writeFloat(app, f.startDistance);
-        app.put(`,"maxOpacity":`); writeFloat(app, f.maxOpacity);
-        app.put('}');
-    }
-    app.put(`},"entities":[`);
-    foreach (i, ref e; s.entities) {
-        if (i)
-            app.put(',');
-        writeEntity(app, e);
-    }
-    app.put(']');
-    if (s.hasCellBounds) {
-        app.put(`,"cellBounds":{"min":`);
-        writeFloat3(app, s.cellBounds.min);
-        app.put(`,"max":`);
-        writeFloat3(app, s.cellBounds.max);
-        app.put('}');
-    }
-    if (s.assetLinks.length > 0) {
-        app.put(`,"assetLinks":[`);
-        foreach (i, ref link; s.assetLinks) {
-            if (i) app.put(',');
-            app.put(`{"guid":`);
-            writeJsonString(app, link.guid);
-            app.put(`,"path":`);
-            app.formattedWrite("%d", link.path);
-            app.put(`,"kind":`);
-            writeJsonString(app, link.kind);
-            app.put('}');
-        }
-        app.put(']');
-    }
-    if (s.hasChunkManifest) {
-        app.put(`,"chunks":{"cellSize":`);
-        writeFloat(app, s.chunkManifest.cellSize);
-        app.put(`,"loadRadius":`);
-        writeFloat(app, s.chunkManifest.loadRadius);
-        app.put(`,"unloadRadius":`);
-        writeFloat(app, s.chunkManifest.unloadRadius);
-        app.put(`,"items":[`);
-        foreach (i, ref ch; s.chunkManifest.chunks) {
-            if (i) app.put(',');
-            app.put(`{"coord":[`);
-            app.formattedWrite("%d,%d", ch.coordX, ch.coordZ);
-            app.put(`],"bounds":{"min":`);
-            writeFloat3(app, ch.bounds.min);
-            app.put(`,"max":`);
-            writeFloat3(app, ch.bounds.max);
-            app.put(`},"scenePath":`);
-            writeJsonString(app, ch.scenePath);
-            if (ch.navmeshPath.length > 0) {
-                app.put(`,"navmeshPath":`);
-                writeJsonString(app, ch.navmeshPath);
-            }
-            app.put('}');
-        }
-        app.put(`]}`);
-    }
-    app.put('}');
-}
-
-private void writeEntity(ref Appender!string app, const ref SceneEntityData e) {
-    app.put(`{"id":`);
-    app.formattedWrite("%d", e.id);
-    if (e.hasName) {
-        app.put(`,"name":`);
-        app.formattedWrite("%d", e.name);
-    }
-    app.put(`,"parent":`);
-    app.formattedWrite("%d", e.parent);
-    app.put(`,"transform":{"pos":[`);
-    writeFloat(app, e.transform.pos[0]);
-    app.put(',');
-    writeFloat(app, e.transform.pos[1]);
-    app.put(',');
-    writeFloat(app, e.transform.pos[2]);
-    app.put(`],"rot":[`);
-    writeFloat(app, e.transform.rot[0]);
-    app.put(',');
-    writeFloat(app, e.transform.rot[1]);
-    app.put(',');
-    writeFloat(app, e.transform.rot[2]);
-    app.put(',');
-    writeFloat(app, e.transform.rot[3]);
-    app.put(`],"scale":[`);
-    writeFloat(app, e.transform.scale[0]);
-    app.put(',');
-    writeFloat(app, e.transform.scale[1]);
-    app.put(',');
-    writeFloat(app, e.transform.scale[2]);
-    app.put(`]}`);
-    if (e.hasVisual) {
-        app.put(`,"visual":`);
-        writeVisual(app, e.visual);
-    }
-    if (e.hasMaterial) {
-        auto m = e.material;
-        app.put(`,"material":{"baseColor":`);
-        writeFloat3(app, m.baseColor);
-        app.put(`,"baseMetalness":`);
-        writeFloat(app, m.baseMetalness);
-        app.put(`,"specularRoughness":`);
-        writeFloat(app, m.specularRoughness);
-        app.put(`,"flags":`);
-        app.formattedWrite("%d", m.flags);
-        if (m.baseWeight != 1.0f) { app.put(`,"baseWeight":`); writeFloat(app, m.baseWeight); }
-        if (m.baseDiffuseRoughness != 0.0f) { app.put(`,"baseDiffuseRoughness":`); writeFloat(app, m.baseDiffuseRoughness); }
-        if (m.specularWeight != 1.0f) { app.put(`,"specularWeight":`); writeFloat(app, m.specularWeight); }
-        if (m.specularColor != [1.0f, 1.0f, 1.0f]) { app.put(`,"specularColor":`); writeFloat3(app, m.specularColor); }
-        if (m.specularIor != 1.5f) { app.put(`,"specularIor":`); writeFloat(app, m.specularIor); }
-        if (m.specularAnisotropy != 0.0f) { app.put(`,"specularAnisotropy":`); writeFloat(app, m.specularAnisotropy); }
-        if (m.coatWeight != 0.0f) { app.put(`,"coatWeight":`); writeFloat(app, m.coatWeight); }
-        if (m.coatColor != [1.0f, 1.0f, 1.0f]) { app.put(`,"coatColor":`); writeFloat3(app, m.coatColor); }
-        if (m.coatRoughness != 0.1f) { app.put(`,"coatRoughness":`); writeFloat(app, m.coatRoughness); }
-        if (m.coatIor != 1.6f) { app.put(`,"coatIor":`); writeFloat(app, m.coatIor); }
-        if (m.coatDarkening != 1.0f) { app.put(`,"coatDarkening":`); writeFloat(app, m.coatDarkening); }
-        if (m.fuzzWeight != 0.0f) { app.put(`,"fuzzWeight":`); writeFloat(app, m.fuzzWeight); }
-        if (m.fuzzColor != [1.0f, 1.0f, 1.0f]) { app.put(`,"fuzzColor":`); writeFloat3(app, m.fuzzColor); }
-        if (m.fuzzRoughness != 0.5f) { app.put(`,"fuzzRoughness":`); writeFloat(app, m.fuzzRoughness); }
-        if (m.thinFilmWeight != 0.0f) { app.put(`,"thinFilmWeight":`); writeFloat(app, m.thinFilmWeight); }
-        if (m.thinFilmThickness != 500.0f) { app.put(`,"thinFilmThickness":`); writeFloat(app, m.thinFilmThickness); }
-        if (m.thinFilmThicknessMin != 300.0f) { app.put(`,"thinFilmThicknessMin":`); writeFloat(app, m.thinFilmThicknessMin); }
-        if (m.thinFilmIor != 1.4f) { app.put(`,"thinFilmIor":`); writeFloat(app, m.thinFilmIor); }
-        if (m.anisotropyRotation != 0.0f) { app.put(`,"anisotropyRotation":`); writeFloat(app, m.anisotropyRotation); }
-        if (m.transmissionColor != [1.0f, 1.0f, 1.0f]) { app.put(`,"transmissionColor":`); writeFloat3(app, m.transmissionColor); }
-        if (m.transmissionWeight != 0.0f) { app.put(`,"transmissionWeight":`); writeFloat(app, m.transmissionWeight); }
-        if (m.transmissionDepth != 0.0f) { app.put(`,"transmissionDepth":`); writeFloat(app, m.transmissionDepth); }
-        if (m.transmissionDispersion != 0.0f) { app.put(`,"transmissionDispersion":`); writeFloat(app, m.transmissionDispersion); }
-        if (m.transmissionThickness != 0.0f) { app.put(`,"transmissionThickness":`); writeFloat(app, m.transmissionThickness); }
-        if (m.subsurfaceWeight != 0.0f) { app.put(`,"subsurfaceWeight":`); writeFloat(app, m.subsurfaceWeight); }
-        if (m.subsurfaceColor != [1.0f, 0.4f, 0.25f]) { app.put(`,"subsurfaceColor":`); writeFloat3(app, m.subsurfaceColor); }
-        if (m.subsurfaceRadius != 1.0f) { app.put(`,"subsurfaceRadius":`); writeFloat(app, m.subsurfaceRadius); }
-        if (m.subsurfaceRadiusScale != [1.0f, 0.35f, 0.15f]) { app.put(`,"subsurfaceRadiusScale":`); writeFloat3(app, m.subsurfaceRadiusScale); }
-        if (m.subsurfaceAnisotropy != 0.0f) { app.put(`,"subsurfaceAnisotropy":`); writeFloat(app, m.subsurfaceAnisotropy); }
-        if (m.emissionColor != [1.0f, 1.0f, 1.0f]) { app.put(`,"emissionColor":`); writeFloat3(app, m.emissionColor); }
-        if (m.emissionLuminance != 0.0f) { app.put(`,"emissionLuminance":`); writeFloat(app, m.emissionLuminance); }
-        if (m.geometryOpacity != 1.0f) { app.put(`,"geometryOpacity":`); writeFloat(app, m.geometryOpacity); }
-        app.put('}');
-    }
-    if (e.hasPhysics) {
-        app.put(`,"physics":{"enabled":`);
-        app.put(e.physics.enabled ? "true" : "false");
-        app.put(`,"motion":`);
-        writeJsonString(app, e.physics.motion);
-        app.put(`,"shape":`);
-        writeJsonString(app, e.physics.shape);
-        app.put(`,"friction":`);
-        writeFloat(app, e.physics.friction);
-        app.put(`,"restitution":`);
-        writeFloat(app, e.physics.restitution);
-        app.put(`,"mass":`);
-        writeFloat(app, e.physics.mass);
-        app.put(`,"linearDamping":`);
-        writeFloat(app, e.physics.linearDamping);
-        app.put(`,"angularDamping":`);
-        writeFloat(app, e.physics.angularDamping);
-        app.put(`,"maxHullVertices":`);
-        app.formattedWrite("%d", e.physics.maxHullVertices);
-        app.put('}');
-    }
-    if (e.hasLight) {
-        app.put(`,"light":{"type":`);
-        writeJsonString(app, e.light.type);
-        app.put(`,"color":[`);
-        writeFloat(app, e.light.color[0]);
-        app.put(',');
-        writeFloat(app, e.light.color[1]);
-        app.put(',');
-        writeFloat(app, e.light.color[2]);
-        app.put(`],"intensity":`);
-        writeFloat(app, e.light.intensity);
-        app.put(`,"range":`);
-        writeFloat(app, e.light.range);
-        app.put(`,"innerConeDeg":`);
-        writeFloat(app, e.light.innerConeDeg);
-        app.put(`,"outerConeDeg":`);
-        writeFloat(app, e.light.outerConeDeg);
-        app.put(`,"castShadows":`);
-        app.put(e.light.castShadows ? "true" : "false");
-        app.put('}');
-    }
-    if (e.customComponents.length > 0) {
-        app.put(`,"components":{`);
-        foreach (i, ref const comp; e.customComponents) {
-            if (i > 0) app.put(',');
-            writeJsonString(app, comp.typeName);
-            app.put(':');
-            app.put(comp.data.toJSON());
-        }
-        app.put('}');
-    }
-    app.put('}');
-}
-
-private void writeVisual(ref Appender!string app, const ref SceneVisualData vis) {
-    app.put('{');
-    bool first = true;
-    if (vis.hasAsset) {
-        first = false;
-        app.put(`"asset":`);
-        app.formattedWrite("%d", vis.asset);
-    }
-    if (vis.hasAssetGuid) {
-        if (!first)
-            app.put(',');
-        first = false;
-        app.put(`"assetGuid":`);
-        writeJsonString(app, vis.assetGuid);
-    }
-    if (vis.hasKind) {
-        if (!first)
-            app.put(',');
-        first = false;
-        app.put(`"kind":`);
-        writeJsonString(app, vis.kind);
-    }
-    if (vis.hasHalfExtents) {
-        if (!first)
-            app.put(',');
-        app.put(`"halfExtents":[`);
-        writeFloat(app, vis.halfExtents[0]);
-        app.put(',');
-        writeFloat(app, vis.halfExtents[1]);
-        app.put(',');
-        writeFloat(app, vis.halfExtents[2]);
-        app.put(']');
-    }
-    app.put('}');
-}
-
-private void writeJsonString(ref Appender!string app, string s) {
-    app.put('"');
-    foreach (dchar ch; s) {
-        switch (ch) {
-        case '"':
-            app.put(`\"`);
-            break;
-        case '\\':
-            app.put(`\\`);
-            break;
-        case '\b':
-            app.put(`\b`);
-            break;
-        case '\f':
-            app.put(`\f`);
-            break;
-        case '\n':
-            app.put(`\n`);
-            break;
-        case '\r':
-            app.put(`\r`);
-            break;
-        case '\t':
-            app.put(`\t`);
-            break;
-        default:
-            if (ch < 0x20)
-                app.formattedWrite("\\u%04x", cast(uint) ch);
-            else
-                app.put(ch);
-        }
-    }
-    app.put('"');
-}
-
-/// Compact float: integer form when exact, else `%g`.
-private void writeFloat3(ref Appender!string app, const float[3] v) {
-    app.put('[');
-    writeFloat(app, v[0]);
-    app.put(',');
-    writeFloat(app, v[1]);
-    app.put(',');
-    writeFloat(app, v[2]);
-    app.put(']');
-}
-
-private void writeFloat(ref Appender!string app, float f) {
-    enforce(!isNaN(f), "cannot serialize NaN in scene JSON");
-    immutable asInt = cast(int) f;
-    if (f == asInt && f >= -2_147_483_648f && f <= 2_147_483_647f) {
-        app.formattedWrite("%d", asInt);
-    } else {
-        app.formattedWrite("%g", f);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// JSON helpers
-// ---------------------------------------------------------------------------
-
-private void requireOnlyKeys(ref JSONValue obj, const(string)[] allowed, string ctx) {
-    enforce(obj.type == JSONType.object, ctx ~ " must be object");
-    foreach (k; jsonObjectKeys(obj)) {
-        enforce(allowed.canFind(k), "unknown field '" ~ k ~ "' in " ~ ctx);
-    }
-}
-
-private string[] jsonObjectKeys(ref JSONValue obj) @trusted {
-    string[] keys;
-    foreach (k; obj.object.byKey)
-        keys ~= k;
-    return keys;
-}
-
-private JSONValue[] jsonArray(ref JSONValue v) @trusted {
-    return v.array;
-}
-
-private JSONValue[string] jsonObject(ref JSONValue v) @trusted {
-    return v.object;
-}
-
-private int jsonInt(ref JSONValue v, string ctx) {
-    if (v.type == JSONType.integer)
-        return cast(int) v.integer;
-    if (v.type == JSONType.uinteger)
-        return cast(int) v.uinteger;
-    if (v.type == JSONType.float_) {
-        immutable f = v.floating;
-        enforce(f == cast(int) f, ctx ~ " must be an integer");
-        return cast(int) f;
-    }
-    enforce(false, ctx ~ " must be an integer");
-    return 0;
-}
-
-private bool jsonBool(ref JSONValue v, string ctx) {
-    enforce(v.type == JSONType.true_ || v.type == JSONType.false_, ctx ~ " must be boolean");
-    return v.type == JSONType.true_;
-}
-
-private float jsonFloat(ref JSONValue v, string ctx) {
-    if (v.type == JSONType.float_)
-        return cast(float) v.floating;
-    if (v.type == JSONType.integer)
-        return cast(float) v.integer;
-    if (v.type == JSONType.uinteger)
-        return cast(float) v.uinteger;
-    enforce(false, ctx ~ " must be a number");
-    return 0;
-}
-
-private float[3] jsonFloat3(ref JSONValue v, string ctx) {
-    auto arr = jsonArray(v);
-    enforce(v.type == JSONType.array && arr.length == 3, ctx ~ " must be [x,y,z]");
-    float[3] out_;
-    out_[0] = jsonFloat(arr[0], ctx);
-    out_[1] = jsonFloat(arr[1], ctx);
-    out_[2] = jsonFloat(arr[2], ctx);
-    return out_;
-}
-
-private float[4] jsonFloat4(ref JSONValue v, string ctx) {
-    auto arr = jsonArray(v);
-    enforce(v.type == JSONType.array && arr.length == 4, ctx ~ " must be [x,y,z,w] or [r,g,b,a]");
-    float[4] out_;
-    out_[0] = jsonFloat(arr[0], ctx);
-    out_[1] = jsonFloat(arr[1], ctx);
-    out_[2] = jsonFloat(arr[2], ctx);
-    out_[3] = jsonFloat(arr[3], ctx);
-    return out_;
-}
-
 @("sceneFile.fogRoundTrip") unittest {
-    enum json = `{"format":"game-engine.scene","version":1,"meta":{"name":"f","units":"meters"},`
-        ~ `"strings":[],"settings":{"gravity":[0,-9.81,0],"iblPreset":"procedural_default",`
-        ~ `"fog":{"enabled":true,"color":[0.5,0.6,0.7],"density":0.004,"heightBase":10,`
-        ~ `"heightFalloff":0.03,"startDistance":20,"maxOpacity":0.9}},"entities":[]}`;
-    auto a = parseSceneJson(json);
+    SceneFile s;
+    s.meta = SceneMeta("f", "meters");
+    s.settings.hasFog = true;
+    s.settings.fog.color = [0.5f, 0.6f, 0.7f];
+    s.settings.fog.density = 0.004f;
+    s.settings.fog.heightBase = 10;
+    s.settings.fog.heightFalloff = 0.03f;
+    s.settings.fog.startDistance = 20;
+    s.settings.fog.maxOpacity = 0.9f;
+
+    immutable kdl = sceneToKdl(s);
+    auto a = parseSceneKdl(kdl);
     assert(a.settings.hasFog && a.settings.fog.enabled);
     assert(a.settings.fog.density == 0.004f && a.settings.fog.heightBase == 10);
-    assert(sceneToMinifiedJson(a) == json);
-    // Scenes without fog keep the old settings object byte-for-byte.
-    auto b = parseSceneJson(`{"format":"game-engine.scene","version":1,"meta":{"name":"f","units":"meters"},`
-        ~ `"strings":[],"settings":{"gravity":[0,-9.81,0],"iblPreset":"procedural_default"},"entities":[]}`);
-    assert(!b.settings.hasFog);
+    assert(sceneToKdl(a) == kdl);
 }
 
 @("sceneFile.v2ManifestAndPerChunkLights") unittest {
@@ -1472,7 +988,7 @@ private float[4] jsonFloat4(ref JSONValue v, string ctx) {
     v2.chunkManifest.unloadRadius = 640.0f;
     v2.chunkManifest.chunks ~= SceneChunkDescriptor(
         0, 0, SceneCellBounds([0, -10, 0], [256, 200, 256]),
-        "assets/scenes/chunk_0_0.scene.json", "assets/nav/chunk_0_0.navmesh");
+        "assets/scenes/chunk_0_0.dfscene", "assets/nav/chunk_0_0.navmesh");
 
     SceneEntityData rock;
     rock.id = 1;
@@ -1483,7 +999,6 @@ private float[4] jsonFloat4(ref JSONValue v, string ctx) {
     rock.visual.assetGuid = "0123456789abcdef0123456789abcdef";
     v2.entities ~= rock;
 
-    // 40 point lights split across 2 chunk cells (20 in cell 0, 20 in cell 1) must pass v2 validation.
     foreach (i; 0 .. 40) {
         SceneEntityData l;
         l.id = cast(uint)(i + 2);
@@ -1495,7 +1010,6 @@ private float[4] jsonFloat4(ref JSONValue v, string ctx) {
     auto valOk = validateScene(v2, false);
     assert(valOk.ok, "20 point lights per chunk cell must pass v2 validation");
 
-    // Exceeding SCENE_MAX_POINT_LIGHTS in one cell must fail v2 validation.
     SceneFile overChunk = v2;
     foreach (i; 0 .. SCENE_MAX_POINT_LIGHTS - 20 + 1) {
         SceneEntityData l;
@@ -1509,41 +1023,15 @@ private float[4] jsonFloat4(ref JSONValue v, string ctx) {
     assert(!valBad.ok);
     assert(valBad.errors.canFind!(x => x.code == SceneValidationCode.tooManyPointLights));
 
-    // Round-trip v2 JSON
-    immutable json = sceneToMinifiedJson(v2);
-    auto parsed = parseSceneJson(json);
+    immutable kdl = sceneToKdl(v2);
+    auto parsed = parseSceneKdl(kdl);
     assert(parsed.schemaVersion == 2);
     assert(parsed.hasCellBounds);
     assert(parsed.assetLinks.length == 1 && parsed.assetLinks[0].guid == "0123456789abcdef0123456789abcdef");
     assert(parsed.hasChunkManifest && parsed.chunkManifest.chunks.length == 1);
     assert(parsed.chunkManifest.chunks[0].navmeshPath == "assets/nav/chunk_0_0.navmesh");
     assert(parsed.entities[0].visual.hasAssetGuid);
-    assert(sceneToMinifiedJson(parsed) == json);
-}
-
-@("sceneFile.opbr8MaterialRoundTrip") unittest {
-    SceneFile s;
-    s.meta = SceneMeta("sss", "meters");
-    SceneEntityData e;
-    e.id = 1;
-    e.hasMaterial = true;
-    e.material.subsurfaceWeight = 0.85f;
-    e.material.subsurfaceColor = [0.95f, 0.45f, 0.3f];
-    e.material.subsurfaceRadius = 0.6f;
-    e.material.subsurfaceRadiusScale = [1.0f, 0.4f, 0.2f];
-    e.material.subsurfaceAnisotropy = 0.25f;
-    e.material.transmissionThickness = 0.4f;
-    s.entities ~= e;
-
-    immutable json = sceneToMinifiedJson(s);
-    auto parsed = parseSceneJson(json);
-    assert(parsed.entities.length == 1 && parsed.entities[0].hasMaterial);
-    assert(parsed.entities[0].material.subsurfaceWeight == 0.85f);
-    assert(parsed.entities[0].material.subsurfaceColor[0] == 0.95f);
-    assert(parsed.entities[0].material.subsurfaceRadius == 0.6f);
-    assert(parsed.entities[0].material.subsurfaceRadiusScale[2] == 0.2f);
-    assert(parsed.entities[0].material.subsurfaceAnisotropy == 0.25f);
-    assert(sceneToMinifiedJson(parsed) == json);
+    assert(sceneToKdl(parsed) == kdl);
 }
 
 @("scene: parent cycles are rejected")

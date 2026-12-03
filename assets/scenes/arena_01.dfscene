@@ -1,0 +1,21 @@
+// arena_01.dfscene — Dawnforge declarative scene (KDL subset)
+scene "arena_01"
+
+entity "Sun" pos=(3.5, 3.75, -1.5) quat=(-0.12941, -0.482963, 0.836516, 0.224144) {
+    mesh "assets/models/crate.asset.json"
+    physics static triangleMesh restitution=0.1
+}
+
+entity "Cube" pos=(0, 2, 0) {
+    cube
+    material
+}
+
+entity "Sphere" pos=(2, 0.5, 0) {
+    sphere
+    material
+}
+
+entity "Light" pos=(0, 2, 0) {
+    light directional intensity=2.5 shadows=true
+}

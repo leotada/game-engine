@@ -16,7 +16,7 @@ version (Symgc_cards) {
 @safe:
 
 void main(string[] args) {
-    string scenePath = "assets/scenes/arena_01.scene.json";
+    string scenePath = "assets/scenes/arena_01.dfscene";
     bool headless = false;
     uint headlessFrames = 0;
     bool assertNoGc = false;

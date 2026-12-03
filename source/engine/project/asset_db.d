@@ -193,6 +193,7 @@ struct AssetDatabase {
     }
 
     static string detectImporter(string path) pure nothrow {
+        if (path.length >= 8 && path[$ - 8 .. $] == ".dfscene") return "scene";
         if (path.length >= 11 && path[$ - 11 .. $] == ".scene.json") return "scene";
         if (path.length >= 12 && path[$ - 12 .. $] == ".prefab.json") return "prefab";
         if (path.length >= 14 && path[$ - 14 .. $] == ".material.json") return "material";

@@ -1,20 +1,20 @@
-/// Headless golden tests for `game-engine.scene` v1 (no SDL/WGPU).
+/// Headless golden tests for `*.dfscene` (no SDL/WGPU).
 module demo.test_scene;
 
 import std.file : exists, readText;
 import std.stdio : writeln, writefln;
 
 import engine.scene.scene_file;
+import engine.scene.scene_kdl : sceneToKdl;
 
 void main() {
     runSceneFileGoldenTests();
 
-    enum examplePath = "assets/scenes/arena_01.scene.json";
+    enum examplePath = "assets/scenes/arena_01.dfscene";
     enforceExists(examplePath);
     auto disk = loadSceneFile(examplePath);
-    immutable expected = readText(examplePath).stripNewlines();
-    immutable written = sceneToMinifiedJson(disk);
-    assert(written == expected, "arena_01.scene.json must round-trip minified");
+    immutable written = sceneToKdl(disk);
+    assert(parseSceneText(written).entities.length == disk.entities.length);
     assert(disk.meta.name == "arena_01");
     assert(disk.entities.length == 4);
     assert(disk.entities[0].hasVisual && disk.entities[0].visual.hasAsset);

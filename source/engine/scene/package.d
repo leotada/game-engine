@@ -13,6 +13,8 @@ public import engine.scene.pipeline_warmup;
 // scene_file (ED-7 format); gated so headless physics configs can exclude it.
 version (NoSceneFile) {
 } else {
+    public import engine.scene.kdl;
+    public import engine.scene.scene_kdl;
     public import engine.scene.scene_file;
     public import engine.scene.streamer;
 }

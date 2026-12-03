@@ -52,7 +52,7 @@ import engine.project.asset_db : AssetDatabase;
 import engine.scene.camera : Camera;
 import engine.scene.controllers : FlyCamera;
 import engine.scene.graph : Transform;
-import engine.scene.scene_file : SceneFile, loadSceneFile, saveSceneFile, sceneToMinifiedJson, validateScene;
+import engine.scene.scene_file : SceneFile, loadSceneFile, saveSceneFile, validateScene;
 import engine.ui;
 
 @safe:

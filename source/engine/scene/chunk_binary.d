@@ -650,7 +650,7 @@ GescChunk parseChunkBytes(const(ubyte)[] bytes) {
         string err;
         enforce(decodeChunk(bytes, c, err), "GESC: " ~ err);
     } else {
-        c.scene = parseSceneJson(cast(string) bytes.idup);
+        c.scene = parseSceneText(cast(string) bytes.idup);
     }
     return c;
 }
@@ -709,13 +709,14 @@ version (unittest) {
 }
 
 @("chunkBinary.roundTrip") unittest {
+    import engine.scene.scene_kdl : sceneToKdl;
     auto s = sampleScene(500);
     const user = [GescUserBlock("viatura.plants", [1, 2, 3, 4, 5, 6, 7, 8]), GescUserBlock("empty", [])];
     auto bytes = encodeChunk(s, user);
     GescChunk back;
     string err;
     assert(decodeChunk(bytes, back, err), err);
-    assert(sceneToMinifiedJson(back.scene) == sceneToMinifiedJson(s));
+    assert(sceneToKdl(back.scene) == sceneToKdl(s));
     assert(back.user.length == 2 && back.user[0].name == "viatura.plants" && back.user[0].data == [1, 2, 3, 4, 5, 6, 7, 8]);
     assert(back.user[1].name == "empty" && back.user[1].data.length == 0);
     // deterministic bytes
@@ -728,10 +729,11 @@ version (unittest) {
 }
 
 @("chunkBinary.smallerThanJson") unittest {
+    import engine.scene.scene_kdl : sceneToKdl;
     auto s = sampleScene(4000);
-    immutable json = sceneToMinifiedJson(s).length;
+    immutable kdlLen = sceneToKdl(s).length;
     immutable bin = encodeChunk(s).length;
-    assert(bin * 8 < json, "GESC should be far smaller than the JSON");
+    assert(bin * 4 < kdlLen, "GESC should be far smaller than KDL");
 }
 
 @("chunkBinary.info") unittest {

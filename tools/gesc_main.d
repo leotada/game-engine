@@ -208,7 +208,7 @@ int bench(string inPath, int level) {
     immutable text = readText(inPath);
     StopWatch sw;
     sw.start();
-    auto s = parseSceneJson(text);
+    auto s = parseSceneText(text);
     immutable tJson = sw.peek.total!"msecs";
     sw.reset();
     auto bin = encodeChunk(s, null, level);

@@ -21,7 +21,7 @@ import engine.scene.light : Light, LightType;
 import engine.scene.scene_file :
     SceneEntityData, SceneFile, SceneLightData, SceneMaterialData, SceneMeta,
     ScenePhysicsData, SceneValidationResult, SceneVisualData,
-    clampShadowBudget, sceneNoParent, sceneToMinifiedJson, validateScene;
+    clampShadowBudget, sceneNoParent, validateScene;
 
 @safe:
 
@@ -856,7 +856,7 @@ private string toStringy(uint v) {
 }
 
 @safe unittest {
-    import engine.scene.scene_file : parseSceneJson, sceneToMinifiedJson;
+    import engine.scene.scene_kdl : parseSceneKdl, sceneToKdl;
 
     RuntimeWorld world;
     SceneLightSettings lights;
@@ -918,8 +918,8 @@ private string toStringy(uint v) {
     assert(lightE.hasLight && lightE.light.castShadows);
     assert(lightE.light.type == "point");
 
-    // Round-trip through JSON
-    auto scene2 = parseSceneJson(sceneToMinifiedJson(scene));
+    // Round-trip through KDL
+    auto scene2 = parseSceneKdl(sceneToKdl(scene));
     RuntimeWorld world2;
     SceneLightSettings lights2;
     auto opts = SceneLoadOptions.init;
@@ -1019,9 +1019,9 @@ private string toStringy(uint v) {
 }
 
 @("sceneLoad.waterSurface") @safe unittest {
-    // WaterSurface survives save -> JSON -> load (enum, float and uint fields).
+    // WaterSurface survives save -> KDL -> load (enum, float and uint fields).
     import engine.ecs.scene_world : SceneWorld;
-    import engine.scene.scene_file : parseSceneJson, sceneToMinifiedJson;
+    import engine.scene.scene_kdl : parseSceneKdl, sceneToKdl;
     import engine.water.component : WaterSurface;
     import engine.water.water_body : WaterFeature, WaterStyle;
 
@@ -1039,8 +1039,8 @@ private string toStringy(uint v) {
     world.set(e1, ws);
 
     SceneLightSettings lights;
-    auto json = sceneToMinifiedJson(worldToSceneFile(world, lights));
-    auto scene = parseSceneJson(json);
+    auto kdl = sceneToKdl(worldToSceneFile(world, lights));
+    auto scene = parseSceneKdl(kdl);
 
     SceneWorld world2;
     world2.ensureRegistered!WaterSurface();
@@ -1052,13 +1052,14 @@ private string toStringy(uint v) {
 
 @("sceneLoad.unresolvedComponents") unittest {
     // "viatura.prop" is not registered in SceneWorld: the entity loads, the component is reported.
-    enum json = `{"format":"game-engine.scene","version":1,"meta":{"name":"t","units":"meters"},` ~
-        `"strings":["prop"],"settings":{"gravity":[0,-9.81,0],"iblPreset":"procedural_default"},` ~
-        `"entities":[{"id":1,"name":0,"parent":0,` ~
-        `"transform":{"pos":[1,2,3],"rot":[0,0,0,1],"scale":[1,1,1]},` ~
-        `"components":{"viatura.prop":{"kind":"crate"}}}]}`;
-    import engine.scene.scene_file : parseSceneJson;
-    auto scene = parseSceneJson(json);
+    enum kdl =
+`scene "t"
+entity "prop" pos=(1, 2, 3) {
+    component "viatura.prop" kind="crate"
+}
+`;
+    import engine.scene.scene_kdl : parseSceneKdl;
+    auto scene = parseSceneKdl(kdl);
     RuntimeWorld world;
     SceneLightSettings lights;
     auto res = loadSceneIntoWorld(world, scene, lights);

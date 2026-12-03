@@ -27,7 +27,7 @@ import engine.scene.scene_file : SceneFile, loadSceneFile, validateScene;
 import engine.scene.splines : loadSplineSetFile, sceneSplineSetPath;
 import engine.scene.streamer : WorldStreamer;
 
-private enum rootScenePath = "assets/world/ow8_test_level.scene.json";
+private enum rootScenePath = "assets/world/ow8_test_level.dfscene";
 
 @("worldExport.blenderTestLevelIsValid") @trusted unittest {
     if (!exists(rootScenePath)) return; // asset not checked out

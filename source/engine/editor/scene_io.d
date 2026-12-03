@@ -23,7 +23,7 @@ import engine.runtime.scene_load :
     SceneLoadOptions, SceneLoadResult, loadSceneGravity, loadSceneIntoWorld,
     worldToSceneFile;
 import engine.scene.scene_file :
-    SceneMeta, loadSceneFile, saveSceneFile, sceneToMinifiedJson, validateScene;
+    SceneMeta, loadSceneFile, saveSceneFile, validateScene;
 
 @safe:
 
@@ -71,14 +71,15 @@ SceneLoadResult loadScene(
     return result;
 }
 
-/// Serialize world to minified JSON string (tests / clipboard helpers).
+/// Serialize world to KDL `.dfscene` string (tests / clipboard helpers).
 string sceneToJson(
     ref RuntimeWorld world,
     const ref SceneLightSettings lights,
     float[3] gravity = [0, -9.81f, 0],
     string metaName = "untitled"
 ) {
+    import engine.scene.scene_kdl : sceneToKdl;
     auto scene = worldToSceneFile(
         world, lights, gravity, SceneMeta(metaName, "meters"));
-    return sceneToMinifiedJson(scene);
+    return sceneToKdl(scene);
 }

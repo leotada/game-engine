@@ -26,7 +26,7 @@ import engine.nav.mesh : NavMesh;
 import engine.physics.body : CookedMesh;
 import engine.project.asset_ref : AssetGuid;
 import engine.scene.scene_file :
-    ChunkManifest, parseSceneJson, SceneFile;
+    ChunkManifest, SceneFile;
 import engine.scene.chunk_binary : GescBlockHandler, GescChunk, parseChunkBytes;
 import engine.scene.chunk_components : GescApplyResult, applyChunk;
 import engine.scene.chunk_binary : isGesc;
@@ -1529,20 +1529,19 @@ version (unittest) {
     immutable dir = "build/test_streamer_storage";
     mkdirRecurse(dir);
     scope (exit) if (exists(dir)) rmdirRecurse(dir);
-    string ents;
+    string ents = "scene \"c\" ibl=\"studio\" version=2\n";
     foreach (i; 1 .. 101)
-        ents ~= (i > 1 ? "," : "") ~ `{"id":` ~ i.to!string ~ `,"parent":0,"transform":{"pos":[0,0,0],"rot":[0,0,0,1],"scale":[1,1,1]}}`;
-    immutable json = `{"format":"game-engine.scene","version":2,"meta":{"name":"c","units":"meters"},"strings":[],"settings":{"gravity":[0,-9.81,0],"iblPreset":"studio"},"entities":[` ~ ents ~ `]}`;
-    write(dir ~ "/c.scene.json", json);
+        ents ~= "entity\n";
+    write(dir ~ "/c.dfscene", ents);
 
     SceneWorld world;
     WorldStreamer s;
     s.loadRadius = 130.0f;
     s.unloadRadius = 150.0f;
     foreach (i; 0 .. 2)
-        s.addCell(ChunkCoord(i, 0), Aabb(Vec3(i * 220.0f, 0, 0), Vec3(i * 220.0f + 1, 1, 1)), dir ~ "/c.scene.json");
+        s.addCell(ChunkCoord(i, 0), Aabb(Vec3(i * 220.0f, 0, 0), Vec3(i * 220.0f + 1, 1, 1)), dir ~ "/c.dfscene");
     // A third cell that never unloads keeps the arrays alive.
-    s.addCell(ChunkCoord(9, 0), Aabb(Vec3(0, 0, 0), Vec3(221, 1, 1)), dir ~ "/c.scene.json");
+    s.addCell(ChunkCoord(9, 0), Aabb(Vec3(0, 0, 0), Vec3(221, 1, 1)), dir ~ "/c.dfscene");
     foreach (i; 0 .. 60)
         s.update(world, Vec3(i % 2 ? 230.0f : -10.0f, 0, 0), 50.0f);
     assert(s.stats().activeCount == 2 && world.entityCount() == 200);

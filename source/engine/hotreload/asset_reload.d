@@ -56,7 +56,7 @@ enum AssetChangeKind : ubyte {
 /// Classify `path` by suffix (case-insensitive extension).
 AssetChangeKind classifyAssetPath(scope const(char)[] path) {
     if (path.endsWith(".prefab.json")) return AssetChangeKind.prefab;
-    if (path.endsWith(".scene.json")) return AssetChangeKind.scene;
+    if (path.endsWith(".dfscene") || path.endsWith(".scene.json")) return AssetChangeKind.scene;
     if (isTunablePath(path)) return AssetChangeKind.tunable;
     if (path.endsWith(".asset.json")) return AssetChangeKind.model;
     switch (extension(path).toLower) {
