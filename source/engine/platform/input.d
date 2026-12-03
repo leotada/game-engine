@@ -244,24 +244,10 @@ struct InputState {
                 _quit = true;
                 break;
             case SDL_EVENT_KEY_DOWN:
-                immutable sc = ev.key.scancode;
-                if (sc < MAX_KEYS) {
-                    if (!current[sc]) {
-                        keyPressedEdge[sc] = true;
-                        if (_late) lateKeyPressed[sc] = true;
-                    }
-                    current[sc] = true;
-                }
+                injectKeyDown(cast(Key) ev.key.scancode);
                 break;
             case SDL_EVENT_KEY_UP:
-                immutable sc = ev.key.scancode;
-                if (sc < MAX_KEYS) {
-                    if (current[sc]) {
-                        keyReleasedEdge[sc] = true;
-                        if (_late) lateKeyReleased[sc] = true;
-                    }
-                    current[sc] = false;
-                }
+                injectKeyUp(cast(Key) ev.key.scancode);
                 break;
             case SDL_EVENT_TEXT_INPUT:
                 if (ev.text.text !is null) {
@@ -275,46 +261,20 @@ struct InputState {
                 }
                 break;
             case SDL_EVENT_MOUSE_MOTION:
-                mouseX  = ev.motion.x;
-                mouseY  = ev.motion.y;
-                mouseDX += ev.motion.xrel;
-                mouseDY += ev.motion.yrel;
-                if (_late) {
-                    lateDX += ev.motion.xrel;
-                    lateDY += ev.motion.yrel;
-                }
+                injectMouseMove(ev.motion.x, ev.motion.y, ev.motion.xrel, ev.motion.yrel);
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 mouseX = ev.button.x;
                 mouseY = ev.button.y;
-                immutable bd = ev.button.button;
-                if (bd > 0 && bd < MAX_MOUSE_BUTTONS) {
-                    if (!mouseCurrent[bd]) {
-                        mousePressedEdge[bd] = true;
-                        if (_late) lateMousePressed[bd] = true;
-                    }
-                    mouseCurrent[bd] = true;
-                }
+                injectMouseButton(cast(MouseButton) ev.button.button, true);
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 mouseX = ev.button.x;
                 mouseY = ev.button.y;
-                immutable bu = ev.button.button;
-                if (bu > 0 && bu < MAX_MOUSE_BUTTONS) {
-                    if (mouseCurrent[bu]) {
-                        mouseReleasedEdge[bu] = true;
-                        if (_late) lateMouseReleased[bu] = true;
-                    }
-                    mouseCurrent[bu] = false;
-                }
+                injectMouseButton(cast(MouseButton) ev.button.button, false);
                 break;
             case SDL_EVENT_MOUSE_WHEEL:
-                _wheelX += ev.wheel.x;
-                _wheelY += ev.wheel.y;
-                if (_late) {
-                    lateWheelX += ev.wheel.x;
-                    lateWheelY += ev.wheel.y;
-                }
+                injectWheel(ev.wheel.x, ev.wheel.y);
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 // Without pointer capture, a release outside the window never
@@ -335,6 +295,77 @@ struct InputState {
                 break;
             default:
                 break;
+        }
+    }
+
+    /// Inject a synthetic key-down event (preserves exact press-edge tracking).
+    void injectKeyDown(Key k) nothrow @nogc {
+        immutable uint sc = cast(uint) k;
+        if (sc < MAX_KEYS) {
+            if (!current[sc]) {
+                keyPressedEdge[sc] = true;
+                if (_late) lateKeyPressed[sc] = true;
+            }
+            current[sc] = true;
+        }
+    }
+
+    /// Inject a synthetic key-up event (preserves exact release-edge tracking).
+    void injectKeyUp(Key k) nothrow @nogc {
+        immutable uint sc = cast(uint) k;
+        if (sc < MAX_KEYS) {
+            if (current[sc]) {
+                keyReleasedEdge[sc] = true;
+                if (_late) lateKeyReleased[sc] = true;
+            }
+            current[sc] = false;
+        }
+    }
+
+    /// Inject synthetic absolute mouse position and relative delta.
+    void injectMouseMove(float x, float y, float dx, float dy) nothrow @nogc {
+        mouseX = x;
+        mouseY = y;
+        injectMouseDelta(dx, dy);
+    }
+
+    /// Inject synthetic relative mouse motion delta without overwriting absolute position.
+    void injectMouseDelta(float dx, float dy) nothrow @nogc {
+        mouseDX += dx;
+        mouseDY += dy;
+        if (_late) {
+            lateDX += dx;
+            lateDY += dy;
+        }
+    }
+
+    /// Inject a synthetic mouse button press (`down = true`) or release (`down = false`).
+    void injectMouseButton(MouseButton b, bool down) nothrow @nogc {
+        immutable uint btn = cast(uint) b;
+        if (btn > 0 && btn < MAX_MOUSE_BUTTONS) {
+            if (down) {
+                if (!mouseCurrent[btn]) {
+                    mousePressedEdge[btn] = true;
+                    if (_late) lateMousePressed[btn] = true;
+                }
+                mouseCurrent[btn] = true;
+            } else {
+                if (mouseCurrent[btn]) {
+                    mouseReleasedEdge[btn] = true;
+                    if (_late) lateMouseReleased[btn] = true;
+                }
+                mouseCurrent[btn] = false;
+            }
+        }
+    }
+
+    /// Inject synthetic mouse wheel scroll delta.
+    void injectWheel(float dx, float dy) nothrow @nogc {
+        _wheelX += dx;
+        _wheelY += dy;
+        if (_late) {
+            lateWheelX += dx;
+            lateWheelY += dy;
         }
     }
 
@@ -500,4 +531,39 @@ unittest {
     s.beginFrame();
     assert(!s.keyPressed(Key.escape) && s.keyDown(Key.escape));
     assert(s.wheelY() == 0 && s.mdx() == 0 && s.textInput().length == 0);
+}
+
+@("input: synthetic injection preserves key, mouse, and wheel edge tracking")
+@safe nothrow @nogc unittest {
+    InputState s;
+    s.beginFrame();
+
+    s.injectKeyDown(Key.w);
+    assert(s.keyPressed(Key.w) && s.keyDown(Key.w) && !s.keyUp(Key.w));
+
+    // Next frame while still held: pressed edge clears, down remains true.
+    s.beginFrame();
+    s.injectKeyDown(Key.w); // duplicate down must not re-trigger pressed edge
+    assert(!s.keyPressed(Key.w) && s.keyDown(Key.w));
+
+    // Release edge
+    s.beginFrame();
+    s.injectKeyUp(Key.w);
+    assert(!s.keyPressed(Key.w) && !s.keyDown(Key.w) && s.keyUp(Key.w));
+
+    // Mouse move, delta, button, wheel
+    s.beginFrame();
+    s.injectMouseMove(100.0f, 200.0f, 12.0f, -4.0f);
+    s.injectMouseButton(MouseButton.left, true);
+    s.injectWheel(0.0f, 1.5f);
+    assert(s.mx() == 100.0f && s.my() == 200.0f);
+    assert(s.mdx() == 12.0f && s.mdy() == -4.0f);
+    assert(s.mousePressed(MouseButton.left) && s.mouseDown(MouseButton.left));
+    assert(s.wheelY() == 1.5f);
+
+    s.beginFrame();
+    assert(!s.mousePressed(MouseButton.left) && s.mouseDown(MouseButton.left));
+    assert(s.mdx() == 0.0f && s.mdy() == 0.0f && s.wheelY() == 0.0f);
+    s.injectMouseButton(MouseButton.left, false);
+    assert(s.mouseUp(MouseButton.left) && !s.mouseDown(MouseButton.left));
 }
