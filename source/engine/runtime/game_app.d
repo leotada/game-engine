@@ -12,6 +12,7 @@ import std.file : exists;
 import engine.app : App;
 import engine.core.clock : GameClock;
 import engine.core.log : err, info, warn;
+import engine.core.rng : Rng;
 import engine.ecs.scene_world : SceneWorld;
 import engine.ecs.store : EntityId, noEntity;
 import engine.graphics.types : Color4;
@@ -69,6 +70,7 @@ struct GameApp {
     float[3] gravity = [0.0f, -9.81f, 0.0f];
     Color4 clearColor = Color4(0.08f, 0.09f, 0.12f, 1.0f);
     ulong rngSeed = 0x9E37_79B9_7F4A_7C15UL;
+    Rng rng;
     bool closeOnEscape = true;
 
     private bool _enableGpu = true;
@@ -103,6 +105,7 @@ struct GameApp {
         g._headless = cfg.headless;
         g._hotReloadEnabled = cfg.hotReload && !cfg.headless && cfg.enableGpu;
         g.rngSeed = cfg.rngSeed;
+        g.rng = Rng.fromSeed(cfg.rngSeed);
 
         immutable float hz = cfg.fixedDt > 0.0f ? (1.0f / cfg.fixedDt) : 60.0f;
         g.clock = GameClock.create(hz, 5);

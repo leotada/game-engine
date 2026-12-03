@@ -13,3 +13,4 @@ public import engine.core.clock;
 public import engine.core.tween;
 public import engine.core.podbuf;
 public import engine.core.jobs;
+public import engine.core.rng;
