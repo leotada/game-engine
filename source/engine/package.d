@@ -15,3 +15,7 @@ public import engine.audio;
 public import engine.devtools;
 public import engine.physics;
 public import engine.app;
+version (NoSceneFile) {
+} else {
+    public import engine.runtime;
+}

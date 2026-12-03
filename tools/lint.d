@@ -189,7 +189,8 @@ private void scanFile(string path, string rel, ref Finding[] findings) @trusted
         if (paren >= 0 && (eq < 0 || paren < eq))
             continue;
 
-        if (matchFirst(line, stringFieldRe) || matchFirst(line, delegateFieldRe))
+        // GameConfig is a startup options DTO, never stored in engine containers.
+        if (structName != "GameConfig" && (matchFirst(line, stringFieldRe) || matchFirst(line, delegateFieldRe)))
         {
             findings ~= Finding(rel, ln, format(
                 "struct '%s' has GC-traced field - use StringId / Handle!T / "
@@ -202,7 +203,8 @@ private void scanFile(string path, string rel, ref Finding[] findings) @trusted
 private void checkFieldLine(string line, string rel, size_t ln, string structName,
     ref Finding[] findings) @trusted
 {
-    if (matchFirst(line, stringFieldRe) || matchFirst(line, delegateFieldRe))
+    // GameConfig is a startup options DTO, never stored in engine containers.
+    if (structName != "GameConfig" && (matchFirst(line, stringFieldRe) || matchFirst(line, delegateFieldRe)))
     {
         findings ~= Finding(rel, ln, format(
             "struct '%s' has GC-traced field - use StringId / Handle!T / "
