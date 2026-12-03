@@ -50,9 +50,9 @@ Options (after ``--``):
     --build-test-level    replace the scene with the generated multi-biome test level
     --from-json=FILE      no Blender: export a neutral description (see below)
     --dump-json=FILE      also write the neutral description gathered from Blender
-    --format=json|gesc    chunk output (default json). ``gesc`` keeps every ``.scene.json`` as the
+    --format=json|gesc|dfscene  chunk output (default json). ``gesc`` keeps every ``.scene.json`` as the
                           editable source and also encodes each chunk to ``chunk_<x>_<z>.gesc`` with
-                          the ``dawnforge-gesc`` tool; the root manifest then points at the ``.gesc``
+                          the ``dawnforge-gesc`` tool; ``dfscene`` writes KDL ``*.dfscene`` root and chunks.
     --gesc-tool=PATH      dawnforge-gesc executable (default: $GAME_ENGINE_GESC, then
                           <project-root>/dawnforge-gesc, <repo>/dawnforge-gesc, then PATH;
                           build it with ``dub build --config=gesc``)
@@ -275,6 +275,105 @@ def _y_range(obj, mesh_assets):
     return y, y
 
 
+def _kdl_str(s):
+    return json.dumps(s, ensure_ascii=False)
+
+
+def _kdl_tuple(vals):
+    return "(" + ", ".join(str(_num(v)) for v in vals) + ")"
+
+
+def _scene_to_dfscene(builder, settings=None, cell_bounds=None, chunks=None):
+    lines = []
+    header = "scene " + _kdl_str(builder.name)
+    if settings:
+        ibl = settings.get("iblPreset", "procedural_default")
+        if ibl != "procedural_default":
+            header += " ibl=" + _kdl_str(ibl)
+        grav = settings.get("gravity", [0, -9.81, 0])
+        if grav != [0, -9.81, 0]:
+            header += " gravity=" + _kdl_tuple(grav)
+    lines.append(header)
+    if cell_bounds is not None:
+        lines.append("cellBounds min=%s max=%s" % (_kdl_tuple(cell_bounds["min"]), _kdl_tuple(cell_bounds["max"])))
+    for link in builder.asset_links:
+        p = builder.strings[link["path"]] if 0 <= link["path"] < len(builder.strings) else ""
+        k = link.get("kind", "model")
+        line = "assetLink %s %s" % (_kdl_str(link["guid"]), _kdl_str(p))
+        if k != "model":
+            line += " kind=" + k
+        lines.append(line)
+    if chunks is not None:
+        ch_line = "chunks"
+        if chunks.get("cellSize", 256) != 256:
+            ch_line += " cellSize=" + str(_num(chunks["cellSize"]))
+        if chunks.get("loadRadius", 512) != 512:
+            ch_line += " loadRadius=" + str(_num(chunks["loadRadius"]))
+        if chunks.get("unloadRadius", 640) != 640:
+            ch_line += " unloadRadius=" + str(_num(chunks["unloadRadius"]))
+        lines.append(ch_line + " {")
+        for ch in chunks.get("items", []):
+            lines.append("    chunk %d %d min=%s max=%s scene=%s" % (
+                ch["coord"][0], ch["coord"][1],
+                _kdl_tuple(ch["bounds"]["min"]), _kdl_tuple(ch["bounds"]["max"]),
+                _kdl_str(ch["scenePath"])))
+        lines.append("}")
+    for ent in builder.entities:
+        lines.append("")
+        ename = builder.strings[ent["name"]] if "name" in ent else ""
+        hdr = "entity" + (" " + _kdl_str(ename) if ename else "")
+        xf = ent["transform"]
+        if xf["pos"] != [0, 0, 0]:
+            hdr += " pos=" + _kdl_tuple(xf["pos"])
+        if xf["rot"] != [0, 0, 0, 1]:
+            hdr += " quat=" + _kdl_tuple(xf["rot"])
+        if xf["scale"] != [1, 1, 1]:
+            hdr += " scale=" + _kdl_tuple(xf["scale"])
+        body = []
+        vis = ent.get("visual")
+        if vis:
+            ap = builder.strings[vis["asset"]] if "asset" in vis else ""
+            vl = "mesh " + _kdl_str(ap) if ap else "visual " + vis.get("kind", "cube")
+            if "assetGuid" in vis:
+                vl += " guid=" + _kdl_str(vis["assetGuid"])
+            if vis.get("halfExtents", [0.5, 0.5, 0.5]) != [0.5, 0.5, 0.5]:
+                vl += " halfExtents=" + _kdl_tuple(vis["halfExtents"])
+            body.append("    " + vl)
+        phys = ent.get("physics")
+        if phys:
+            pl = "physics %s %s" % (phys["motion"], phys["shape"])
+            for k in ("friction", "restitution", "mass"):
+                default = 0.5 if k == "friction" else (0 if k == "restitution" else 1)
+                if phys.get(k, default) != default:
+                    pl += " %s=%s" % (k, _num(phys[k]))
+            body.append("    " + pl)
+        light = ent.get("light")
+        if light:
+            ll = "light " + light["type"]
+            if light.get("color", [1, 1, 1]) != [1, 1, 1]:
+                ll += " color=" + _kdl_tuple(light["color"])
+            if light.get("intensity", 1) != 1:
+                ll += " intensity=" + str(_num(light["intensity"]))
+            if light.get("range", 10) != 10:
+                ll += " range=" + str(_num(light["range"]))
+            if light.get("castShadows", False):
+                ll += " shadows=true"
+            body.append("    " + ll)
+        if body:
+            lines.append(hdr + " {")
+            lines.extend(body)
+            lines.append("}")
+        else:
+            lines.append(hdr)
+    return "\n".join(lines) + "\n"
+
+
+def write_text(path, text):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def write_json(path, data):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -375,8 +474,8 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
     All coordinates are engine Y-up. Returns the export report dict.
     ``fmt="gesc"`` additionally encodes every chunk with the gesc tool (see ``find_gesc_tool``).
     """
-    if fmt not in ("json", "gesc"):
-        raise ValueError("unknown format %r (expected json or gesc)" % fmt)
+    if fmt not in ("json", "gesc", "dfscene"):
+        raise ValueError("unknown format %r (expected json, gesc, or dfscene)" % fmt)
     tool = find_gesc_tool(gesc_tool, project_root) if fmt == "gesc" else None
     name = desc["name"]
     if cell_size <= 0:
@@ -433,12 +532,16 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
         hi_y = math.ceil(sb.y_max) + 1.0
         bounds = {"min": _vec([cx * cell_size, lo_y, cz * cell_size]),
                   "max": _vec([(cx + 1) * cell_size, hi_y, (cz + 1) * cell_size])}
-        rel = "%s/chunks/chunk_%d_%d.scene.json" % (world_dir, cx, cz)
-        write_json(abs_path(rel), sb.to_json(cell_bounds=bounds))
+        ext = "dfscene" if fmt in ("dfscene", "gesc") else "scene.json"
+        rel = "%s/chunks/chunk_%d_%d.%s" % (world_dir, cx, cz, ext)
+        if fmt in ("dfscene", "gesc"):
+            write_text(abs_path(rel), _scene_to_dfscene(sb, cell_bounds=bounds))
+        else:
+            write_json(abs_path(rel), sb.to_json(cell_bounds=bounds))
         write_meta(abs_path(rel), "scene", rel)
         streamed = rel
         if tool:
-            streamed = rel[:-len(".scene.json")] + ".gesc"
+            streamed = rel[:-len(".dfscene")] + ".gesc"
             encode_gesc(tool, abs_path(rel), abs_path(streamed), gesc_level)
         items.append({"coord": [cx, cz], "bounds": bounds, "scenePath": streamed})
         report_chunks.append({"coord": [cx, cz], "entities": len(sb.entities), "scenePath": streamed,
@@ -469,10 +572,14 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
         root.link(write_meta(abs_path(splines_rel), "splines", splines_rel), splines_rel, "splines")
 
     # 5. Root scene.
-    root_rel = "%s/%s.scene.json" % (out_dir.rstrip("/"), name)
+    root_ext = "dfscene" if fmt == "dfscene" else "scene.json"
+    root_rel = "%s/%s.%s" % (out_dir.rstrip("/"), name, root_ext)
     manifest = {"cellSize": _num(cell_size), "loadRadius": _num(load_radius),
                 "unloadRadius": _num(unload_radius), "items": items}
-    write_json(abs_path(root_rel), root.to_json(settings=desc.get("settings"), chunks=manifest))
+    if fmt == "dfscene":
+        write_text(abs_path(root_rel), _scene_to_dfscene(root, settings=desc.get("settings"), chunks=manifest))
+    else:
+        write_json(abs_path(root_rel), root.to_json(settings=desc.get("settings"), chunks=manifest))
     write_meta(abs_path(root_rel), "scene", root_rel)
 
     report = {

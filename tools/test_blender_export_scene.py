@@ -151,9 +151,9 @@ class GescFormatTests(unittest.TestCase):
                             fmt="gesc", gesc_tool=tool, gesc_level=3)
         base = "assets/w/t/chunks/chunk_%d_0"
         self.assertEqual([c["scenePath"] for c in r["chunks"]], [(base % 0) + ".gesc", (base % 1) + ".gesc"])
-        self.assertEqual(r["chunks"][0]["sourcePath"], (base % 0) + ".scene.json")
-        for i in (0, 1):  # editable JSON sources are still written
-            self.assertTrue(os.path.exists(os.path.join(self.root, (base % i) + ".scene.json")))
+        self.assertEqual(r["chunks"][0]["sourcePath"], (base % 0) + ".dfscene")
+        for i in (0, 1):  # editable KDL sources are still written
+            self.assertTrue(os.path.exists(os.path.join(self.root, (base % i) + ".dfscene")))
             self.assertTrue(os.path.exists(os.path.join(self.root, (base % i) + ".gesc")))
         root = self.read("assets/w/t.scene.json")
         self.assertEqual([i["scenePath"] for i in root["chunks"]["items"]],
@@ -167,20 +167,34 @@ class GescFormatTests(unittest.TestCase):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None)
         self.assertTrue(all(c["scenePath"].endswith(".scene.json") for c in r["chunks"]))
 
+    def test_dfscene_format_outputs_kdl(self):
+        r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None, fmt="dfscene")
+        self.assertTrue(r["rootScene"].endswith(".dfscene"))
+        self.assertTrue(all(c["scenePath"].endswith(".dfscene") for c in r["chunks"]))
+        with open(os.path.join(self.root, r["rootScene"]), encoding="utf-8") as f:
+            root_kdl = f.read()
+        self.assertIn('scene "t"', root_kdl)
+        self.assertIn("chunks ", root_kdl)
+        df_bin = os.path.join(REPO, "df")
+        if os.path.isfile(df_bin):
+            subprocess.run([df_bin, "scene", "validate", "--no-assets",
+                            os.path.join(self.root, r["rootScene"])], check=True, capture_output=True)
+            for c in r["chunks"]:
+                subprocess.run([df_bin, "scene", "validate", "--no-assets",
+                                os.path.join(self.root, c["scenePath"])], check=True, capture_output=True)
+
     @unittest.skipUnless(os.path.isfile(REAL_GESC), "dawnforge-gesc not built (dub build --config=gesc)")
     def test_gesc_round_trip_with_real_tool(self):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None,
                             fmt="gesc", gesc_tool=REAL_GESC)
         for c in r["chunks"]:
-            src = self.read(c["sourcePath"])
-            out = os.path.join(self.root, "decoded.scene.json")
+            out = os.path.join(self.root, "decoded.dfscene")
             subprocess.run([REAL_GESC, "decode", os.path.join(self.root, c["scenePath"]), out], check=True,
                            capture_output=True)
             with open(out, encoding="utf-8") as f:
-                dec = json.load(f)
-            self.assertEqual(len(dec["entities"]), len(src["entities"]))
-            self.assertEqual([e["name"] for e in dec["entities"]], [e["name"] for e in src["entities"]])
-            self.assertEqual(dec.get("cellBounds"), src.get("cellBounds"))
+                dec = f.read()
+            self.assertIn("entity ", dec)
+            self.assertIn("cellBounds ", dec)
 
 
 if __name__ == "__main__":

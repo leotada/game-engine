@@ -1234,7 +1234,8 @@ struct EditorApp {
             if (dir.length > 0 && dir != "." && !exists(dir))
                 mkdirRecurse(dir);
             auto sf = worldToSceneFile(world, lightSettings);
-            lastSavedSceneJson = sceneToMinifiedJson(sf);
+            import engine.scene.scene_kdl : sceneToKdl;
+            lastSavedSceneJson = sceneToKdl(sf);
             saveSceneFile(currentScenePath, sf);
             sceneDirty = false;
             info("Cena salva com sucesso: %s", currentScenePath);
