@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Unified quiet CLI (`df`) & compiler-driven API index (`AI-0`).** Added `tools/df/`
+  (`dub build --config=df`, zero native link dependencies) with `df api` (caches `dmd -X -D`
+  AST + docstrings in `.engine/api.json`, decodes mangled types via `core.demangle`, and answers
+  package/module/symbol/`--search` queries in <300 tokens) and `df check` (runs `dawnforge-lint`
+  plus fast standalone `dmd -unittest -main -i` for targeted modules with automatic fallback to
+  `dub test --config=library`, emitting 1 line on pass and normalized `path:line: message` errors
+  on failure). Also added `LogLevel.off` and `DF_LOG=trace|info|warn|err|fatal|off` environment
+  filtering in `engine.core.log` (`initLogLevelFromEnv()` at startup).
 - **AI-native, code-first engine architecture plan (`AI-0..AI-8`).** Added
   [plan-ai-native.md](docs/plan-ai-native.md) (#15 in [roadmap.md](docs/roadmap.md)): a 9-phase,
   handoff-ready blueprint to optimize Dawnforge for agentic programming at minimum token cost
