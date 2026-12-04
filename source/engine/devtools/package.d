@@ -12,3 +12,9 @@ public import engine.devtools.overlay;
 public import engine.devtools.profiler;
 public import engine.devtools.sim_harness;
 public import engine.devtools.world_oracle;
+
+version (NoLiveIpc) {
+} else version (StaticSDLDeps) {
+} else {
+    public import engine.devtools.live_ipc;
+}

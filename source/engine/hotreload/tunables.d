@@ -201,6 +201,31 @@ struct TunableRegistry {
         tv.count = 1;
         tv.v[0] = value;
         store(_keys.intern(name), tv);
+        _generation++;
+    }
+
+    /// Set a boolean tunable from code or live IPC.
+    void setBool(scope const(char)[] name, bool value) {
+        TunableValue tv;
+        tv.type = TunableType.boolean;
+        tv.count = 1;
+        tv.v[0] = value ? 1.0f : 0.0f;
+        store(_keys.intern(name), tv);
+        _generation++;
+    }
+
+    /// Set a 1-4 component vector tunable from code or live IPC. Returns false if length is outside 1..4.
+    bool setVector(scope const(char)[] name, scope const(float)[] vals) {
+        if (vals.length == 0 || vals.length > 4)
+            return false;
+        TunableValue tv;
+        tv.type = TunableType.vector;
+        tv.count = cast(ubyte) vals.length;
+        foreach (i, f; vals)
+            tv.v[i] = f;
+        store(_keys.intern(name), tv);
+        _generation++;
+        return true;
     }
 
     /// Raw stored value (type `missing` when absent).
