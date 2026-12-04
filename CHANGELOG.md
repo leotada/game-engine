@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Headless simulation & Textual World Oracle (`AI-4`).**
+  - Added `engine.devtools.world_oracle` (`inspectWorld`, `formatOracleText`, `formatOracleJson`,
+    `buildShotCamera`) computing world AABBs, near-plane-clipped frustum visibility & viewport
+    coverage %, `[file:line]` `SourceOrigin` provenance (both from `WorldBuilder` and KDL
+    `*.dfscene` loads via `scene_load.d` / `GameApp.loadScene`), and 8 anomaly detectors
+    (`NAN_TRANSFORM`, `ZERO_SCALE`, `FELL_OUT_OF_WORLD`, `MISSING_ASSET`, `NO_CAMERA` /
+    `NO_LIGHTS`, `CAMERA_CLIPPING`, `ALL_ENTITIES_OFFSCREEN`, `GC_ALLOCATION`).
+  - Added `engine.devtools.contact_sheet` (`downscaleRgba`, `stitchGrid2x2`, `saveContactSheetPng`)
+    for pure-D area/bilinear downscaling and 2×2 RGBA8 contact sheet PNG stitching.
+  - Added `engine.devtools.sim_harness` (`SimHarness`, `SimConfig`, `ShotResult`) wrapping
+    `GameApp`, `InputScript`, `WorldOracle`, and multi-view headless GPU capture (`main`, `top`,
+    `side`, `iso`), re-exported from `engine.devtools`.
+  - Wired AI-4 simulation/oracle CLI flags into `tools/player/player_main.d` (`--frames=`,
+    `--dt=`, `--seed=`, `--inputs=`, `--inspect-at=`, `--shot-at=`, `--shot-size=`,
+    `--shot-views=`, `--out=`, `--fall-out-y=`, `--headless-gpu`, `--assert-no-warnings`, `--json`)
+    and added `df sim` (`tools/df/sim_cmd.d`) with lazy `dawnforge-player` build and `DF_LOG=warn`.
+
 - **Headless GPU context, offline WGSL validation & deterministic simulation core (`AI-3`).**
   - Added WGPU `WGPUErrorFilter`, `WGPUPopErrorScopeStatus`, `WGPUPopErrorScopeCallbackInfo`,
     `wgpuDevicePushErrorScope`, and `wgpuDevicePopErrorScope` bindings in `bindings.wgpu`.
