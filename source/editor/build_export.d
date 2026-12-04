@@ -9,7 +9,15 @@ import std.format : format;
 import std.path : absolutePath, baseName, buildPath, dirName, extension, relativePath;
 import std.process : environment, execute, executeShell;
 import std.string : split, strip, toLower;
-import engine.assets.pak : buildAssetPak, collectDirectoryPakInputs, DEFAULT_ASSET_PAK_KEY, pakContains;
+import engine.assets.pak :
+    buildAssetPak,
+    collectDirectoryPakInputs,
+    computePakStats,
+    DEFAULT_ASSET_PAK_KEY,
+    pakContains,
+    PakEntry,
+    parseAssetPakToc;
+import engine.core.gc : gcReclaimToOs;
 import engine.core.log : err, info, warn;
 
 @safe:
@@ -1034,6 +1042,7 @@ struct ExportPipeline {
         }
 
         if (opts.protectAssets && exists(srcAssets)) {
+            scope (exit) gcReclaimToOs();
             immutable ulong pakKey = opts.assetPakKey != 0 ? opts.assetPakKey : DEFAULT_ASSET_PAK_KEY;
             immutable string prefix = baseName(opts.assetsDir);
             auto pakInputs = collectDirectoryPakInputs(srcAssets, prefix);
@@ -1046,6 +1055,27 @@ struct ExportPipeline {
                 pakInputs ~= collectDirectoryPakInputs(extraSrc, extra);
             }
             auto pakBytes = buildAssetPak(pakInputs, pakKey);
+            PakEntry[] pakEntries;
+            if (!parseAssetPakToc(pakBytes, pakKey, pakEntries)) {
+                err("Export: generated asset pak failed TOC verification");
+                return false;
+            }
+            const pakStats = computePakStats(pakEntries);
+            immutable ulong savedBytes = pakStats.rawBytes > pakBytes.length
+                ? (pakStats.rawBytes - pakBytes.length) : 0;
+            immutable double savedPct = pakStats.rawBytes > 0
+                ? (cast(double) savedBytes * 100.0 / cast(double) pakStats.rawBytes) : 0.0;
+            immutable string sizeSummary = format(
+                "Packed %d assets: %d B raw -> %d B pak (%.1f%% saved, %d zstd / %d stored)",
+                cast(int) pakStats.entryCount,
+                cast(long) pakStats.rawBytes,
+                cast(long) pakBytes.length,
+                savedPct,
+                cast(int) pakStats.compressedCount,
+                cast(int) pakStats.storedCount
+            );
+            info("Export: %s", sizeSummary);
+            outLog ~= sizeSummary ~ "\n";
             // Streamed world chunks (.gesc / .scene.json) are read through the pak by WorldStreamer.
             size_t chunkCount = 0;
             foreach (ref inp; pakInputs) {
@@ -1542,7 +1572,7 @@ unittest {
     assert(!ExportPipeline.verifyPakObfuscation(
         cast(const(ubyte)[]) "header player_ship.glb tail", ["Assets/Models/player_ship.glb"], pakReport));
     assert(ExportPipeline.verifyPakObfuscation(
-        cast(const(ubyte)[]) "GEPK\x01\x00\x00\x00\x00\x00\x00\x00", ["Assets/Models/player_ship.glb"], pakReport));
+        cast(const(ubyte)[]) "GEPK\x02\x00\x00\x00\x00\x00\x00\x00", ["Assets/Models/player_ship.glb"], pakReport));
 
     BuildExportOptions opts;
     opts.outputDir = "build/test_export";

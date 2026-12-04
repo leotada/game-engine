@@ -1,5 +1,5 @@
-/// Standalone CLI packer for `GEPK` v1 encrypted/obfuscated asset containers.
-/// Usage: dawnforge-pak --input=Assets --output=build/assets.pak [--prefix=Assets] [--key=0x...] [--verify]
+/// Standalone CLI packer for `GEPK` v2 encrypted/compressed asset containers.
+/// Usage: dawnforge-pak --input=Assets --output=build/assets.pak [--prefix=Assets] [--key=0x...] [--level=3] [--verify]
 module tools.pak_main;
 
 import core.stdc.stdlib : exit;
@@ -9,7 +9,9 @@ import std.file : dirEntries, exists, isDir, mkdirRecurse, read, SpanMode, write
 import std.path : absolutePath, baseName, buildPath, dirName, relativePath;
 import std.stdio : stderr, writefln, writeln;
 import engine.assets.pak :
+    computePakStats,
     DEFAULT_ASSET_PAK_KEY,
+    DEFAULT_PAK_COMPRESSION_LEVEL,
     normalizePakPath,
     packDirectoryToPak,
     PakEntry,
@@ -23,7 +25,7 @@ private void writeErr(A...)(string fmt, A args) @trusted {
 }
 
 private void printUsage() {
-    writeln("Dawnforge Asset Packer (GEPK v1)");
+    writeln("Dawnforge Asset Packer (GEPK v2)");
     writeln("Usage: dawnforge-pak --input=<dir> --output=<file> [options]");
     writeln("Options:");
     writeln("  --input=<dir>     Source asset directory to pack");
@@ -31,6 +33,7 @@ private void printUsage() {
     writeln("  --prefix=<str>    Virtual path prefix (default: basename of --input)");
     writeln("  --key=<hex>       64-bit encryption key (e.g. 0x454F544F56455354)");
     writeln("  --seed=<hex>      32-bit TOC salt (default: 0x4745504B)");
+    writeln("  --level=<0..9>    Zstd compression level (0 = store only, default: 3)");
     writeln("  --verify          Verify round-trip decryption and magic-header obfuscation");
     writeln("  --help            Show this help");
 }
@@ -117,6 +120,7 @@ void main(string[] args) {
     bool prefixSet = false;
     ulong key = DEFAULT_ASSET_PAK_KEY;
     uint seed = 0x4745_504BU;
+    int level = DEFAULT_PAK_COMPRESSION_LEVEL;
     bool verify = false;
 
     foreach (arg; args[1 .. $]) {
@@ -144,6 +148,13 @@ void main(string[] args) {
                 () @trusted { exit(2); }();
             }
             seed = cast(uint) s64;
+        } else if (arg.length > 8 && arg[0 .. 8] == "--level=") {
+            try {
+                level = to!int(arg[8 .. $]);
+            } catch (Exception) {
+                writeErr("Error: invalid compression level '%s'", arg[8 .. $]);
+                () @trusted { exit(2); }();
+            }
         } else {
             writeErr("Error: unrecognized argument '%s'", arg);
             printUsage();
@@ -165,7 +176,7 @@ void main(string[] args) {
         prefix = baseName(inputDir);
     }
 
-    auto pakBytes = packDirectoryToPak(inputDir, key, prefix, seed);
+    auto pakBytes = packDirectoryToPak(inputDir, key, prefix, seed, level);
 
     if (verify) {
         if (!verifyPackedDirectory(inputDir, prefix, key, pakBytes)) {
@@ -181,7 +192,13 @@ void main(string[] args) {
 
     PakEntry[] entries;
     parseAssetPakToc(pakBytes, key, entries);
-    writefln("Packed %d assets from '%s' -> '%s' (%d bytes, prefix='%s'%s)",
-        cast(int) entries.length, inputDir, outputFile, cast(int) pakBytes.length,
+    const stats = computePakStats(entries);
+    immutable ulong savedBytes = stats.rawBytes > pakBytes.length ? (stats.rawBytes - pakBytes.length) : 0;
+    immutable double savedPct = stats.rawBytes > 0
+        ? (cast(double) savedBytes * 100.0 / cast(double) stats.rawBytes) : 0.0;
+    writefln("Packed %d assets from '%s' -> '%s' (%d B raw -> %d B pak, %.1f%% saved, %d zstd / %d stored, prefix='%s'%s)",
+        cast(int) stats.entryCount, inputDir, outputFile,
+        cast(long) stats.rawBytes, cast(long) pakBytes.length, savedPct,
+        cast(int) stats.compressedCount, cast(int) stats.storedCount,
         prefix, verify ? ", verified" : "");
 }

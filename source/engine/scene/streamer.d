@@ -1334,7 +1334,7 @@ version (unittest) {
 @("streamer.chunksFromMountedPak") @safe unittest {
     import std.file : exists, mkdirRecurse, rmdirRecurse, write;
     import std.format : format;
-    import engine.assets.pak : buildAssetPak, mountAssetPak, PakInput, unmountAssetPak;
+    import engine.assets.pak : buildAssetPak, computePakStats, mountAssetPak, PakEntry, PakInput, parseAssetPakToc, unmountAssetPak;
     import engine.runtime.components : Visual;
     import engine.scene.chunk_binary : encodeChunk;
     import engine.scene.graph : Transform;
@@ -1414,12 +1414,11 @@ version (unittest) {
     immutable diskResult = runStream(diskManifest, diskWorld);
     assert(diskResult > 0);
 
-    assert(mountAssetPak(buildAssetPak(inputs, 0xC0FFEE), 0xC0FFEE, false));
-    assert(runStream(pakManifest, pakWorld) == diskResult, "pak streaming matches disk streaming");
-
-    // Disk paths still resolve with fallback enabled while the pak lacks them.
-    assert(mountAssetPak(buildAssetPak(inputs, 0xC0FFEE), 0xC0FFEE, true));
-    assert(runStream(diskManifest, diskWorld) == diskResult, "disk fallback works");
+    auto pakBytes = buildAssetPak(inputs, 0xC0FFEE);
+    PakEntry[] pakToc;
+    assert(parseAssetPakToc(pakBytes, 0xC0FFEE, pakToc) && computePakStats(pakToc).compressedCount > 0);
+    assert(mountAssetPak(pakBytes, 0xC0FFEE, false) && runStream(pakManifest, pakWorld) == diskResult);
+    assert(mountAssetPak(pakBytes, 0xC0FFEE, true) && runStream(diskManifest, diskWorld) == diskResult);
 }
 
 @("streamer.gescDecodeIsGcFreeAndLeakFree") @safe unittest {
