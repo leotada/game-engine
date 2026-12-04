@@ -12,6 +12,7 @@ import std.file : exists;
 
 import engine.app : App;
 import engine.core.clock : GameClock;
+import engine.core.gc : gcReclaimToOs;
 import engine.core.log : err, info, warn;
 import engine.core.rng : Rng;
 import engine.ecs.scene_world : SceneWorld;
@@ -273,11 +274,10 @@ struct GameApp {
         }
 
         if (_gpuInitialized) {
-            if (lights.hasLightingPreset)
-                renderer.syncLighting(app.gpu, lights);
+            if (lights.hasLightingPreset) renderer.syncLighting(app.gpu, lights);
             renderer.syncAssets(app.gpu, world);
         }
-
+        gcReclaimToOs();
         info("GameApp: loaded scene %s (%d entities)", path, cast(int) world.entityCount());
     }
 

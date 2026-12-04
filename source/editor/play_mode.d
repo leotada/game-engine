@@ -14,7 +14,7 @@ import engine.reflect.descriptor : LifecycleMask;
 import engine.hotreload.reload : HotReloadManager;
 import engine.platform.input : InputState;
 import engine.core.log : info, warn;
-import engine.core.gc : gcDefragment;
+import engine.core.gc : gcReclaimToOs;
 
 @safe:
 
@@ -140,7 +140,7 @@ struct PlayMode {
 
         state = PlayState.editing;
         playTime = 0.0;
-        gcDefragment();
+        gcReclaimToOs();
         info("PlayMode: returned to edit mode");
     }
 

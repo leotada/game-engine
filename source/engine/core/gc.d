@@ -37,6 +37,8 @@ version (WebAssembly) {
     private enum bool hasSteadyGcSymbols = false;
 } else version (Symgc_cards) {
     private enum bool hasSteadyGcSymbols = true;
+} else version (NoSDL) {
+    private enum bool hasSteadyGcSymbols = false;
 } else version (StaticSDLDeps) {
     private enum bool hasSteadyGcSymbols = false;
 } else version (LDC) {
@@ -267,6 +269,18 @@ struct ScopedGcExcludedThread {
     }
 }
 
+/**
+ * Collect unreachable GC memory and return unused pages/pools to the OS.
+ * Works on both stock druntime GC (`GC.collect` + `GC.minimize`) and `steadygc`
+ * (where `GC.minimize` also drains quarantine and runs `__sd_gc_defrag`).
+ * Call after off-hot-path bursts (pak mount/export, scene/asset loading, play-mode stop);
+ * never call inside the per-frame loop (`pollEvents()` .. `endFrame()`).
+ */
+void gcReclaimToOs() @trusted {
+    GC.collect();
+    GC.minimize();
+}
+
 unittest {
     // Basic API test: safe to call even without active steadygc
     gcStepFrameSlack(Duration.zero);
@@ -277,6 +291,7 @@ unittest {
     // Defragment safe no-op on stock GC
     const defragged = gcDefragment();
     assert(defragged >= 0);
+    gcReclaimToOs();
 
     // Thread exclusion guard
     {
