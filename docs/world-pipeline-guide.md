@@ -6,7 +6,7 @@ This guide covers the productivity tools built for large (9 km²) worlds:
 2. [Gameplay tunables](#2-gameplay-tunables-hr-2): JSON parameter files reload live into structs and components.
 3. [3D splines](#3-3d-splines-enginemathspline): Catmull-Rom/Bézier curves with arc-length sampling, stable frames and road meshes.
 4. [Spline sets](#4-spline-sets-splinesjson): the `*.splines.json` file for roads, traffic paths and rivers.
-5. [Blender exporter](#5-blender-scenechunk-exporter): Blender scenes → chunked `*.scene.json` + GLB models + splines, loaded through `WorldStreamer`.
+5. [Blender exporter](#5-blender-scenechunk-exporter): Blender scenes → chunked `*.dfscene` (or legacy `*.scene.json`) + GLB models + splines, loaded through `WorldStreamer`.
 
 All of these tools run at load time or dev time. Their frame-path queries are `@nogc`; the reload work is not. Never poll a hot-reloader from a `--assert-no-gc` run. The editor and player skip hot-reload in headless mode.
 
@@ -32,7 +32,7 @@ All of these tools run at load time or dev time. Their frame-path queries are `@
 | Image registered with `watchTexture(path, &tex, desc, onSwapped)` | The image is re-decoded into a new `Texture`. The old one is destroyed, and `onSwapped(tex)` lets the owner rebuild bind groups/materials that captured the old view. |
 | `.wgsl` registered with `watchSurfaceShader(path, id)` | `Scene3DTextured.reloadSurfaceShader(id, source)`. |
 | `*.prefab.json` | Every live `PrefabInstance` with the prefab's GUID is rebuilt (see §1.4). |
-| `*.scene.json` | `onSceneChanged(path)` is called. The owner decides whether to reopen the scene (see §1.5). |
+| `*.dfscene` (or `*.scene.json`) | `onSceneChanged(path)` is called. The owner decides whether to reopen the scene (see §1.5). |
 | `*.tune.json` registered in the `TunableRegistry` | `TunableRegistry.loadFile`. |
 
 Stock engine shaders (`assets/shaders/`) keep their own `ShaderHotReloader` ([multiplatform-and-shaders.md](multiplatform-and-shaders.md)).
@@ -181,7 +181,7 @@ SplineHit h = road.closestPoint(car.position);         // h.distance along, h.la
 ```d
 import engine.scene.splines;
 
-auto root = loadSceneFile("assets/world/level01.scene.json");
+auto root = loadSceneFile("assets/world/level01.dfscene");
 auto set = loadSplineSetFile(sceneSplineSetPath(root));   // every curve already baked
 auto road = set.find("main_road");
 SplineHit hit;
@@ -198,24 +198,24 @@ Names and roles are interned as `StringId` in `SplineSet.strings`. `splineSetToJ
 `tools/blender_export_scene.py` turns a Blender scene into a streamed world.
 
 ```bash
-blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01
+blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01 --format=dfscene
 # Flatpak (absolute paths; the sandbox does not keep the working directory):
 flatpak run org.blender.Blender -b $PWD/level01.blend -P $PWD/tools/blender_export_scene.py -- \
-    --name=level01 --project-root=$PWD
+    --name=level01 --format=dfscene --project-root=$PWD
 ```
 
 For large worlds, convert the exported chunks to `.gesc` (`dawnforge-gesc encode|split`, or
 `encodeChunkWithComponents` from your game's own tool so that its component types are cooked as binary blocks).
-The `.scene.json` output stays the editable source. See [chunk-format.md](chunk-format.md).
+The `.dfscene` output stays the editable source. See [chunk-format.md](chunk-format.md).
 
-Options: `--out=assets/world`, `--cell-size=256`, `--load-radius` (default 1.5 × cell), `--unload-radius` (default 2 × cell), `--collection=NAME`, `--dump-json=FILE`, `--from-json=FILE` (pure-Python backend, no Blender), `--build-test-level`, `--format=json|gesc`, `--gesc-tool=PATH`, `--gesc-level=N`.
+Options: `--out=assets/world`, `--cell-size=256`, `--load-radius` (default 1.5 × cell), `--unload-radius` (default 2 × cell), `--collection=NAME`, `--dump-json=FILE`, `--from-json=FILE` (pure-Python backend, no Blender), `--build-test-level`, `--format=json|gesc|dfscene` (default `json` for legacy JSON output; use `dfscene` for KDL runtime loading or `gesc` for KDL chunk sources + binary `.gesc` chunks), `--gesc-tool=PATH`, `--gesc-level=N`.
 
 ### 5.1 Output
 
 | Path (under `--out`) | Content |
 |:---|:---|
-| `<name>.scene.json` | Root v2 scene: suns and `ge_global` objects, `chunks` manifest, `splines` asset link |
-| `<name>/chunks/chunk_<x>_<z>.scene.json` | One v2 scene per occupied cell, with `cellBounds` (XZ = the cell, Y = content height ±1 m) and `model` asset links |
+| `<name>.dfscene` (or `<name>.scene.json` with `--format=json` / `gesc`) | Root scene: suns and `ge_global` objects, `chunks` manifest, `splines` asset link |
+| `<name>/chunks/chunk_<x>_<z>.dfscene` (with `dfscene`/`gesc`, or `.scene.json` with `json`) | One scene per occupied cell, with `cellBounds` (XZ = the cell, Y = content height ±1 m) and `model` asset links |
 | `<name>/meshes/<mesh>.glb` + `.asset.json` | One Y-up GLB per unique mesh (linked duplicates share it; objects with modifiers get their own), plus an engine model asset with triangle-mesh and convex-hull collision |
 | `<name>/<name>.splines.json` | Every curve object |
 | `<name>/export_report.json` | Chunk / entity / biome counts and warnings |
@@ -225,7 +225,7 @@ Each object goes to the cell that contains its origin: `floor(x / cellSize), flo
 
 ### 5.1.1 Binary chunks (`--format=gesc`)
 
-The default output is JSON only. With `--format=gesc` the exporter still writes every `chunk_<x>_<z>.scene.json` (the editable source) and also encodes each one to `chunk_<x>_<z>.gesc` ([GESC](chunk-format.md): columnar, zstd, CRC-checked). Each `.gesc` is verified right after encoding. The root manifest `scenePath` entries then point at the `.gesc` files, which `WorldStreamer` loads by content; the root scene stays JSON. `export_report.json` lists both `scenePath` (streamed file) and `sourcePath` (JSON source) per chunk.
+With `--format=gesc` the exporter writes every `chunk_<x>_<z>.dfscene` (the editable KDL source) and also encodes each one to `chunk_<x>_<z>.gesc` ([GESC](chunk-format.md): columnar, zstd, CRC-checked). Each `.gesc` is verified right after encoding. The root manifest `scenePath` entries then point at the `.gesc` files, which `WorldStreamer` loads by content. `export_report.json` lists both `scenePath` (streamed file) and `sourcePath` (`.dfscene` source) per chunk.
 
 ```bash
 dub build --config=gesc    # once: builds ./dawnforge-gesc
@@ -256,7 +256,7 @@ to per-entity inserts). Pre-cooked `.gesc` chunks with binary component blocks s
 see [chunk-format.md](chunk-format.md). On the 22.5 MB / 55 k-entity Viatura VI map (debug build) decode +
 apply drops from about 540 ms to about 105 ms.
 
-The output is a regular v2 world. Open the root scene in the editor, or run `dawnforge-player --scene=assets/world/level01.scene.json`. The player starts `WorldStreamer` from the manifest.
+When exported with `--format=dfscene` (or `--format=gesc`), open the root scene in the editor, or run `dawnforge-player --scene=assets/world/level01.dfscene`. The player starts `WorldStreamer` from the manifest.
 
 `--build-test-level` generates `assets/world/ow8_test_level`: forest, desert and snow biomes over 3 × 3 cells of 256 m, with a Bézier main road, a closed traffic loop, a river, dynamic crates and a sun. `engine.scene.world_export_tests` validates every chunk, model and spline, and streams the whole level through `WorldStreamer` (load all, partial unload, full unload with shared models released). The backend has Python tests: `python3 -m unittest tools/test_blender_export_scene.py`.
 
@@ -264,7 +264,7 @@ The output is a regular v2 world. Open the root scene in the editor, or run `daw
 
 ### 5.4 Shipping chunks in an asset pak
 
-In production exports (`--protect-assets` / `--embed-pak`) chunk files are read from the encrypted `GEPK` pak instead of loose files: `WorldStreamer` asks the mounted pak first (`engine.assets.pak.readMountedAssetNoGc`, `@nogc`, decrypting into a malloc buffer on the worker thread) and falls back to disk otherwise. Chunk `scenePath` values in the manifest are the pak keys, so keep them relative to the project root as exported (for example `Assets/world/chunk_0_0.gesc`). Use `--pak-dir=<dir>` to pack chunk folders outside the assets directory. Details: [export-guide.md](export-guide.md).
+In production exports (`--protect-assets` / `--embed-pak`) chunk files are read from the encrypted `GEPK` v2 pak instead of loose files: `WorldStreamer` asks the mounted pak first (`engine.assets.pak.readMountedAssetNoGc`, `@nogc`, decrypting and zstd-decompressing into a malloc buffer on the worker thread) and falls back to disk otherwise. Chunk `scenePath` values in the manifest are the pak keys, so keep them relative to the project root as exported (for example `Assets/world/chunk_0_0.gesc`). Use `--pak-dir=<dir>` to pack chunk folders outside the assets directory. Details: [export-guide.md](export-guide.md).
 
 ### 5.5 Streaming tests for GESC and the pak
 
@@ -301,7 +301,7 @@ Load time = allocates, call outside the frame loop. `@nogc` = safe per frame.
 | `watchTexture(path, Texture*, desc, onSwapped)` / `unwatchTexture(Texture*)` | Registered texture slot |
 | `watchSurfaceShader(path, id)` | Custom surface shader from `Scene3DTextured.createSurfaceShader` |
 | `trackPrefab(path)`, `cachedPrefabCount()` | Snapshot a prefab definition (instances spawned later diff against it) |
-| `onSceneChanged(string path)` | Owner callback for a changed `*.scene.json` |
+| `onSceneChanged(string path)` | Owner callback for a changed `*.dfscene` (or `*.scene.json`) |
 | `onFilesChanged(const(string)[] paths)` | Called with every settled batch, after the built-in handlers |
 | `lastStats` (`AssetReloadStats`: `files`, `models`, `textures`, `shaders`, `prefabInstances`, `scenes`, `tunableFiles`, `failures`, `total()`) | Counters of the last batch |
 | `batchCount` | Batches applied since `init`; compare it before and after `poll` to detect a batch |
@@ -379,7 +379,7 @@ Load time = allocates, call outside the frame loop. `@nogc` = safe per frame.
 GESC files, also validates, inflates and decodes them with `readChunkNoGc` into malloc-owned columns; the main thread
 only runs `applyChunkNoGc` (instancing into the `SceneWorld`, `GescBlockHandler`s). Decoded chunks are freed right
 after they spawn, and when a load is cancelled, fails, or the streamer is destroyed. A corrupt `.gesc` is reported
-with a warning and the cell activates empty. `*.scene.json` chunks keep the old path (parse on the main thread), as
+with a warning and the cell activates empty. `*.dfscene` chunks keep the old path (parse on the main thread), as
 does the JSON text of non-cooked custom components. `WorldStreamer.stats()` reports `workerDecodeUsecs`,
 `mainPrepareUsecs` and `mainApplyUsecs`. Measured on the 144 chunks (55 k entities, debug build) of the Viatura VI map,
 per chunk: main thread 5.2 ms before (GC decode + apply) to 4.2 ms after, worker 1.0 ms. In that map every chunk

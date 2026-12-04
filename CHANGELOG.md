@@ -7,7 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **`GEPK` v2 per-entry zstd asset pak compression (`engine.assets.pak`, `tools/pak_main.d`, `ExportPipeline`).**
+  - Replaced `GEPK` v1 with `GEPK` v2 (`GEPK_VERSION = 2`, 40-byte `PakEntry` records storing
+    `PakCompression.stored` / `PakCompression.zstd`, original `size`, and `packedSize`).
+  - `buildAssetPak(..., compressionLevel = DEFAULT_PAK_COMPRESSION_LEVEL /* 3 */)` zstd-compresses
+    entries before SplitMix64 XOR encryption when smaller (automatically skipping pre-compressed
+    formats such as PNG, JPG, OGG, WebP, Zstd, Gzip, Zip, and supercompressed KTX2); `readAssetFromPak`
+    and `@nogc` `readMountedAssetNoGc` transparently decompress `zstd` entries on read.
+  - Added `PakStats` / `computePakStats`, `--level=<0..9>` in `dawnforge-pak`, pak size/savings
+    summary + `gcReclaimToOs` in `ExportPipeline` (`source/editor/build_export.d`), and `GEPK` v2 /
+    zstd streaming coverage in `source/engine/assets/pak_tests.d` and `engine.scene.streamer`.
+  - Routed remaining direct-disk engine asset loaders (`loadGltfSkinnedCharacterCpu`, `loadGltfSkin`,
+    `parseGltfContainer` external buffers, `engine.animation.ecs.assets` `.ozz` archives,
+    `AudioClip.loadWav` via `SDL_LoadWAV_IO`, `AudioStream.openOggFile` via `readMountedAssetNoGc`,
+    `loadCubeLut`, `loadSplineSetFile`, `loadSceneFile`/`loadPrefabFile`, `Texture.fromTgaFile`, and
+    `loadNavMeshFile`) through the mounted `GEPK` VFS.
+
 ### Added
+
+- **Off-hot-path GC memory reclamation (`gcReclaimToOs`, `engine.core.gc`).**
+  - Added `gcReclaimToOs()` (`GC.collect()` + `GC.minimize()`), returning unused GC pages/pools to the OS
+    on both stock druntime GC and `steadygc` (`__sd_gc_defrag`), wired into `GameApp.loadScene`
+    (`source/engine/runtime/game_app.d`), `PlayMode.stop` (`source/editor/play_mode.d`), and
+    `ExportPipeline` (`source/editor/build_export.d`).
 
 - **Optional live process IPC (`df live`, `AI-8`).**
   - Added `engine.devtools.live_ipc` (`LiveIpcServer`, `pollGameAppIpc`), `live_ipc_cmd`, and

@@ -11,7 +11,7 @@ The engine separates fast local iteration from self-contained release builds:
 | Mode | Trigger | `SDL3` | `SDL3_image` & `SDL3_ttf` | Typical Use Case |
 |:---|:---|:---|:---|:---|
 | **Engine Development** | Default (`dub run --config=editor`, `player`, `library`) | Shared (`-lSDL3` host library) | Lazy runtime load via `SDL_LoadObject` (`libSDL3_image.so.0`, `libSDL3_ttf.so.0`, fallback to SDL 3.4 PNG/BMP) | Fast incremental `dmd` debug compiles and editor iteration |
-| **Static Release Export** | `-version=StaticSDLDeps` (`--config=player-static` or `ExportPipeline`) | Static (`libSDL3.a` / `SDL3-static.lib`) | Direct `extern(C) nothrow @nogc` linked statically with vendored `FreeType 2`, `wgpu_native`, and `Box3D` | Portable game distributions without bundling `.so` / `.dll` / `.dylib` media runtimes |
+| **Static Release Export** | `-version=StaticSDLDeps` (`--config=player-static` or `ExportPipeline`) | Static (`libSDL3.a` / `SDL3-static.lib`) | Direct `extern(C) nothrow @nogc` linked statically with vendored `FreeType 2`, `wgpu_native`, and `Box3D` (excludes `NoLiveIpc` live IPC server) | Portable game distributions without bundling `.so` / `.dll` / `.dylib` media runtimes |
 
 Static archives for each target live under `libs/<target>/` and are built via [tools/build_sdl3_deps.sh](../tools/build_sdl3_deps.sh):
 
@@ -52,7 +52,7 @@ dub run --config=export -- --target=<id> [options]
 |:---|:---|:---|
 | `--target=<id>` | `linux-x86_64` | Target platform ID or alias (see table above) |
 | `--output=<dir>` | `build/<target>` | Output bundle directory |
-| `--scene=<path>` | `assets/scenes/arena_01.scene.json` | Startup `.scene.json` passed to the launcher |
+| `--scene=<path>` | `assets/scenes/arena_01.scene.json` (code default; pass `--scene=assets/scenes/arena_01.dfscene` for KDL scenes) | Startup scene passed to the launcher (`loadSceneFile` parses KDL `*.dfscene`) |
 | `--name=<bin>` | `game-player` | Executable / HTML stem name inside the bundle |
 | `--title=<title>` | `Game Engine Player` | Window, `.desktop`, macOS `Info.plist`, and Web `<title>` display name |
 | `--compiler=<bin>` | `ldc2` | D compiler binary (`ldc2` recommended for release/cross builds; `dmd` for host Linux dev) |
@@ -70,7 +70,7 @@ dub run --config=export -- --target=<id> [options]
 | `target` | `ExportTarget` | `ExportTarget.linuxX86_64` | Typed export target enum |
 | `targetPlatform` | `string` | `"linux-x86_64"` | String identifier (fallback parser if `target` is left default) |
 | `outputDir` | `string` | `"build/linux-x86_64"` | Destination bundle directory |
-| `startScene` | `string` | `"assets/scenes/arena_01.scene.json"` | Initial scene path loaded by launchers |
+| `startScene` | `string` | `"assets/scenes/arena_01.scene.json"` | Initial scene path loaded by launchers (override to a `*.dfscene` path) |
 | `includedScenes` | `string[]` | `[]` | Optional explicit scene list |
 | `binaryName` | `string` | `"game-player"` | Binary or `.html` filename stem |
 | `appTitle` | `string` | `"Game Engine Player"` | Human-readable application title |
@@ -220,7 +220,7 @@ dub run --config=export -- --target=<id> [options]
 - **Export:**
   ```bash
   # Built-in player
-  dub run --config=export -- --target=web --release --archive --scene=assets/scenes/arena_01.scene.json
+  dub run --config=export -- --target=web --release --archive --scene=assets/scenes/arena_01.dfscene
   # Your own game (D sources plus assets)
   dub run --config=export -- --target=web --release --project=/path/to/game --assets=Assets --name=my-game
   ```
@@ -315,7 +315,7 @@ dub run --config=export -- --target=<id> [options]
 | **AVIF** | `decodeImageFile`, `decodeImageBytes`, `Texture.fromImageFile`, `gltf.d` | `IMG_SaveAVIF` | Disabled by default in static script (`-DSDLIMAGE_AVIF=OFF`) | Host-dependent |
 | **KTX2 (BC7 / BC5)** | `Texture.fromKtx2Bytes`, `TextureDesc.compressed`, `GltfImportOptions.compressedTextures` | `dawnforge-texc` (`dub build --config=texc`) | Always (pure D) | Always |
 
-`.ktx2` files are ordinary assets: put them beside the images before exporting. Loading falls back to RGBA8 when the GPU has no BC support. A complete export with `.ktx2` files was not run yet. See [graphics.md](graphics.md#block-compressed-textures-bc7-bc5).
+`.ktx2` files are ordinary assets: put them beside the images before exporting. Loading falls back to RGBA8 when the GPU has no BC support. A complete export with `.ktx2` files was not run yet. See [materials-openpbr.md](graphics/materials-openpbr.md#block-compressed-textures-bc7-bc5).
 
 ### 5.2 Font Rasterization Modes & Hinting (`engine.ui.text.font`, `bindings.sdl3_ttf`)
 
@@ -331,18 +331,19 @@ dub run --config=export -- --target=<id> [options]
 
 ## 6. External Game Project Static Export & Protected Asset Packs (`engine.assets.pak`)
 
-### 6.1 Encrypted / Obfuscated Asset Containers (`GEPK` v1)
+### 6.1 Encrypted & Zstd-Compressed Asset Containers (`GEPK` v2)
 
-Games built on Dawnforge can pack their asset directory into a single encrypted binary container (`GEPK` v1) using `engine.assets.pak` and the standalone `dawnforge-pak` CLI:
+Games built on Dawnforge can pack their asset directory into a single compressed, encrypted binary container (`GEPK` v2) using `engine.assets.pak` and the standalone `dawnforge-pak` CLI:
 
 ```bash
 dub build --config=pak --compiler=dmd
-./dawnforge-pak --input=/path/to/game/Assets --output=build/assets.pak --key=0x454F544F56455354 --verify
+./dawnforge-pak --input=/path/to/game/Assets --output=build/assets.pak --key=0x454F544F56455354 --level=3 --verify
 ```
 
 - **Path Hashing (`FNV-1a 64-bit`):** Normalized forward-slash relative paths are hashed; no plaintext filenames or directory names are written to the `.pak` table of contents.
+- **Per-Entry Zstd Compression (`vendor/zipd`):** By default (`DEFAULT_PAK_COMPRESSION_LEVEL = 3`, configurable with `--level=<0..9>`), entries >= 64 bytes are zstd-compressed before encryption whenever the compressed payload is smaller (`PakCompression.zstd`, otherwise `PakCompression.stored`). Pre-compressed formats (`PNG`, `JPG`, `OGG`, `WebP`, `Zstd`, `Gzip`, `Zip`, and supercompressed `KTX2`) are stored directly; `computePakStats` / `PakStats` summarize compressed vs stored counts and byte savings (printed by `dawnforge-pak` and `ExportPipeline`).
 - **Stream Encryption (`SplitMix64` XOR):** Both the TOC (`tocSeed` + 64-bit integrity verification tag) and every asset payload (`key ^ pathHash ^ (offset * 0x9E3779B97F4A7C15)`) are stream-encrypted, stripping raw `.glb` (`glTF`), `.png`, and `.ttf` file headers.
-- **Transparent VFS Loading:** Call `mountAssetPak(cast(immutable(ubyte)[]) import("assets.pak"), key, false)` (or `mountAssetPakFile(...)`) once at startup. Engine loaders (`Font.loadFromFile`, `Texture.fromImageFile`, `parseGltfMesh`, `parseGltfMaterial`, `loadImageTexture`) and `readAssetBytes` / `assetExists` automatically decrypt assets in memory without reading loose files from disk.
+- **Transparent VFS Loading:** Call `mountAssetPak(cast(immutable(ubyte)[]) import("assets.pak"), key, false)` (or `mountAssetPakFile(...)`) once at startup. Engine loaders (`Font.loadFromFile`, `Texture.fromImageFile`, `Texture.fromTgaFile`, `parseGltfMesh`, `parseGltfMaterial`, `loadImageTexture`, `loadGltfSkinnedCharacterCpu`, `loadGltfSkin`, `loadSkeletonFile`, `loadAnimationFile`, `AudioClip.loadWav`, `AudioStream.openOggFile`, `loadCubeLut`, `loadSplineSetFile`, `loadSceneFile`, `loadPrefabFile`, `loadNavMeshFile`) and `readAssetBytes` / `assetExists` (plus `@nogc` `readMountedAssetNoGc`) automatically decrypt and zstd-decompress assets in memory without reading loose files from disk. `mountAssetPak`, `>= 16 MiB` transient decompression bursts, and `ExportPipeline` call `gcReclaimToOs()` to return transient GC buffers to the OS.
 
 ### 6.2 Exporting External Games (`--project`) with Embedded Assets & ELF Verification
 
@@ -363,15 +364,15 @@ dub run --config=export --compiler=dmd -- \
   --output=/path/to/dist/my-game
 ```
 
-- **Streamed World Chunks in the Pak:** every `.gesc` / `.scene.json` chunk under `--assets` is packed with the rest of the assets, and `--pak-dir=<dir>` (repeatable, relative to `--project`) packs extra directories such as a chunk folder outside `Assets`, keyed `<dir>/<relative path>`. The export verifies each chunk is present in the pak and logs the count. At runtime `WorldStreamer` reads chunk bytes through the mounted pak (`readMountedAssetNoGc`, a `@nogc` malloc-based variant of `readAssetBytes` safe on the GC-excluded worker thread) and falls back to disk when no pak is mounted or when the pak was mounted with `allowDiskFallback`. Manifest `scenePath` / `navmeshPath` values must match the pak keys (for example `Assets/world/chunk_0_0.gesc`). Do not unmount the pak while streaming. See [world-pipeline-guide.md](world-pipeline-guide.md).
+- **Streamed World Chunks in the Pak:** every `.gesc` / `.dfscene` / `.scene.json` chunk under `--assets` is packed with the rest of the assets, and `--pak-dir=<dir>` (repeatable, relative to `--project`) packs extra directories such as a chunk folder outside `Assets`, keyed `<dir>/<relative path>`. The export verifies each chunk is present in the pak and logs the count. At runtime `WorldStreamer` reads chunk bytes through the mounted pak (`readMountedAssetNoGc`, a `@nogc` malloc-based variant of `readAssetBytes` safe on the GC-excluded worker thread) and falls back to disk when no pak is mounted or when the pak was mounted with `allowDiskFallback`. Manifest `scenePath` / `navmeshPath` values must match the pak keys (for example `Assets/world/chunk_0_0.gesc`). Do not unmount the pak while streaming. See [world-pipeline-guide.md](world-pipeline-guide.md).
 - **Pure-D zstd codec (`vendor/zipd`):** `.gesc` chunks and the asset pak use `engine.assets.zstd`, which imports `zipd.compressor.*`. The direct compile commands built by `ExportPipeline` (external-project compile, LDC `-i` command and the web command) put `vendor/zipd` on the import path and, for the external-project compile, list its sources, so no C zstd library is linked or needed. If you run your own compile command against the engine sources, add `-I<engine>/vendor/zipd` (and the `vendor/zipd/**/*.d` sources when you do not use `-i`).
 - **Compiler Auto-Selection & Static Phobos:** `ExportPipeline.hasLdcStaticPhobos()` checks for `libphobos2-ldc.a`. On Linux hosts where system `ldc2` only ships shared Phobos (`libphobos2-ldc-shared.so`), `--compiler=dmd` (or omitting `--compiler`) links `/usr/lib64/libphobos2.a` statically (`-defaultlib=libphobos2.a`) and excludes `hotreload/loader.d` + `hotreload/reload.d` so `rt_loadLibrary` is never referenced.
 - **Post-Build Verification (`verifyStaticBinary` & `verifyPakObfuscation`):** Unless `--no-verify` is passed, `ExportPipeline` inspects `readelf -d` (rejecting any `RPATH`/`RUNPATH` or non-base `DT_NEEDED` libraries outside `libc.so.6`, `libm.so.6`, `libgcc_s.so.1`, `ld-linux-x86-64.so.2`, `libpthread.so.0`, `libdl.so.2`, `librt.so.1`), verifies `ldd` has zero unresolved or engine/D shared libraries, and ensures plaintext asset names/headers do not leak into the `.pak`.
 
-### 6.3 Known Limitations (`GEPK` v1 Memory & Key Model)
+### 6.3 Known Limitations (`GEPK` v2 Memory & Key Model)
 
-- **Full-Archive Memory Footprint:** `mountAssetPakFile` currently reads the entire `.pak` file into RAM via `std.file.read`, and `--embed-pak` (`import("assets.pak")`) embeds the container in the executable's `.rodata` section (OS demand-paged, though large paks slow down compilation and inflate binary size). This is ideal for compact projects (under ~100 MB); for larger games or streamed levels (>100–250 MB), update `mountAssetPakFile` in `source/engine/assets/pak.d` to keep an open `File` handle and `seek` + `rawRead(size)` per entry using the `offset`/`size` fields already stored in the `GEPK` v1 TOC.
-- **Client-Side Obfuscation Key:** For offline builds, the 64-bit decryption key lives in the game binary. `GEPK` v1 prevents casual asset browsing and automated file-carver extraction (`strings`, `binwalk`, `foremost`), not dedicated reverse engineering of the executable.
+- **Full-Archive Memory Footprint:** `mountAssetPakFile` currently reads the entire `.pak` file into RAM via `std.file.read`, and `--embed-pak` (`import("assets.pak")`) embeds the container in the executable's `.rodata` section (OS demand-paged, though large paks slow down compilation and inflate binary size). This is ideal for compact projects (under ~100 MB); for larger games or streamed levels (>100–250 MB), update `mountAssetPakFile` in `source/engine/assets/pak.d` to keep an open `File` handle and `seek` + `rawRead(size)` per entry using the `offset`/`packedSize` fields already stored in the `GEPK` v2 TOC.
+- **Client-Side Obfuscation Key:** For offline builds, the 64-bit decryption key lives in the game binary. `GEPK` v2 prevents casual asset browsing and automated file-carver extraction (`strings`, `binwalk`, `foremost`), not dedicated reverse engineering of the executable.
 
 ---
 
