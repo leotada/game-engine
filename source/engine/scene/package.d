@@ -7,6 +7,7 @@ public import engine.scene.camera;
 public import engine.scene.controllers;
 public import engine.scene.graph;
 public import engine.scene.light;
+public import engine.scene.lighting_presets;
 public import engine.scene.scene3d;
 public import engine.scene.scene3d_textured;
 public import engine.scene.pipeline_warmup;
