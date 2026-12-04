@@ -1,7 +1,7 @@
 # GESC: binary scene chunks
 
 `engine.scene.chunk_binary` reads and writes `.gesc`, a compact, compressed container for the content of a
-`game-engine.scene` chunk. It replaces `chunk_<x>_<z>.scene.json` for streamed worlds; the JSON path still
+`game-engine.scene` chunk. It replaces `chunk_<x>_<z>.dfscene` for streamed worlds; the KDL path still
 works (the streamer picks the reader by the file's content, not its extension).
 
 ## Why
@@ -72,7 +72,7 @@ component : str typeName | u32 count | u32 stringCount, stringCount x str |
 - **`StringId`** fields are stored as indices into the block's own string table and re-interned into the
   world's `StringTable` on load. **`@entityRef uint`** fields (`engine.reflect.attrs.entityRef`) hold the
   chunk-local entity id and are remapped to the live `EntityId` (`0` or an unknown id becomes `EntityId.max`).
-- JSON stays the editable source (`*.scene.json`); `.gesc` is the cooked artifact. A component whose JSON does not
+- `*.dfscene` (KDL) stays the editable source; `.gesc` is the cooked artifact. A component whose data does not
   fit its registered type stays in `customJson`, and so does a type that holds a `StringId` or `@entityRef` inside a
   nested struct or fixed array (binary records only rewrite top-level ones). `gescMaterializeJson` turns binary components back into JSON
   using the schemas stored in the file (no registry needed).
@@ -143,7 +143,7 @@ strings are renumbered per chunk) plus `world.scene.json` (KDL content), a v2 ro
 
 New data = a new block kind (old readers skip it); data an old reader must not lose bumps the version, as the
 binary component blocks do (`GESC_VERSION = 2`, `GESC_VERSION_BASE = 1`). An incompatible change bumps `GESC_VERSION`; convert old
-files with `decode` + `encode` or rebuild them from the JSON source, which stays the editable form.
+files with `decode` + `encode` or rebuild them from the `.dfscene` source, which stays the editable form.
 
 ## Known limitations
 
@@ -155,7 +155,7 @@ files with `decode` + `encode` or rebuild them from the JSON source, which stays
   files with binary component blocks and `encode` cannot cook them; call `encodeChunkWithComponents` from the game.
 - **Pak:** `scenePath` values must equal the pak keys (for example `Assets/world/x.gesc`). The engine does not mount
   the embedded pak at startup (`mountAssetPak`); the game must. Do not unmount a pak while workers are streaming.
-- **GC use on the main thread:** non-cooked `customJson` and `.scene.json` chunks are parsed with the GC on the main
+- **GC use on the main thread:** non-cooked `customJson` and `*.dfscene` chunks are parsed with the GC on the main
   thread; cook components into binary blocks to avoid it.
 - **Compression:** the zipd codec supports levels 1..9 only, a 1 MiB encoder window and no dictionaries; decoding is
   several times slower than libzstd but small in absolute terms (well under 1 ms for a typical chunk).

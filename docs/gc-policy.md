@@ -128,4 +128,8 @@ The engine ships with `steadygc` (`symgc`) as an **optional, plug-in collector**
      `-preview=gcbarrier` (DMD) / `-gc-card-marking` (LDC) to achieve 0.09–0.13 ms p99 pauses.
 - **Graceful fallback:** all `gc.d` functions check `gcIsSteadyGcActive()`. Under stock GC, `gcStepFrameSlack`,
   `gcDefragment`, `gcExcludeCurrentThread`, and `gcBarrierRange` are safe, instant no-ops.
+- **Off-hot-path OS reclamation (`gcReclaimToOs`):** `engine.core.gc.gcReclaimToOs()` calls `GC.collect()` +
+  `GC.minimize()` to return unused pages/pools to the OS on both stock druntime GC and `steadygc` (draining
+  quarantine and running `__sd_gc_defrag`). Call it only after load-time bursts (`GameApp.loadScene`,
+  `ExportPipeline` pak builds, `PlayMode.stop`) — never inside the per-frame loop.
 - Full architecture: [symgc-multiplatform-integration.md](symgc-multiplatform-integration.md).

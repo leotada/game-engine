@@ -48,10 +48,10 @@ The Scene View, the Game View and the standalone player all draw the scene with 
   - **Shadow distance** sets the cascade max distance, 10–1000 m.
   - **Debug cascades** tints cascades 0–3 red, green, blue and yellow, to tune the distance.
   - **Fog** turns on linear HDR height fog, with **Fog density**, **Fog falloff** and **Fog base**. Fog is saved in the scene file under `settings.fog`.
-  - See [graphics.md § Outdoor Rendering](graphics.md#outdoor-rendering-ow-3).
+  - See [open-world-and-outdoor.md § Outdoor Rendering](graphics/open-world-and-outdoor.md#outdoor-rendering-ow-3).
 - **LOD chains:** add `"lod": {"enabled": true, "maxLods": 4, "ratio": 0.5, "maxError": 0.05}` under `settings` in the glTF's `.meta` sidecar (e.g. `assets/models/rock_cliff.gltf.meta`). Every loader (`loadGltfAsset`, `loadGltfMesh`, `loadGltfPbr`) then builds the chain at import time. Missing keys keep the `LodSettings` defaults.
 
-See [graphics.md § Open-World Rendering](graphics.md#open-world-rendering-ow-2).
+See [open-world-and-outdoor.md § Open-World Rendering](graphics/open-world-and-outdoor.md#open-world-rendering-ow-2).
 
 ### 2.4 Inspector Panel (`Inspector`)
 - Dynamic compile-time reflection (`TypeRegistry` & `FieldDescriptor`):
@@ -66,7 +66,7 @@ See [graphics.md § Open-World Rendering](graphics.md#open-world-rendering-ow-2)
 ### 2.5 Project & Asset Browser (`Project`)
 - Directory tree and asset grid for `assets/` and `scripts/`.
 - Automatic 128-bit persistent GUID assignment and `.meta` sidecar generation.
-- **Cena → Abrir cena... (`Ctrl+O`)**: opens a picker listing every `*.scene.json` under `assets/`. Click a scene to load it. Opening a scene discards unsaved changes, and the console warns when there were any.
+- **Cena → Abrir cena... (`Ctrl+O`)**: opens the scene picker under `assets/` (note: `engine.scene.scene_file` reads and writes KDL `*.dfscene`, while `scene_picker` / `editor_app` still reference `*.scene.json` paths in parts of the editor UI). Opening a scene discards unsaved changes, and the console warns when there were any.
 - **Opening a scene frames the camera** on all of its entities (`engine.editor.scene_frame`, `framePose`), so the content is on screen instead of wherever the fly camera last was. An empty scene keeps the default camera.
 - **Components the editor cannot render**: scene components whose type is not registered in the editor (for example a game-defined `viatura.prop`) are loaded with their entity but not drawn as geometry. The console warns with the component types, and each one is drawn as an orange wireframe box at its entity's world position, with the local scale as its size. Real geometry for those components still comes from the game's own runtime code.
 - **+ Script D**: Creates a ready-to-use D script component from template in `scripts/`.

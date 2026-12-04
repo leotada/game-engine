@@ -73,6 +73,14 @@ wgpuSurfaceGetCapabilities(surface, adapter, &caps);
 - **Texture Format**: Prefers `bgra8Unorm` or `rgba8Unorm` based on surface and adapter capabilities.
 - **Present Mode**: Prefers `mailbox` (low latency, tearing-free) when supported, gracefully falling back to `fifo` (standard V-Sync mandatory under the WebGPU specification).
 
+### 1.3 Headless GPU Context & Offscreen Rendering (`AI-3`)
+
+For CI checks, render regression tests (`--headless`), and agent simulation (`./df sim --shot-at=...`), the GPU layer runs without any OS window or display server (`DISPLAY=""` / `WAYLAND_DISPLAY=""`):
+
+- `GpuContext.createHeadless(ctx, width, height, format = WGPUTextureFormat.rgba8Unorm)` (`source/engine/gpu/context.d`) initializes an adapter, device, and queue with `surface is null` (`ctx.isHeadless() == true`).
+- `Renderer` (`source/engine/gpu/renderer.d`) allocates an offscreen `headlessTarget` texture (`renderAttachment | copySrc`) and routes `resolvePost` / `endFrame` through it without calling `wgpuSurfaceGetCurrentTexture` or `wgpuSurfacePresent`, preserving `requestCapture` / `readCapture`.
+- High-level entry points: `App.createHeadless(w, h)` and `GameConfig.headless = true`.
+
 ---
 
 ## 2. Modular WGSL Shader System and Preprocessor
@@ -195,3 +203,14 @@ if (!isHeadless) {
 
 - All frame loop call paths strictly adhere to `@nogc`.
 - In headless benchmark mode (`--headless-frames=600 --assert-no-gc`), GC allocations remain strictly **0 bytes**, verified in continuous integration benchmarks for both the editor and standalone player.
+
+### 3.5 Offline WGSL Validation (`df shader check`, `validateWgsl`)
+
+To catch WGSL syntax or type errors before running a full game or render check, `engine.gpu.shader.validateWgsl(gpu, wgslSlice, label)` uses `wgpuDevicePushErrorScope(WGPUErrorFilter.validation)` / `wgpuDevicePopErrorScope` on a headless `GpuContext` and returns structured diagnostics (`ShaderCheckResult`).
+
+Run it across all shaders via the `df` CLI (backed by `dawnforge-shader-check`):
+
+```bash
+./df shader check                  # preprocess + validate every assets/shaders/*.wgsl
+./df shader check path/to/a.wgsl   # validate specific shader(s); supports -D <NAME> and --json
+```

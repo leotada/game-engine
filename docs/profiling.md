@@ -224,6 +224,7 @@ submit, so a large value there means expensive command recording, not GPU work.
   per frame) in depth-first order. It allocates; call it outside the frame loop.
 - `profilerVisit(dg, window)` walks the tree without allocating and gives the mean of the last `window`
   frames. `DebugOverlay.addProfiler(minMs)` uses it to print the tree in the overlay.
+- `./df live profile [frames=60]` queries `profilerReport()` and `gpuFrameStats()` over the local Unix socket from a running `--ipc` dev build (compiled out of release / `player-static` builds).
 - `startProfilerTrace(maxEvents)` / `stopProfilerTrace()` / `profilerTraceJson()` produce Chrome Trace
   Event JSON: CPU zones on thread 1, GPU scopes on thread 2, each registered worker on its own thread. GPU events are aligned to their frame's
   submit time, which is an approximation; their durations are exact.

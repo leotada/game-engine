@@ -65,7 +65,8 @@ The reflection engine inspects struct members at compile-time to automatically g
 | `@component` | `struct` | Registers the struct as an ECS component type. |
 | `@export_` / `@exported` | Field | Exposes the field to the Inspector panel and scene serialization. |
 | `@hide` | Field | Hides the field from the Inspector, while keeping it serialized. |
-| `@range(min, max)` | Numeric field | Renders a draggable slider in the Inspector. |
+| `@range(min, max)` | Numeric field | Renders a draggable slider in the Inspector and validates numeric bounds in `df scene validate`. |
+| `@choices("a", "b", ...)` | Field | Restricts/documents allowed string or identifier values in `engine.reflect.schema` and `df scene validate` / `df scene schema`. |
 | `@tooltip("...")` | Field | Displays documentation tooltip when hovering over the field. |
 | `@header("...")` | Field | Renders a visual divider and header text above the field. |
 | `@formerlyNamed("old")` | Field | Automatically migrates data from an older field name upon scene load. |

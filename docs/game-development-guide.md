@@ -30,7 +30,35 @@ A single `import engine;` re-exports the core runtime (`core`, `ecs`, `math`, `p
 
 ## 2. Quick Start & Game Loop
 
-`App` owns the SDL3 window, `GpuContext`, `Renderer` (offscreen HDR target + post-processing), `InputState`, and per-frame `FrameArena`. Every frame follows one pass order:
+For most games, start with the canonical code-first runtime (`engine.runtime`: `GameApp` + `worldBuilder`), which integrates `App`, `SceneWorld`, Box3D `PhysicsWorld`, `SceneRenderer`, lighting/material presets, and headless simulation/oracle support (see [examples/golden/01_minimal_3d.d](../examples/golden/01_minimal_3d.d)):
+
+```d
+module mygame;
+
+import engine.runtime;
+
+@safe:
+
+void main() {
+    GameConfig cfg;
+    cfg.title = "My Game";
+    cfg.enablePhysics = true;
+
+    auto game = GameApp.create(cfg);
+    scope (exit) game.destroy();
+    game.applyLightingPreset("golden_hour");
+
+    auto b = worldBuilder(game.world);
+    b.spawn("floor").at(0, -0.5f, 0).cube(12, 1, 12).materialPreset("concrete").staticBox();
+    b.spawn("orb").at(0, 2.5f, 0).sphere(0.5f).materialPreset("brushed_steel").dynamicSphere(mass: 1.5f);
+    b.spawnCamera("cam").at(0, 3.5f, 8.0f).lookAt(0, 0.8f, 0).fovDeg(55).current();
+    b.spawnDirLight("sun").direction(0.4f, 1.0f, 0.3f).intensity(2.8f).shadows(true);
+
+    game.run(); // or pass onFixedUpdate / onUpdate delegates; use game.loadScene("level.dfscene") for KDL scenes
+}
+```
+
+For custom rendering pipelines or low-level control, `App` owns the SDL3 window, `GpuContext`, `Renderer` (offscreen HDR target + post-processing), `InputState`, and per-frame `FrameArena`. Every frame follows one pass order:
 
 ```
 pollEvents -> handleResize -> logic/physics -> scene.begin / draw* -> beginFrame
@@ -125,9 +153,9 @@ scene.end(frame);
 - **Key `MaterialParams` fields:** `baseColor`, `baseWeight`, `baseMetalness`, `baseDiffuseRoughness`, `specularWeight`, `specularRoughness`, `specularColor` ($F_{82}$ edge tint on metals), `specularIor`, `specularAnisotropy`, `anisotropyRotation`, `coatWeight`, `coatRoughness`, `coatIor`, `coatColor`, `coatDarkening`, `fuzzWeight`, `fuzzColor`, `fuzzRoughness`, `thinFilmWeight`, `thinFilmThicknessMin`, `thinFilmThickness`, `thinFilmIor`, `transmissionColor`, `transmissionWeight`, `transmissionDepth`, `transmissionDispersion`, `transmissionThickness`, `subsurfaceWeight`, `subsurfaceColor`, `subsurfaceRadius`, `subsurfaceRadiusScale`, `subsurfaceAnisotropy`, `emissionColor`, `emissionLuminance`, `geometryOpacity`, and `flags` (`MaterialFlags.metallicRoughness`, `normal`, `occlusion`, `emissive`, `coat`, `coatNormal`, `fuzz`, `anisotropy`, `thinFilm`, `transmission`, `thinWalled`, `fullBackShadow`, `subsurface`, `ssr`, `unlit`, `antiTiling`, `objectUvOffset`).
 - **Key `Material` & reflection options:** Optional per-pixel layer maps via `MaterialLayerMaps(coat, coatNormal, fuzz, anisoFilm, transmission)` as the 10th argument to `Material.create(...)`, `mat.renderState = RenderState(BlendMode.alpha /* or additive/opaque */, depthWrite: true, doubleSided: false)` (double-sided materials still cull the back faces of closed meshes unless `mat.drawClosedBackFaces = true`), `mat.updateParams(app.gpu, params)`, custom surface WGSL shaders via `scene.createSurfaceShader(wgsl)` (`mat.surfaceShader = id; mat.updateSurfaceParams(app.gpu, float16);`), and per-instance `custom` vec4 via `scene.drawMatrix(mesh, mat, model, tint, custom)`. Setting `transmissionWeight > 0` captures the 5-mip HDR opaque pyramid before Pass 2 and renders refraction with roughness blur, Beer-Lambert absorption, and chromatic dispersion; `subsurfaceWeight > 0` evaluates pre-integrated wrap SSS (or back-face translucency with `MaterialFlags.thinWalled`); `scene.setSsr(true)` + `MaterialFlags.ssr` enables screen-space reflections, and `scene.setReflectionProbes(...)` (or `@component ReflectionProbe` entities in `SceneWorld`) adds parallax-corrected local probes. Non-uniform scales on `model` transform normals accurately via the $3 \times 3$ adjugate in the vertex shader (`Mat4.transformNormal`).
 
-- **Deformable meshes (damage, destruction):** `TexMesh.derive(gpu, restMesh, verts)` gives one object its own vertices and shares the rest mesh's index and color buffers (no copy, `@nogc`, safe mid-frame); later changes go through `updateVertices`. When you know whether a custom mesh is closed, pass it to `TexMesh.fromData(gpu, verts, indices, null, Closedness.closed /* or .open */)` to skip the upload-time test. Details: [graphics.md](graphics.md#deformable-meshes-texmeshderive).
+- **Deformable meshes (damage, destruction):** `TexMesh.derive(gpu, restMesh, verts)` gives one object its own vertices and shares the rest mesh's index and color buffers (no copy, `@nogc`, safe mid-frame); later changes go through `updateVertices`. When you know whether a custom mesh is closed, pass it to `TexMesh.fromData(gpu, verts, indices, null, Closedness.closed /* or .open */)` to skip the upload-time test. Details: [materials-openpbr.md](graphics/materials-openpbr.md#deformable-meshes-texmeshderive).
 
-- **Animated vertex shaders (wind, sway):** write a surface shader with `fn displace(localPos, localNormal)` or the richer `fn displaceEx(d: DisplaceIn)` (instance `custom` vec4, instance pivot/scale, mesh UV) and register it with `scene.createSurfaceShader(wgsl)`. The hook also runs in shadow passes, so cast shadows animate with the geometry. Example and reference: [docs/graphics.md](graphics.md#custom-surface-shaders-surface-displace-displaceex).
+- **Animated vertex shaders (wind, sway):** write a surface shader with `fn displace(localPos, localNormal)` or the richer `fn displaceEx(d: DisplaceIn)` (instance `custom` vec4, instance pivot/scale, mesh UV) and register it with `scene.createSurfaceShader(wgsl)`. The hook also runs in shadow passes, so cast shadows animate with the geometry. Example and reference: [surface-shaders.md](graphics/surface-shaders.md#custom-surface-shaders-surface-displace-displaceex).
 
 ```d
 auto scene = Scene3DTextured.create(app.gpu);
@@ -176,7 +204,7 @@ scene.renderShadows(frame, lights); // automatic depth pass before color submiss
 scene.end(frame);                   // runs Clustered Forward GPU binning + PBR shading
 ```
 
-> **Details & Benchmarks:** See [Clustered Forward Lighting](graphics.md#clustered-forward-lighting-enginegpuclustered-clustered_cull_cswgsl) and `dub run --config=clustered-bench` (`--lights=1024 --spots=128`, toggled live with `[C]`).
+> **Details & Benchmarks:** See [Clustered Forward Lighting](graphics/shadows-and-lights.md#clustered-forward-lighting-enginegpuclustered-clustered_cull_cswgsl) and `dub run --config=clustered-bench` (`--lights=1024 --spots=128`, toggled live with `[C]`).
 
 > **Water & Refraction:** Call `app.renderer.snapshotOpaque(frame)` after opaque geometry to capture HDR color and `depth32Float` for refractive/SSR shaders with zero cost on scenes that do not use it (`dub run --config=water`).
 
@@ -211,11 +239,11 @@ StaticInstanceDesc[] props;   // (meshIndex, materialIndex, model)
 auto rocks = StaticInstanceBuffer.build(app.gpu, [&rock.subMeshes[0]], [rock.materialPtr(0)], props);
 
 // Many groups or tens of thousands of props: StaticBuildOptions.gpuCull culls and draws on the GPU
-// (see graphics.md, "GPU culling and indirect draws").
+// (see graphics/open-world-and-outdoor.md, "GPU culling and indirect draws").
 
 // Multi-part objects (trees: trunk + crown + flowers): one LOD chain for the whole object and one
 // objectId per instance on every part, so the parts cull and change level together
-// (see graphics.md, "Cheap trees and foliage").
+// (see graphics/surface-shaders.md, "Cheap trees and foliage").
 auto lod = buildObjectLod([trunkVerts, leafVerts], [trunkIdx, leafIdx]);  // engine.graphics.object_lod
 auto trunk = uploadObjectLodPart(app.gpu, lod, 0), crown = uploadObjectLodPart(app.gpu, lod, 1);
 // desc.objectId = treeIndex + 1;  // same id on the trunk and crown descs of one tree
@@ -239,9 +267,9 @@ Foliage is cheap by default: double-sided materials skip the back faces of close
 keeps them), thin-walled subsurface takes one shadow tap for its back side (`MaterialFlags.fullBackShadow` restores the
 full lookup), and wind surface shaders whose vertex hook reads only `surfaceParams` draw their static GPU-culled shadows
 in one batch per shader (`scene.batchShadowCasters`). Details and game numbers:
-[graphics.md](graphics.md#cheap-trees-and-foliage).
+[surface-shaders.md](graphics/surface-shaders.md#cheap-trees-and-foliage).
 
-- **Batch budget:** `Scene3DTextured.create(gpu, maxBatches)` sets only the initial size of the `(mesh, material, lod)` batch table. The table doubles when a frame needs more batches, so draws are not dropped. Use `batchStats().peak` in `--perf` output or a headless budget check, and raise `maxBatches` when `growths > 0`. Details: [graphics.md › Batch table](graphics.md#batch-table).
+- **Batch budget:** `Scene3DTextured.create(gpu, maxBatches)` sets only the initial size of the `(mesh, material, lod)` batch table. The table doubles when a frame needs more batches, so draws are not dropped. Use `batchStats().peak` in `--perf` output or a headless budget check, and raise `maxBatches` when `growths > 0`. Details: [open-world-and-outdoor.md › Batch table](graphics/open-world-and-outdoor.md#batch-table).
 
 - **Loading screens (pipeline warmup):** the first draw of a new material, particle or graphics option builds a
   render pipeline mid-frame (5-15 ms each). Build them behind the loading screen; the engine derives every variant
@@ -261,16 +289,16 @@ in one batch per shader (`scene.batchShadowCasters`). Details and game numbers:
   Run the same sequence again after an options change (only the new variants are built). Anything a draw still
   builds is logged as `Pipeline created on demand ...` with its variant, counted in
   `scene.stats.pipelinesOnDemand`, and passed to `scene.onPipelineCreated`. Details:
-  [graphics.md › Pipeline warmup](graphics.md#pipeline-warmup-enginescenepipeline_warmup).
+  [open-world-and-outdoor.md › Pipeline warmup](graphics/open-world-and-outdoor.md#pipeline-warmup-enginescenepipeline_warmup).
 
 - **Culling:** frustum culling is on by default (`scene.setCulling(false)` to disable); add `scene.setDistanceCull(maxDistance, minPixelSize)` for small dynamic props and `StaticBuildOptions` / `sib.setMeshCull` for static ones.
 - **LOD:** `drawMatrix` defaults to `LOD_AUTO` (screen-space error, `scene.setLodScreenHeight(h)`, `setLodBias`); static buffers pick one LOD per 128 m cell.
 - **Textures:** `TextureDesc.mipped()`, `SamplerDesc.maxAnisotropy`, `TextureArray`, `Texture.fromR16` / `fromR32F`.
-- **Alpha mask (foliage, fences):** `mat.renderState.alphaMask = true` with `params.alphaCutoff`, textures uploaded with `TextureDesc.alphaCoverage`, or `GltfLoadOptions.gltf.alphaModes = true` for glTF `MASK`. Color and shadows are cut. See [graphics.md](graphics.md#alpha-mask).
-- **sRGB color textures:** `TextureDesc.mippedSrgb()` for albedo/emissive, `GltfLoadOptions.gltf.srgbColor = true` for glTF, and `app.post.outputTransfer = OutputTransfer.srgb` for the exact display curve. Off by default. See [graphics.md](graphics.md#textures-and-materials).
+- **Alpha mask (foliage, fences):** `mat.renderState.alphaMask = true` with `params.alphaCutoff`, textures uploaded with `TextureDesc.alphaCoverage`, or `GltfLoadOptions.gltf.alphaModes = true` for glTF `MASK`. Color and shadows are cut. See [materials-openpbr.md](graphics/materials-openpbr.md#alpha-mask).
+- **sRGB color textures:** `TextureDesc.mippedSrgb()` for albedo/emissive, `GltfLoadOptions.gltf.srgbColor = true` for glTF, and `app.post.outputTransfer = OutputTransfer.srgb` for the exact display curve. Off by default. See [materials-openpbr.md](graphics/materials-openpbr.md#textures-and-materials).
 - **Dynamic queries:** `SpatialGrid` (64 m loose grid) returns the entity ids inside a frustum and distance.
 
-Deep dive: [graphics.md § Open-World Rendering](graphics.md#open-world-rendering-ow-2) · benchmark: `dub run --config=openworld-bench`.
+Deep dive: [open-world-and-outdoor.md § Open-World Rendering](graphics/open-world-and-outdoor.md#open-world-rendering-ow-2) · benchmark: `dub run --config=openworld-bench`.
 
 ### 3.6 Billboard Particles (`engine.graphics.particles`)
 
@@ -287,7 +315,7 @@ particles.update(dt);
 particles.draw(scene, quadMesh, glowMat, camera); // pair with Texture.softDisc + BlendMode.additive
 ```
 
-Material flags `soft`, `litParticle` and `flipbook` add depth fade, lighting with shadows and animated atlases. See [graphics.md](graphics.md#soft-lit-and-animated-particles).
+Material flags `soft`, `litParticle` and `flipbook` add depth fade, lighting with shadows and animated atlases. See [surface-shaders.md](graphics/surface-shaders.md#soft-lit-and-animated-particles).
 
 Deep dive: [graphics.md](graphics.md) · [plan-openpbr.md](plan-openpbr.md) · [plan-water-realism.md](plan-water-realism.md).
 
@@ -349,7 +377,7 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
 - **Decals:** applied before lighting on every lit surface that writes depth (SSR, glass, skinned, terrain).
   - `DecalStyle`: tint, opacity, angle fade, roughness, metallic, wetness response, lifetime, fade-out,
     `normalBlend`, `coatRemoval`, `transmissionBlock`, `channels`, `uvScale`, `uvOffset`, `edgeFade`, `depthScale`,
-    `cutout` and `group` ([table](graphics.md#decalstyle)).
+    `cutout` and `group` ([table](graphics/decals.md#decalstyle)).
   - **Quotas:** `DecalSystem.create([1536, 512])` gives each kind of mark its own ring
     (`DecalStyle.group = 1` for bullet holes): tire trails never overwrite them. Keep the total ≤ 2048.
   - **Patterns across decals:** `spawnAligned(pos, normal, forward, size, depth, layer, st)` with
@@ -357,11 +385,11 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
     end to end.
   - **Trails:** `DecalTrail` (`width`, `tileLength`, `minSegment`, `layer`, `style`) turns a contact point fed every
     frame (`trail.add(decals, point, normal)`, `trail.end()` when it lifts) into mitered segments with a continuous
-    texture. See [graphics.md § Trails](graphics.md#trails).
+    texture. See [decals.md § Trails](graphics/decals.md#trails).
   - **Holes:** `st.cutout = 0.9f` discards the surface where the decal is that opaque (bullet holes in glass).
   - **Parallax** (craters, dents, ruts): put a height field in the normal map alpha (`decalNormalFromHeight`)
     and set `DecalStyle.depthScale`, e.g. `st.depthScale = 0.05f;` for a 5 cm deep mark on a world decal.
-    See [graphics.md § Parallax](graphics.md#parallax).
+    See [decals.md § Parallax](graphics/decals.md#parallax).
   - Keep marks off a surface with `MaterialParams.decalChannels` (terrain: `TerrainRenderSettings.decalChannels`),
     or off one object with the instance's `DecalReceiver.channels` (characters and cars without the ground channel).
   - **Object decals** stick to a moving or animated object and paint nothing else (bullet holes, scrapes, blood):
@@ -374,9 +402,9 @@ decals.spawn(hit.point, hit.normal, Vec2(2, 2), 1.0f, angle, layer);  // skid ma
     decals.spawnOnWorld(npc, world * palette[hitBone], hit.point, hit.normal, Vec2(0.1f, 0.1f), 0.1f, 0, holeLayer);
     decals.clearTarget(npc);                             // all at once (respawn, repair)
     ```
-  - Details: [graphics.md § Material decals](graphics.md#material-decals-enginegraphicsdecals).
+  - Details: [decals.md § Material decals](graphics/decals.md#material-decals-enginegraphicsdecals).
 
-Deep dives: [terrain-guide.md](terrain-guide.md) · [graphics.md § Outdoor Rendering](graphics.md#outdoor-rendering-ow-3) · demo: `dub run --config=outdoor` (`--tod=18.5 --rain --debug-cascades --decals=500 --view=1`).
+Deep dives: [terrain-guide.md](terrain-guide.md) · [open-world-and-outdoor.md § Outdoor Rendering](graphics/open-world-and-outdoor.md#outdoor-rendering-ow-3) · demo: `dub run --config=outdoor` (`--tod=18.5 --rain --debug-cascades --decals=500 --view=1`).
 
 ### 3.8 Water (`engine.water`)
 
@@ -410,12 +438,12 @@ Deep dive: [water-guide.md](water-guide.md) · demo: `dub run --config=water` (`
 Scenes render into `rgba16Float` HDR and resolve into the swapchain inside `app.resolvePost(frame)`. Configure built-in effects via `app.post()`:
 
 - **Tone mapping (`tonemapMode`):** `0` = ACES, `1` = Reinhard, `2` = Linear, `3` = AgX, plus `exposure`, `saturation`, and `contrast`.
-- **Auto exposure and color table:** `postSettings().autoExposure.enabled = true`, `renderer.setColorLut(loadCubeLut(path, error))`. See [graphics.md](graphics.md#auto-exposure-and-color-table).
+- **Auto exposure and color table:** `postSettings().autoExposure.enabled = true`, `renderer.setColorLut(loadCubeLut(path, error))`. See [post-processing.md](graphics/post-processing.md#auto-exposure-and-color-table).
 - **Bloom & AA:** `bloom` (`bool`), `bloomThreshold`, `bloomKnee`, `bloomStrength`, `bloomClamp`, `bloomRadius` (`3..7` mip levels), `bloomScreen` (`bool`), and `fxaa` (`bool`).
-- **Quality AA & sharpening:** `app.post.aaMode = AaMode.fxaaQuality` (edge search, `fxaaSubpix`, `fxaaEdgeThreshold`), `AaMode.smaa` or `AaMode.cmaa2`; `MaterialFlags.geometricSpecularAa` and `GltfImportOptions.specularAa` for sparkling highlights; and `app.post.sharpness = 0.5f` (contrast adaptive sharpening after any AA mode, 0 = off). See [graphics.md](graphics.md#antialiasing-and-sharpening).
-- **Vertex color:** `mesh.setVertexColors(gpu, colors)` (linear RGBA8) or `GltfImportOptions.vertexColors` (`COLOR_0`). See [graphics.md](graphics.md#vertex-color).
-- **Thin geometry:** `MaterialFlags.thin` with `thinRadius` keeps wires at least one pixel wide. See [graphics.md](graphics.md#thin-geometry).
-- **Compressed textures:** `dawnforge-texc gltf car.glb` (or `encode a.png a.ktx2 --srgb`), then `GltfImportOptions.compressedTextures` or `TextureDesc.compressed`. A quarter of the memory. See [graphics.md](graphics.md#block-compressed-textures-bc7-bc5).
+- **Quality AA & sharpening:** `app.post.aaMode = AaMode.fxaaQuality` (edge search, `fxaaSubpix`, `fxaaEdgeThreshold`), `AaMode.smaa` or `AaMode.cmaa2`; `MaterialFlags.geometricSpecularAa` and `GltfImportOptions.specularAa` for sparkling highlights; and `app.post.sharpness = 0.5f` (contrast adaptive sharpening after any AA mode, 0 = off). See [post-processing.md](graphics/post-processing.md#antialiasing-and-sharpening).
+- **Vertex color:** `mesh.setVertexColors(gpu, colors)` (linear RGBA8) or `GltfImportOptions.vertexColors` (`COLOR_0`). See [materials-openpbr.md](graphics/materials-openpbr.md#vertex-color).
+- **Thin geometry:** `MaterialFlags.thin` with `thinRadius` keeps wires at least one pixel wide. See [materials-openpbr.md](graphics/materials-openpbr.md#thin-geometry).
+- **Compressed textures:** `dawnforge-texc gltf car.glb` (or `encode a.png a.ktx2 --srgb`), then `GltfImportOptions.compressedTextures` or `TextureDesc.compressed`. A quarter of the memory. See [materials-openpbr.md](graphics/materials-openpbr.md#block-compressed-textures-bc7-bc5).
 - **Custom fullscreen WGSL passes:** Inject passes at `PostStage.beforeTonemap` (HDR), `PostStage.afterTonemap` (LDR pre-UI), or `PostStage.afterUi`:
 
 ```d
@@ -429,13 +457,13 @@ immutable passId = app.renderer.addPostPass(q{
         return vec4<f32>(c.rgb * params.p0.xyz, c.a);
     }
 }, 64, PostStage.afterTonemap);
-// PostPassDesc adds scene depth, camera, normals and named targets (graphics.md, "Post pass inputs").
+// PostPassDesc adds scene depth, camera, normals and named targets (graphics/post-processing.md#post-pass-inputs-postpassdesc).
 app.renderer.updatePostPassParams(passId, tintValues); // e.g. float[4] tintValues = [1, 0.95f, 0.9f, 1];
 ```
 
-**Ambient occlusion (GTAO)**: `app.renderer.ambientOcclusion().enabled = true;` with `radius`, `intensity`, `quality` and `halfResolution`. Use `BlendMode.opaque` materials. See [graphics.md](graphics.md#ambient-occlusion-gtao).
+**Ambient occlusion (GTAO)**: `app.renderer.ambientOcclusion().enabled = true;` with `radius`, `intensity`, `quality` and `halfResolution`. Use `BlendMode.opaque` materials. See [post-processing.md](graphics/post-processing.md#ambient-occlusion-gtao).
 
-**Volumetric light**: `app.renderer.volumetrics().enabled = true;` with `density`, `heightFalloff`, `anisotropy`, `quality` and `quarterResolution`. See [graphics.md](graphics.md#volumetric-light).
+**Volumetric light**: `app.renderer.volumetrics().enabled = true;` with `density`, `heightFalloff`, `anisotropy`, `quality` and `quarterResolution`. See [post-processing.md](graphics/post-processing.md#volumetric-light).
 
 Deep dive: [graphics.md](graphics.md) · [plan-post-processing.md](plan-post-processing.md).
 
@@ -801,7 +829,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
 - **Scene rendering (editor + player):** both draw scenes with the shared `SceneRenderer` (OpenPBR, glTF/GLB mesh assets, scene lights with shadows, culling, LOD); `dawnforge-player --headless-frames=600 --render --assert-no-gc --seed=1337 --inputs=run.inputs` checks zero GC and deterministic replay with real headless rendering. See [editor-guide.md §2.3.1](editor-guide.md).
 - **Headless Simulation & Textual World Oracle (`df sim`, `engine.devtools.sim_harness`, `world_oracle`):** run deterministic CPU or headless-GPU simulations via `./df sim --scene=<path.dfscene> --frames=120 --inspect-at=0,120 --assert-no-gc --assert-no-warnings` (or `--inputs=`, `--seed=`, `--json`) to inspect entity AABB screen coverage, `[file:line]` source provenance, and 8 built-in anomaly detectors (`NAN_TRANSFORM`, `ZERO_SCALE`, `FELL_OUT_OF_WORLD`, `MISSING_ASSET`, `NO_CAMERA`, `NO_LIGHTS`, `CAMERA_CLIPPING`, `ALL_ENTITIES_OFFSCREEN`, `GC_ALLOCATION`) in ~200–400 tokens of text; add `--shot-at=120 --shot-views=main,top,side,iso` for a compact `768x432` 2×2 PNG contact sheet (`contact_sheet.d`). Use `SimHarness` directly in D unit/integration tests.
 - **Optional Live Process IPC (`df live`, `engine.devtools.live_ipc`):** start a dev game or `dawnforge-player --ipc[=/tmp/dawnforge.sock]` (or set `GameConfig.ipcPath`) to inspect, pause/resume/step, profile (`profilerReport` + `gpuFrameStats`), capture PNG screenshots, and tweak reflected components (`engine.reflect`) or `TunableRegistry` keys over a `0600` local `AF_UNIX` socket with single-line KDL messages. Compiled out of release and `player-static` (`NoLiveIpc` / `StaticSDLDeps`) builds.
-- **Visual Editor (`dub run --config=editor`):** Unity/Godot-style docked editor with Hierarchy, Scene/Game View, reflected Inspector, Project Browser (128-bit GUIDs + `.meta`), Console, Prefabs (`*.prefab.json`), Scenes (`*.scene.json`), and non-destructive Play/Pause/Step mode. Deep dive: [editor-guide.md](editor-guide.md).
+- **Visual Editor (`dub run --config=editor`):** Unity/Godot-style docked editor with Hierarchy, Scene/Game View, reflected Inspector, Project Browser (128-bit GUIDs + `.meta`), Console, Prefabs (`*.prefab.json`), KDL Scenes (`*.dfscene`, validated via `./df scene validate`), and non-destructive Play/Pause/Step mode. Deep dive: [editor-guide.md](editor-guide.md).
 - **Additive Scenes, Prefabs & World Chunk Streaming (`OW-7`):**
   - **Generational Handles (`engine.ecs`):** `auto h = world.handle(e);` pairs `EntityId` with a generation counter (`world.aliveHandle(h)`) so recycled IDs never alias stale references.
   - **Additive Scenes & Prefabs (`engine.runtime.scene_load`, `engine.scene.prefab`):** `loadSceneAdditive(world, chunkScene, offset)` merges chunks without clearing existing entities; `instantiatePrefab` is additive, `revertPrefab` destroys the full child hierarchy, `applyPrefabOverrides` exports only the prefab subtree, and `diffPrefabOverrides` / `applyPropertyOverrides` track per-field overrides.
@@ -818,7 +846,7 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
     Deep dive: [plan-open-world-readiness.md](plan-open-world-readiness.md).
   - **Batched ECS insertion & binary chunks:** `world.spawnBatch(n)` / `world.setBatch(ids, comps)` (and `RawComponentStore.addBatch`) insert many entities/components in one pass. Chunks may be `.gesc` files; `encodeChunkWithComponents(scene, world.types, world.strings)` cooks your registered custom components into binary blocks (mapped by type name, tolerant of added/removed/renamed fields, `@entityRef uint` fields remapped), and `applyChunk` loads them. Details: [chunk-format.md](chunk-format.md), [world-pipeline-guide.md §5.3](world-pipeline-guide.md).
   - **GC-free decode, pak streaming & compression:** on the worker, `.gesc` chunks are decoded without the GC (`readChunkNoGc`); only `applyChunk` runs on the main thread. When an asset pak is mounted (`mountAssetPak`), chunks are read from it (disk fallback otherwise) and export packs them (`--pak-dir=<dir>` for extra chunk folders). Compression is the pure-D `zipd` codec behind `engine.assets.zstd` (levels 1..9). Cook your own component types with `encodeChunkWithComponents` to avoid per-chunk JSON parsing; the `dawnforge-gesc` CLI does not know game types. See [chunk-format.md](chunk-format.md) and [export-guide.md](export-guide.md).
-- **Asset & Tunable Hot-Reload (`OW-8`, `engine.hotreload`):** in the editor (always) and in the player (`--hot-reload`), edits to models/images/`.meta`, `*.prefab.json` (live instances rebuilt, per-instance overrides kept), the open `*.scene.json`, and `*.tune.json` apply within ~0.2 s. Failed loads keep the previous version. In your own loop:
+- **Asset & Tunable Hot-Reload (`OW-8`, `engine.hotreload`):** in the editor (always) and in the player (`--hot-reload`), edits to models/images/`.meta`, `*.prefab.json` (live instances rebuilt, per-instance overrides kept), the open `*.dfscene`, and `*.tune.json` apply within ~0.2 s. Failed loads keep the previous version. In your own loop:
   ```d
   TunableRegistry tunables;
   tunables.addFilesUnder("assets");                    // {"car": {"stiffness": 42000}}
@@ -833,17 +861,17 @@ Deep dive: [navigation-guide.md](navigation-guide.md).
   ```
 - **Road Splines & Blender World Export (`OW-8`):** `Spline3` (`engine.math.spline`) gives centripetal Catmull-Rom / Bézier curves with `rebuild()` (arc-length LUT), then `@nogc` `sampleAtDistance`, `frameAtDistance`, `closestPoint` (distance + lateral offset) and `extrudeRibbon` (road mesh → `TexMesh.fromData`). `*.splines.json` sets load via `loadSplineSetFile(sceneSplineSetPath(root))`. `tools/blender_export_scene.py` exports a Blender scene to GLB models + chunked v2 scenes + splines for `WorldStreamer`:
   ```bash
-  blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01 --cell-size=256
-  dawnforge-player --scene=assets/world/level01.scene.json
+  blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01 --cell-size=256 --format=dfscene
+  dawnforge-player --scene=assets/world/level01.dfscene
   ```
-  Add `--format=gesc` (after `dub build --config=gesc`) to also emit compact binary `.gesc` chunks; see [docs/world-pipeline-guide.md](world-pipeline-guide.md) 5.1.1.
+  Add `--format=gesc` (after `dub build --config=gesc`) to emit `.dfscene` chunk sources plus compact binary `.gesc` chunks; see [docs/world-pipeline-guide.md](world-pipeline-guide.md) 5.1.1.
   Deep dive (custom properties `ge_physics` / `ge_surface` / `ge_role`, file layout, prefab reload rules): [world-pipeline-guide.md](world-pipeline-guide.md).
 
 ---
 
 ## 15. Building, External Projects & Multiplatform Export
 
-### 14.1 Requirements & Common DUB Commands
+### 15.1 Requirements & Common DUB Commands
 
 - **Tools:** DMD (dev) or LDC2 (release), `libwgpu_native.a` and `libbox3d.a` in `libs/`, and `libSDL3.so` on the host (`SDL3_image` and `SDL3_ttf` load lazily via `SDL_LoadObject` in dev builds).
 - **Linux Wayland/X11:** Wayland primary, automatic X11 fallback in standalone builds.
@@ -866,7 +894,7 @@ dub test --config=library            # Engine unit test suite
 
 > **Guardrail suppressions:** `tools/lint.d` (also invoked by `df check [--rule=<id>]`) enforces GC storage safety, `@safe:`, editor/runtime isolation, C binding style, hotpath `format()` bans, file line caps, `docs/README.md` catalog sync, and `meshopt` determinism. Intentional exceptions require `// lint:allow(<rule-id>): <reason>`.
 
-### 14.2 External DUB Dependency
+### 15.2 External DUB Dependency
 
 Consume `dawnforge` from a separate game repository (see [examples/external-game/dub.json](../examples/external-game/dub.json)) or copy one of the 5 canonical [Golden Examples](../examples/golden/) (`01_minimal_3d.d`..`05_scene.dfscene`, verified by `./df check --all`):
 
@@ -879,7 +907,7 @@ Consume `dawnforge` from a separate game repository (see [examples/external-game
 }
 ```
 
-### 14.3 Static Multiplatform Release Export & Protected Asset Packs
+### 15.3 Static Multiplatform Release Export & Protected Asset Packs
 
 Build static `SDL3` / `SDL3_image` / `SDL3_ttf` / `FreeType` archives under `libs/<target>/` and package standalone bundles (including external `--project` games with embedded `GEPK` encrypted asset packs via `engine.assets.pak`) from the CLI or the Editor's **Arquivo → Exportar Release** menu:
 

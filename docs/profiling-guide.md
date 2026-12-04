@@ -177,4 +177,5 @@ static void dent(ref DentJob j) @safe nothrow {
 | `startProfilerTrace()` / `profilerTraceJson()` | linear trace capture |
 | `gpuFrameStats()` | wgpu call counts of the last frame (`engine.gpu.frame_stats`) |
 | `DebugOverlay.addProfiler(minMs)` | live tree in the overlay |
+| `./df live profile [frames=60]` | query top CPU/GPU zones and `wgpuCallStats` from a running `--ipc` dev build |
 | `profilerOverflow()`, `profilerThreadDropped()`, `profilerRingOverflow()` | events lost to full tables or rings |

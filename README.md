@@ -63,15 +63,16 @@ while game code stays free to use the full D language.
 
 ### Content and tooling
 
+- **Code-first workflow & `df` CLI:** single fast CLI (`dub build --config=df`) with zero MCP overhead: compiler-driven public API lookup (`./df api` via `dmd -X`), 9-rule static guardrails + targeted/full unit tests (`./df check`), KDL `*.dfscene` validation/formatting/schema (`./df scene`), offline WGSL validation (`./df shader check`), deterministic headless simulation with the Textual World Oracle and contact sheets (`./df sim`), procedural material/lighting/arch-shape presets (`./df asset`), and optional Unix-socket live process IPC (`./df live`).
 - **Visual editor** with hierarchy, inspector, scene view, gizmos, undo/redo, multi-selection, prefabs, and a
   non-destructive play mode.
 - **Asset pipeline:** glTF 2.0 (`.gltf` / `.glb`), PNG / JPG / WEBP / QOI / SVG and more through SDL3_image,
   asset database with GUID `.meta` files, and import-time mesh optimization with a pure-D port of
   [meshoptimizer](https://github.com/zeux/meshoptimizer) (vertex cache, overdraw, LODs, meshlets, compression).
-- **Open worlds:** binary world chunks (`.gesc`) decoded on worker threads without GC, a world streamer, a
+- **Open worlds:** KDL `*.dfscene` scenes, binary world chunks (`.gesc`) decoded on worker threads without GC, a world streamer, a
   spatial grid, a Blender scene exporter, and hot reload for assets, prefabs and `*.tune.json` tunables.
 - **Release export** to static, self-contained bundles for Linux, Windows, macOS and WebAssembly, with optional
-  encrypted asset packs.
+  zstd-compressed, encrypted asset packs (`GEPK` v2).
 - **Profiler:** CPU zones, worker-thread zones, per-pass GPU timestamps, GPU call counters, a flight recorder of
   the last frames, and Perfetto / Chrome trace export.
 
@@ -200,7 +201,8 @@ void moveSystem(ref GameWorld world, float dt) {
 ```
 
 To use the engine from your own repository, add it as a DUB dependency (see
-[examples/external-game](examples/external-game)):
+[examples/external-game](examples/external-game)) or start from the 5 canonical
+[Golden Examples](examples/golden/) using `engine.runtime` (`GameApp` + `worldBuilder`):
 
 ```json
 {
@@ -209,7 +211,7 @@ To use the engine from your own repository, add it as a DUB dependency (see
 }
 ```
 
-The [Game Development Guide](docs/game-development-guide.md) walks through every subsystem with short examples.
+The [Game Development Guide](docs/game-development-guide.md) walks through both `engine.runtime` (`GameApp` / `worldBuilder`) and every low-level subsystem with short examples.
 
 ## Demos
 
@@ -245,9 +247,9 @@ The [Game Development Guide](docs/game-development-guide.md) walks through every
 | `dub build --config=pak` | Pack and optionally encrypt game assets |
 | `dub build --config=gesc` | Encode, decode, inspect and verify `.gesc` world chunks |
 | `dub build --config=texc` | Compress PNG textures to KTX2 BC7 / BC5 |
-| `dub run --config=render-check` | GPU pixel checks of the renderer |
-| `dub build --config=df` | Unified quiet CLI (`./df api` for `dmd -X` symbol lookup, `./df check` for lint + targeted tests) |
-| `dub run --config=lint` | Check that engine storage holds no GC pointers |
+| `dub run --config=render-check` | GPU pixel checks of the renderer (supports `--headless`) |
+| `dub build --config=df` | Unified quiet CLI (`api`, `check`, `scene`, `shader check`, `sim`, `asset`, `live`) |
+| `dub run --config=lint` | Run the 9 automated engine guardrails (GC storage, `@safe:`, runtime isolation, file caps, docs sync, etc.) |
 
 The editor, the player and the large demos accept `--headless-frames=N --assert-no-gc`, which fails if the frame
 loop performs any GC allocation.
@@ -288,15 +290,17 @@ source/
 │   ├── physics/    Box3D gameplay API
 │   ├── platform/   window, displays, input, gamepads, action maps
 │   ├── project/    project.json and asset database
-│   ├── reflect/    compile-time reflection and serialization
-│   ├── scene/      cameras, scene graph, lights, scene files, prefabs, world chunks, streaming
+│   ├── reflect/    compile-time reflection, schema and serialization
+│   ├── runtime/    canonical code-first runtime (GameApp, worldBuilder, SceneRenderer, PhysicsSimSession)
+│   ├── scene/      cameras, scene graph, lights, KDL *.dfscene, prefabs, world chunks, streaming
 │   ├── script/     scripting API
 │   ├── terrain/    chunked heightmap terrain
 │   ├── ui/         retained-mode UI, flexbox layout, docking
 │   └── water/      water rendering, waves, buoyancy
 ├── editor/       Editor application
 └── demo/         Demos and benchmarks
-tools/            Player, exporter, pak / gesc / texc tools, lint, dependency build scripts
+examples/         Golden Examples (examples/golden/) and external DUB dependency sample
+tools/            df CLI, shader_check, player, exporter, pak / gesc / texc tools, lint, dependency build scripts
 vendor/           Third-party Box3D, Recast/Detour, stb_vorbis, zipd; the engine's own steadygc collector
 docs/             Guides, references and design plans
 ```

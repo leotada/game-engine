@@ -233,6 +233,8 @@ b.spawnDirLight("sun")
 
 ### Phase AI-2: KDL Scene Format (`*.dfscene`) & Reflection-Driven Validation
 
+> **Implementation note (`AI-2`):** During delivery (`8b552b8`, `ea2506a`), legacy `*.scene.json` read dispatch in `loadSceneFile` was intentionally removed in favor of KDL-only `*.dfscene` parsing, and `tools/df/scene_cmd.d` implemented `validate`, `fmt`, and `schema` (omitting `upgrade`).
+
 **Goal:** Replace minified, string-table-indexed, quaternion-only `*.scene.json` authoring with a **strict KDL subset (`*.dfscene`)** that cuts scene token cost by ~45–50% vs JSON, eliminates trailing-comma `edit_file` failures, supports `//` comments and nested hierarchy, preserves exact `file:line:col` source locations, and guarantees deterministic round-trips for the future visual editor without requiring a D parser.
 
 **Files to create / modify:**
