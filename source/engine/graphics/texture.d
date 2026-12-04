@@ -228,18 +228,11 @@ struct Texture {
         return fromPixels(gpu, px[], 1, 1);
     }
 
-    /// Load an uncompressed 24/32-bit TGA file (bottom-left origin).
-    /// Returns an invalid Texture on failure.
+    /// Load an uncompressed 24/32-bit TGA file (bottom-left origin) from mounted pak or disk.
     static Texture fromTgaFile(ref GpuContext gpu, string path, TextureDesc desc = TextureDesc.init) {
-        import std.file : read;
-        import std.exception : ErrnoException;
-        try {
-            auto bytes = cast(const(ubyte)[]) read(path);
-            return fromTgaBytes(gpu, bytes, desc);
-        } catch (Exception e) {
-            err("Failed to read TGA file: " ~ path);
-            return Texture.init;
-        }
+        ubyte[] bytes;
+        if (!readAssetBytes(path, bytes)) { err("Failed to read TGA file: " ~ path); return Texture.init; }
+        return fromTgaBytes(gpu, bytes, desc);
     }
 
     /// Decode TGA bytes (type 2 RGB uncompressed, 24 or 32 bpp).

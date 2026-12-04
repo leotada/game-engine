@@ -101,10 +101,17 @@ struct SplineSet {
     }
 }
 
-/// Read and parse a `*.splines.json` file.
+/// Read and parse a `*.splines.json` file from the mounted GEPK pak or disk.
 SplineSet loadSplineSetFile(string path) @trusted {
-    import std.file : readText;
-    return parseSplineSetJson(readText(path));
+    version (NoAssetPak) {
+        import std.file : readText;
+        return parseSplineSetJson(readText(path));
+    } else {
+        import engine.assets.pak : readAssetBytes;
+        ubyte[] bytes;
+        enforce(readAssetBytes(path, bytes), "splines: file not found: " ~ path);
+        return parseSplineSetJson(cast(string) bytes);
+    }
 }
 
 /// Parse spline-set JSON text and bake every curve.

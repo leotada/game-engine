@@ -177,17 +177,29 @@ private void generateSmoothSkinnedTangents(SkinnedVertex[] verts, scope const(ui
     }
 }
 
+private const(ubyte)[] readGltfBytes(string gltfPath) @trusted {
+    version (NoAssetPak) {
+        import std.file : read;
+        return cast(const(ubyte)[]) read(gltfPath);
+    } else {
+        import std.exception : enforce;
+        import engine.assets.pak : readAssetBytes;
+        ubyte[] bytes;
+        enforce(readAssetBytes(gltfPath, bytes), "glTF file not found: " ~ gltfPath);
+        return bytes;
+    }
+}
+
 /// Loads the skin of `gltfPath` (first primitive of first mesh). Skin joints are matched
 /// to `skeleton` joints by node name; a joint with no match makes the load fail, naming
 /// the joint in `error`.
 bool loadGltfSkin(string gltfPath, ref const Skeleton skeleton, out SkinBinding binding,
                   out GltfSkinVertices vertices, out string error) @trusted {
-    import std.file : read;
     import std.path : dirName;
     try {
         JSONValue root;
         const(ubyte)[][] buffers;
-        parseGltfContainer(cast(const(ubyte)[]) read(gltfPath), dirName(gltfPath), root, buffers);
+        parseGltfContainer(readGltfBytes(gltfPath), dirName(gltfPath), root, buffers);
         if (!buildSkinBinding(root, buffers, 0, skeleton, binding, error))
             return false;
 
@@ -216,11 +228,9 @@ bool loadGltfSkin(string gltfPath, ref const Skeleton skeleton, out SkinBinding 
 bool loadGltfSkinnedCharacterCpu(string gltfPath, ref const Skeleton skeleton,
                                  out GltfSkinnedCharacterCpu character, out string error,
                                  size_t skinIndex = 0, bool vertexColors = false) @trusted {
-    import std.file : read;
     import std.path : dirName;
     try {
-        auto bytes = cast(const(ubyte)[]) read(gltfPath);
-        return loadGltfSkinnedCharacterCpuFromBytes(bytes, dirName(gltfPath), skeleton, character, error, skinIndex,
+        return loadGltfSkinnedCharacterCpuFromBytes(readGltfBytes(gltfPath), dirName(gltfPath), skeleton, character, error, skinIndex,
                                                     vertexColors);
     } catch (Exception e) {
         error = e.msg;

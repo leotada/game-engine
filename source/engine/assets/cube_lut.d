@@ -79,11 +79,17 @@ CubeLut parseCubeLut(const(char)[] text, out string error) {
     return l;
 }
 
-/// Read a `.cube` file.
+/// Read a `.cube` file from the mounted GEPK pak or disk.
 CubeLut loadCubeLut(scope const(char)[] path, out string error) @trusted {
-    import std.file : readText;
-    try return parseCubeLut(readText(path.idup), error);
-    catch (Exception e) {
+    import engine.assets.pak : readAssetBytes;
+    try {
+        ubyte[] bytes;
+        if (!readAssetBytes(path, bytes)) {
+            error = "Cannot read LUT file: " ~ path.idup;
+            return CubeLut.init;
+        }
+        return parseCubeLut(cast(const(char)[]) bytes, error);
+    } catch (Exception e) {
         error = e.msg;
         return CubeLut.init;
     }

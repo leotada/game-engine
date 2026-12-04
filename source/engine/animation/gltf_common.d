@@ -120,7 +120,16 @@ void parseGltfContainer(const(ubyte)[] bytes, string baseDir,
                 if (isDataUri(uri)) {
                     buffers[i] = decodeDataUri(uri);
                 } else {
-                    buffers[i] = cast(const(ubyte)[]) read(buildPath(baseDir, uri));
+                    immutable bufPath = buildPath(baseDir, uri);
+                    version (NoAssetPak) {
+                        buffers[i] = cast(const(ubyte)[]) read(bufPath);
+                    } else {
+                        import std.exception : enforce;
+                        import engine.assets.pak : readAssetBytes;
+                        ubyte[] bufBytes;
+                        enforce(readAssetBytes(bufPath, bufBytes), "glTF: missing external buffer: " ~ bufPath);
+                        buffers[i] = bufBytes;
+                    }
                 }
             }
         }

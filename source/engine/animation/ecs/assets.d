@@ -111,13 +111,28 @@ struct AnimAssets {
 /// played from its old cache; a failed import is reported as the load error. Release builds only
 /// read the file.
 private const(ubyte)[] readFile(string path) @trusted {
-    import std.file : read;
-    debug {
-        import engine.animation.offline.ozz_cache : refreshOzzFor;
-        string message;
-        if (!refreshOzzFor(path, message)) throw new Exception("glTF animation import failed: " ~ message);
+    version (NoAssetPak) {
+        import std.file : read;
+        debug {
+            import engine.animation.offline.ozz_cache : refreshOzzFor;
+            string message;
+            if (!refreshOzzFor(path, message)) throw new Exception("glTF animation import failed: " ~ message);
+        }
+        return cast(const(ubyte)[]) read(path);
+    } else {
+        import std.exception : enforce;
+        import engine.assets.pak : isAssetPakMounted, readAssetBytes;
+        debug {
+            if (!isAssetPakMounted()) {
+                import engine.animation.offline.ozz_cache : refreshOzzFor;
+                string message;
+                if (!refreshOzzFor(path, message)) throw new Exception("glTF animation import failed: " ~ message);
+            }
+        }
+        ubyte[] bytes;
+        enforce(readAssetBytes(path, bytes), "ozz archive not found: " ~ path);
+        return bytes;
     }
-    return cast(const(ubyte)[]) read(path);
 }
 
 /// Loads a skeleton `.ozz` file. Returns a null handle on failure (error text in `error`).

@@ -49,14 +49,13 @@ struct AudioClip {
     @disable this(this);
 
     static AudioClip loadWav(string path) @trusted {
+        import engine.assets.pak : readAssetBytes;
         AudioClip clip;
-        auto cPath = path.toStringz;
-        if (!SDL_LoadWAV(cPath, &clip.spec, &clip.data, &clip.length)) {
-            err("SDL_LoadWAV failed for '", path, "': ", fromStringz(SDL_GetError()));
-            return clip; // data==null signals failure
-        }
-        info("Loaded WAV: ", path, " (", clip.length, " bytes, ",
-             clip.spec.channels, " ch, ", clip.spec.freq, " Hz)");
+        ubyte[] bytes;
+        if (!readAssetBytes(path, bytes) || bytes.length == 0) { err("AudioClip.loadWav failed to read '", path, "'"); return clip; }
+        auto io = SDL_IOFromConstMem(bytes.ptr, bytes.length);
+        if (io is null || !SDL_LoadWAV_IO(io, true, &clip.spec, &clip.data, &clip.length)) { err("SDL_LoadWAV_IO failed for '", path, "': ", fromStringz(SDL_GetError())); return clip; }
+        info("Loaded WAV: ", path, " (", clip.length, " bytes, ", clip.spec.channels, " ch, ", clip.spec.freq, " Hz)");
         return clip;
     }
 

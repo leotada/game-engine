@@ -127,8 +127,10 @@ bool saveNavMeshFile(ref const NavMesh mesh, string path) {
     return true;
 }
 
-/// Load a `NavMesh` from a `.navmesh` file on disk.
+/// Load a `NavMesh` from a `.navmesh` file in the mounted GEPK pak or on disk.
 NavMesh loadNavMeshFile(string path) {
-    auto raw = cast(const(ubyte)[]) read(path);
+    import engine.assets.pak : readAssetBytes;
+    ubyte[] raw;
+    if (!readAssetBytes(path, raw)) return NavMesh.init;
     return loadNavMeshFromBytes(raw);
 }

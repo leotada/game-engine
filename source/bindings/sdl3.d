@@ -588,6 +588,7 @@ alias SDL_AudioStreamCallback = extern(C) void function(
     void* userdata, SDL_AudioStream* stream, int additional_amount, int total_amount) nothrow @nogc;
 
 bool SDL_LoadWAV(const(char)* path, SDL_AudioSpec* spec, ubyte** audio_buf, uint* audio_len);
+bool SDL_LoadWAV_IO(SDL_IOStream* src, bool closeio, SDL_AudioSpec* spec, ubyte** audio_buf, uint* audio_len);
 void* SDL_malloc(size_t size);
 void SDL_free(void* mem);
 SDL_AudioStream* SDL_OpenAudioDeviceStream(SDL_AudioDeviceID devid,

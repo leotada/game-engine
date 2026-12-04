@@ -142,19 +142,38 @@ struct AudioStream {
     @disable this(this);
 
     private stb_vorbis* _vorbis = null;
+    private ubyte* _ownedOggBuf = null;
     package PcmRingBuffer _ring;
     private int _channels = 2;
     private int _sampleRate = 48_000;
     private bool _loop = false;
     package shared bool _eof = false;
 
-    /// Open an OGG Vorbis file from disk and prefill the ring buffer.
+    /// Open an OGG Vorbis file from the mounted GEPK pak (if present) or disk, and prefill the ring buffer.
     static AudioStream openOggFile(scope const(char)[] path,
                                    bool loop = false,
                                    uint bufferFrames = 32_768) nothrow @nogc @trusted {
+        import engine.assets.pak : PakReadResult, readMountedAssetNoGc;
         AudioStream s;
         if (path.length == 0 || path.length >= 1024)
             return s;
+
+        ubyte* pakPtr = null;
+        size_t pakLen = 0;
+        final switch (readMountedAssetNoGc(path, pakPtr, pakLen)) {
+            case PakReadResult.found:
+                if (pakLen > int.max) { free(pakPtr); return s; }
+                int errCode = 0;
+                auto v = stb_vorbis_open_memory(pakPtr, cast(int) pakLen, &errCode, null);
+                if (v is null) { free(pakPtr); return s; }
+                s._ownedOggBuf = pakPtr;
+                s.initFromHandle(v, loop, bufferFrames);
+                return s;
+            case PakReadResult.missing:
+                return s;
+            case PakReadResult.useDisk:
+                break;
+        }
 
         char[1024] cPath = void;
         memcpy(cPath.ptr, path.ptr, path.length);
@@ -193,6 +212,10 @@ struct AudioStream {
         if (_vorbis !is null) {
             stb_vorbis_close(_vorbis);
             _vorbis = null;
+        }
+        if (_ownedOggBuf !is null) {
+            free(_ownedOggBuf);
+            _ownedOggBuf = null;
         }
         _ring.destroy();
         atomicStore!(MemoryOrder.rel)(_eof, true);

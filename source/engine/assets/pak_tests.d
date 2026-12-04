@@ -222,3 +222,43 @@ unittest {
         assert(ptr is null && len == 0);
     }();
 }
+
+@("pak: VFS loaders read LUT, splines, scene, and prefab from mounted GEPK v2 without disk")
+unittest {
+    import engine.assets.cube_lut : loadCubeLut;
+    import engine.scene.prefab : loadPrefabFile;
+    import engine.scene.scene_file : loadSceneFile;
+    import engine.scene.splines : loadSplineSetFile;
+
+    scope (exit) unmountAssetPak();
+
+    immutable string lutText =
+        "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+    immutable string splineJson =
+        `{"format":"game-engine.splines","version":1,"splines":[{"name":"track","points":[[0,0,0],[10,0,0]]}]}`;
+    immutable string sceneKdl =
+        "scene \"PakOnly\"\nentity \"Box\" pos=(0, 0, 0) {\n    cube\n}\n";
+
+    immutable ulong key = 0x9988_7766_5544_3322UL;
+    auto pak = buildAssetPak([
+        PakInput("Assets/luts/grade.cube", cast(const(ubyte)[]) lutText),
+        PakInput("Assets/tracks/main.splines.json", cast(const(ubyte)[]) splineJson),
+        PakInput("Assets/scenes/level.dfscene", cast(const(ubyte)[]) sceneKdl),
+        PakInput("Assets/prefabs/crate.dfscene", cast(const(ubyte)[]) sceneKdl),
+    ], key);
+
+    assert(mountAssetPak(pak, key, false));
+
+    string lutErr;
+    const lut = loadCubeLut("Assets/luts/grade.cube", lutErr);
+    assert(lut.valid && lutErr.length == 0, lutErr);
+
+    const splines = loadSplineSetFile("Assets/tracks/main.splines.json");
+    assert(splines.paths.length == 1);
+
+    const scene = loadSceneFile("Assets/scenes/level.dfscene");
+    assert(scene.meta.name == "PakOnly" && scene.entities.length == 1);
+
+    const prefab = loadPrefabFile("Assets/prefabs/crate.dfscene");
+    assert(prefab.meta.name == "PakOnly" && prefab.entities.length == 1);
+}
