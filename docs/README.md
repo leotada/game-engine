@@ -75,7 +75,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | `engine.reflect` | UDAs (`@component`, `@export_`, `@range`, `@choices`), descriptors, schema & validation, serialize | [scripting-guide.md](scripting-guide.md) |
 | `engine.hotreload` | inotify watcher, build runner, module loader, asset / shader / tunable reload | [world-pipeline-guide.md](world-pipeline-guide.md), [scripting-guide.md](scripting-guide.md) |
 | `engine.project` | `project.json`, `AssetDatabase` (GUIDs + `.meta`), asset refs | [editor-guide.md](editor-guide.md) |
-| `engine.devtools` | gizmos, overlay, profiler, animation overlay, `world_oracle`, `contact_sheet`, `sim_harness` | [profiling.md](profiling.md), guide §14 |
+| `engine.devtools` | gizmos, overlay, profiler, animation overlay, `world_oracle`, `contact_sheet`, `sim_harness`, `live_ipc` | [profiling.md](profiling.md), guide §14 |
 | `engine.editor` | editor-side scene logic: picking, gizmo tool, inspector, commands, scene IO and renderer | [editor-guide.md](editor-guide.md) |
 
 Outside `source/engine/`:
@@ -85,7 +85,7 @@ Outside `source/engine/`:
 | `source/bindings/` | `extern(C)` bindings: `wgpu.d`, `sdl3.d`, `sdl3_image.d`, `sdl3_ttf.d`, `box3d/`, `recast/` (C++ shim), `stb_vorbis/` |
 | `source/editor/` | editor app: `editor_app.d`, `play_mode.d`, `build_export.d`, `shortcuts.d`, `panels/` |
 | `source/demo/`, `tools/player/` | demos (one `dub.json` config each) and the standalone player |
-| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`, `sim`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
+| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`, `sim`, `asset`, `live`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
 | `assets/shaders/` | WGSL shaders (`common/` holds shared includes) |
 | `vendor/` | vendored sources (`symgc`, `zipd`, `box3d`, `recastnavigation`, `stb`) |
 | `dub.json` | every build config: `grep -n '"name"' dub.json` |
@@ -133,7 +133,7 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | Doc | ~tok | Status | Scope |
 |:---|---:|:---|:---|
 | [roadmap.md](roadmap.md) | 3k | Active | Backlog, priorities, implementation order |
-| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-7` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, presets & arch shapes, guardrails, god-file splits & Golden Examples (#15) |
+| [plan-ai-native.md](plan-ai-native.md) | 13k | Done (`AI-0`..`AI-8`) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, presets & arch shapes, guardrails, god-file splits & Golden Examples, `df live` IPC (#15) |
 | [plan-split-screen.md](plan-split-screen.md) | 8k | Pending | Split-screen co-op: multi-viewport rendering + gamepads (#11) |
 | [plan-parallel-ecs.md](plan-parallel-ecs.md) | 1k | Pending | Parallel system scheduler (#9) |
 | [plan-networking.md](plan-networking.md) | 2k | Pending | Multiplayer primitives, platform connectors (#10) |

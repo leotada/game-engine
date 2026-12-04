@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Optional live process IPC (`df live`, `AI-8`).**
+  - Added `engine.devtools.live_ipc` (`LiveIpcServer`, `pollGameAppIpc`), `live_ipc_cmd`, and
+    `live_ipc_set`: a non-blocking, zero-thread local `AF_UNIX` stream socket server (`0600`
+    permissions, stale-socket check, single-line KDL request/response protocol) compiled only into
+    dev/`DawnforgeLiveIpc` POSIX builds and excluded from release/`StaticSDLDeps`/`NoLiveIpc` builds.
+  - Added `df live` (`tools/df/live_cmd.d`) supporting `inspect [--kdl]`, `shot <out.png> [--size=WxH]`,
+    `profile [frames=60]`, `pause`, `resume`, `step [N]`, `set <entity> <component.field> <value>`
+    (via `engine.reflect` or `TunableRegistry`), and `quit` against `--sock=/tmp/dawnforge.sock`.
+  - Wired `GameConfig.ipcPath`, `GameApp.simPaused`/`pendingStepCount`/`frameCounter`, and
+    `dawnforge-player --ipc[=<path>]` (`tools/player/player_main.d`), plus `TunableRegistry.setBool`/
+    `setVector`, and excluded IPC modules (`NoLiveIpc`) from `dub.json`'s `"player-static"` config.
+
 - **God-file decomposition, scoped `AGENTS.md` & Golden Examples (`AI-7`).**
   - Decomposed `source/engine/scene/scene_file.d` (`1,091` lines) into `engine.scene.file.*`
     (`types`, `validate_fields`, `validate`, `parse`, `write`, `tests`), `scene3d_textured.d`
