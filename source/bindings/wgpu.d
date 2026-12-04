@@ -1423,6 +1423,13 @@ void wgpuCommandBufferRelease(WGPUCommandBuffer buffer);
 void wgpuSamplerAddRef(WGPUSampler sampler);
 void wgpuSamplerRelease(WGPUSampler sampler);
 
+// Non-standard wgpu-native log hooks (wgpu.h); used by WGPU_LOG diagnostics on Windows.
+extern (C) nothrow @nogc {
+    alias WGPULogCallback = void function(uint level, WGPUStringView message, void* userdata) nothrow @nogc;
+    void wgpuSetLogCallback(WGPULogCallback callback, void* userdata);
+    void wgpuSetLogLevel(uint level);
+}
+
 // BindGroup
 void wgpuBindGroupAddRef(WGPUBindGroup group);
 void wgpuBindGroupRelease(WGPUBindGroup group);

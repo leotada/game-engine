@@ -244,7 +244,10 @@ PreprocessedShader loadAndPreprocessShader(
 }
 
 /// Embedded fallback dictionary containing standard shaders compiled into the binary.
-string getEmbeddedShaderSource(string virtualPath) nothrow @trusted {
+string getEmbeddedShaderSource(string virtualPathRaw) nothrow @trusted {
+    // Cross-compiling to Windows: CTFE path helpers yield '\\' separators; the table is '/'-keyed.
+    string virtualPath = virtualPathRaw;
+    try { import std.array : replace; virtualPath = virtualPathRaw.replace("\\", "/"); } catch (Exception) {}
     switch (virtualPath) {
         case "common/fullscreen_vs.wgsl":
             return import("common/fullscreen_vs.wgsl");

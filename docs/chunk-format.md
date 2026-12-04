@@ -137,7 +137,7 @@ dawnforge-gesc bench  <in.dfscene>
 `.dfscene` source). `bench` measures the SceneFile-level decode.
 
 `split` writes one chunk per cell (by the XZ origin of each root entity; children follow their parent, ids and
-strings are renumbered per chunk) plus `world.scene.json` (KDL content), a v2 root scene with the chunk manifest.
+strings are renumbered per chunk) plus `world.dfscene` (KDL content), a v2 root scene with the chunk manifest.
 
 ## Versioning
 

@@ -47,7 +47,7 @@ import engine.scene.scene3d_textured : Scene3DTextured;
 
 private enum W = 1280;
 private enum H = 720;
-private enum defaultScenePath = "assets/scenes/arena_01.scene.json";
+private enum defaultScenePath = "assets/scenes/arena_01.dfscene";
 private enum maxShadowCasters = 64;
 
 void main() {

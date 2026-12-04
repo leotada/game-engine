@@ -196,7 +196,7 @@ struct EditorApp {
     Camera3D dragCamBefore;
     WaterSurface dragWaterBefore;
 
-    string currentScenePath = "assets/scenes/untitled.scene.json";
+    string currentScenePath = "assets/scenes/untitled.dfscene";
     bool sceneDirty = false;
     bool isHeadless = false;
 
@@ -463,7 +463,7 @@ struct EditorApp {
     }
 
     private void checkDemoContract() {
-        if (currentScenePath != "assets/scenes/untitled.scene.json")
+        if (currentScenePath != "assets/scenes/untitled.dfscene")
             return;
         assert(world.entityCount() == 3);
 
@@ -1252,7 +1252,7 @@ struct EditorApp {
         commands.clear();
         nameBound = noSelection;
         nameDirty = false;
-        currentScenePath = "assets/scenes/untitled.scene.json";
+        currentScenePath = "assets/scenes/untitled.dfscene";
         sceneDirty = true;
         resetCamera();
     }

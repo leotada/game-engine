@@ -4,6 +4,7 @@
 module engine.meshopt.simplify.quadric;
 
 import engine.meshopt.internal.vec : Vec3;
+import engine.meshopt.math_compat : libmPtr;
 import engine.meshopt.simplify.topology : EdgeAdjacency, VertexKind, asU32, loadF, oppositeVertex;
 import engine.meshopt.types : SimplifyOptions, SimplifyVertexFlags;
 
@@ -13,14 +14,12 @@ package enum maxAttributes = 32;
 
 package float sqrtF(float x) nothrow @nogc @trusted {
     import core.stdc.math : sqrtf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &sqrtf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!sqrtf)(x);
 }
 
 package float fabsF(float x) nothrow @nogc @trusted {
     import core.stdc.math : fabsf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &fabsf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!fabsf)(x);
 }
 
 package struct Quadric {

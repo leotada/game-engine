@@ -77,13 +77,13 @@ struct ProjectManager {
             // 1. project.json
             ProjectConfig cfg;
             cfg.name = projectName;
-            cfg.startScene = "assets/scenes/main.scene.json";
+            cfg.startScene = "assets/scenes/main.dfscene";
             saveProject(buildPath(targetDir, "project.json"), cfg);
 
-            // 2. assets/scenes/main.scene.json
+            // 2. assets/scenes/main.dfscene
             SceneFile sf;
             sf.meta.name = projectName ~ " - Main Scene";
-            saveSceneFile(buildPath(scenesDir, "main.scene.json"), sf);
+            saveSceneFile(buildPath(scenesDir, "main.dfscene"), sf);
 
             // 3. scripts/player.d
             string scriptCode =

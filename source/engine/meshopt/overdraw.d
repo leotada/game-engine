@@ -2,6 +2,7 @@
 /// View-independent overdraw reorder. Clusters come from a vertex-cache-optimized mesh.
 module engine.meshopt.overdraw;
 
+import engine.meshopt.math_compat : libmPtr;
 import engine.meshopt.quantize : quantizeUnorm;
 import engine.meshopt.scratch : MeshoptScratch, defaultScratch;
 import engine.meshopt.types : FloatStream;
@@ -12,14 +13,12 @@ private enum bool isIndex(I) = is(I == uint) || is(I == ushort);
 
 private float sqrtF(float x) nothrow @nogc @trusted {
     import core.stdc.math : sqrtf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &sqrtf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!sqrtf)(x);
 }
 
 private float fabsF(float x) nothrow @nogc @trusted {
     import core.stdc.math : fabsf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &fabsf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!fabsf)(x);
 }
 
 private float loadFloat(ulong address, size_t floatIndex) nothrow @nogc @trusted {

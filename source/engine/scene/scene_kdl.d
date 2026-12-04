@@ -21,6 +21,7 @@ import engine.graphics.material_presets : materialPresetByName;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.scene.kdl;
+import engine.scene.scene_kdl_json : buildComponentJsonNode, parseComponentJsonNode;
 import engine.scene.file.types;
 
 @safe:
@@ -1042,11 +1043,7 @@ private struct KdlParseContext {
         auto typeName = expectStringOrIdent(node.args[0].value, "component.type", e.id, node.args[0].span);
         if (typeName.length == 0)
             return;
-        JSONValue obj = JSONValue(string[string].init);
-        foreach (ref const p; node.props) {
-            esp.propSpans["component." ~ typeName ~ "." ~ p.key] = p.valueSpan;
-            obj[p.key] = kdlValueToJson(p.value);
-        }
+        auto obj = parseComponentJsonNode(node, "component." ~ typeName, esp.propSpans);
         e.customComponents ~= SceneComponentData(typeName, obj);
     }
 
@@ -1188,25 +1185,6 @@ private struct KdlParseContext {
             cast(float) v.tupleVals[2], cast(float) v.tupleVals[3],
         ];
         return true;
-    }
-}
-
-private JSONValue kdlValueToJson(const ref KdlValue v) @trusted {
-    final switch (v.kind) {
-        case KdlValueKind.string_:
-        case KdlValueKind.ident:
-            return JSONValue(v.strVal);
-        case KdlValueKind.int_:
-            return JSONValue(v.intVal);
-        case KdlValueKind.float_:
-            return JSONValue(v.floatVal);
-        case KdlValueKind.bool_:
-            return JSONValue(v.boolVal);
-        case KdlValueKind.tuple:
-            JSONValue[] arr;
-            foreach (d; v.tupleVals)
-                arr ~= JSONValue(d);
-            return JSONValue(arr);
     }
 }
 
@@ -1578,57 +1556,7 @@ private KdlNode buildLightNode(const ref SceneLightData l) {
 }
 
 private KdlNode buildComponentNode(const ref SceneComponentData comp) @trusted {
-    KdlNode n;
-    n.name = "component";
-    n.args ~= KdlArg(KdlValue.fromString(comp.typeName));
-    if (comp.data.type == JSONType.object) {
-        auto keys = comp.data.object.keys;
-        keys.sort();
-        foreach (k; keys) {
-            KdlValue val;
-            if (jsonToKdlValue(comp.data.object[k], val))
-                n.props ~= KdlProp(k, val);
-        }
-    }
-    return n;
-}
-
-private bool jsonToKdlValue(const ref JSONValue j, out KdlValue val) @trusted {
-    switch (j.type) {
-        case JSONType.string:
-            val = KdlValue.fromString(j.str);
-            return true;
-        case JSONType.integer:
-            val = KdlValue.fromInt(j.integer);
-            return true;
-        case JSONType.uinteger:
-            val = KdlValue.fromInt(cast(long) j.uinteger);
-            return true;
-        case JSONType.float_:
-            val = KdlValue.fromFloat(j.floating);
-            return true;
-        case JSONType.true_:
-            val = KdlValue.fromBool(true);
-            return true;
-        case JSONType.false_:
-            val = KdlValue.fromBool(false);
-            return true;
-        case JSONType.array:
-            if (j.array.length >= 2 && j.array.length <= 4) {
-                double[] ds;
-                foreach (ref el; j.array) {
-                    if (el.type == JSONType.float_) ds ~= el.floating;
-                    else if (el.type == JSONType.integer) ds ~= cast(double) el.integer;
-                    else if (el.type == JSONType.uinteger) ds ~= cast(double) el.uinteger;
-                    else return false;
-                }
-                val = KdlValue.fromTuple(ds);
-                return true;
-            }
-            return false;
-        default:
-            return false;
-    }
+    return buildComponentJsonNode(comp.typeName, comp.data);
 }
 
 private KdlValue tuple3(const float[3] v) pure nothrow {

@@ -6,6 +6,21 @@ import bindings.wgpu;
 import engine.platform.window : NativeSurfaceInfo, NativeSurfaceBackend;
 import engine.core.log;
 
+version (Windows) {
+    private extern (C) void wgpuLogToStderr(uint level, WGPUStringView msg, void*) nothrow @nogc {
+        import core.stdc.stdio : fprintf, stderr;
+        fprintf(stderr, "[wgpu:%u] %.*s\n", level, cast(int) msg.length, msg.data);
+    }
+
+    private void enableWgpuLogFromEnv() nothrow @nogc @trusted {
+        import core.stdc.stdlib : atoi, getenv;
+        if (const(char)* lv = getenv("WGPU_LOG")) {
+            wgpuSetLogCallback(&wgpuLogToStderr, null);
+            wgpuSetLogLevel(cast(uint) atoi(lv));
+        }
+    }
+}
+
 @safe:
 
 struct GpuContext {
@@ -27,6 +42,7 @@ struct GpuContext {
                        WGPUPresentMode presentMode = WGPUPresentMode.fifo) @trusted {
 
         // 1. Instance
+        version (Windows) enableWgpuLogFromEnv();
         WGPUInstanceDescriptor instDesc;
         ctx.instance = wgpuCreateInstance(&instDesc);
         if (ctx.instance is null) {
@@ -163,6 +179,7 @@ struct GpuContext {
     /// Initialize a headless WGPU stack without an OS surface or window.
     static void createHeadless(ref GpuContext ctx, uint width, uint height,
                                WGPUTextureFormat format = WGPUTextureFormat.rgba8Unorm) @trusted {
+        version (Windows) enableWgpuLogFromEnv();
         WGPUInstanceDescriptor instDesc;
         ctx.instance = wgpuCreateInstance(&instDesc);
         if (ctx.instance is null) {
@@ -186,6 +203,24 @@ struct GpuContext {
         WGPURequestAdapterOptions adapterOpts;
         adapterOpts.compatibleSurface  = compatibleSurface;
         adapterOpts.powerPreference    = WGPUPowerPreference.highPerformance;
+        version (Windows) {
+            // wgpu-native ignores WGPU_BACKEND here; honour it and prefer Vulkan under Wine (FXC spins there).
+            import core.stdc.stdlib : getenv;
+            import core.stdc.string : strcmp;
+            if (const(char)* be = getenv("WGPU_BACKEND")) {
+                if (strcmp(be, "vulkan") == 0 || strcmp(be, "vk") == 0)
+                    adapterOpts.backendType = WGPUBackendType.vulkan;
+                else if (strcmp(be, "dx12") == 0 || strcmp(be, "d3d12") == 0)
+                    adapterOpts.backendType = WGPUBackendType.d3d12;
+                else if (strcmp(be, "gl") == 0)
+                    adapterOpts.backendType = WGPUBackendType.openGL;
+            } else {
+                import core.sys.windows.winbase : GetModuleHandleA, GetProcAddress;
+                auto nt = GetModuleHandleA("ntdll.dll");
+                if (nt !is null && GetProcAddress(nt, "wine_get_version") !is null)
+                    adapterOpts.backendType = WGPUBackendType.vulkan;
+            }
+        }
 
         WGPURequestAdapterCallbackInfo adapterCb;
         adapterCb.mode      = WGPUCallbackMode.allowProcessEvents;

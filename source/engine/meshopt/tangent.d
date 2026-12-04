@@ -3,6 +3,7 @@
 module engine.meshopt.tangent;
 
 import engine.meshopt.internal.hash : hashBuckets, hashLookup;
+import engine.meshopt.math_compat : libmPtr;
 import engine.meshopt.scratch : MeshoptScratch, defaultScratch;
 import engine.meshopt.types : FloatStream, TangentOptions;
 
@@ -12,26 +13,22 @@ private enum bool isIndex(I) = is(I == uint) || is(I == ushort);
 
 private float sqrtF(float x) nothrow @nogc @trusted {
     import core.stdc.math : sqrtf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &sqrtf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!sqrtf)(x);
 }
 
 private float fabsF(float x) nothrow @nogc @trusted {
     import core.stdc.math : fabsf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &fabsf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!fabsf)(x);
 }
 
 private float cosF(float x) nothrow @nogc @trusted {
     import core.stdc.math : cosf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &cosf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!cosf)(x);
 }
 
 private float ceilF(float x) nothrow @nogc @trusted {
     import core.stdc.math : ceilf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &ceilf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!ceilf)(x);
 }
 
 private float loadFloat(ulong address, size_t floatIndex) nothrow @nogc @trusted {

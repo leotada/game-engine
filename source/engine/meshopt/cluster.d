@@ -3,6 +3,7 @@
 module engine.meshopt.cluster;
 
 import engine.meshopt.internal.sort : radixSortFloat;
+import engine.meshopt.math_compat : libmPtr;
 import engine.meshopt.quantize : quantizeSnorm;
 import engine.meshopt.scratch : MeshoptScratch, defaultScratch;
 import engine.meshopt.types : Bounds, FloatStream, Meshlet;
@@ -19,14 +20,12 @@ private enum int kMeshletMaxTreeDepth = 50;
 
 private float sqrtF(float x) nothrow @nogc @trusted {
     import core.stdc.math : sqrtf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &sqrtf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!sqrtf)(x);
 }
 
 private float fabsF(float x) nothrow @nogc @trusted {
     import core.stdc.math : fabsf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &fabsf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!fabsf)(x);
 }
 
 private float load1(ulong address, size_t floatIndex) nothrow @nogc @trusted {

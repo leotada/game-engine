@@ -43,7 +43,7 @@ struct ToolchainCheck {
 struct BuildExportOptions {
     string targetPlatform = "linux-x86_64";
     string outputDir = "build/linux-x86_64";
-    string startScene = "assets/scenes/arena_01.scene.json";
+    string startScene = "assets/scenes/arena_01.dfscene";
     string[] includedScenes;
     bool release = false;
     string compiler = "ldc2";
@@ -525,10 +525,10 @@ struct ExportPipeline {
         return true;
     }
 
-    /// True for streamed world chunk files (`.gesc` or `.scene.json`).
+    /// True for streamed world chunk files (`.gesc` or `.dfscene`).
     static bool isChunkPakPath(scope const(char)[] path) pure nothrow @nogc @safe {
         import std.algorithm.searching : endsWith;
-        return path.endsWith(".gesc") || path.endsWith(".scene.json");
+        return path.endsWith(".gesc") || path.endsWith(".dfscene");
     }
 
     /// Verify that an encrypted GEPK asset pack leaks neither plaintext asset filenames
@@ -1076,7 +1076,7 @@ struct ExportPipeline {
             );
             info("Export: %s", sizeSummary);
             outLog ~= sizeSummary ~ "\n";
-            // Streamed world chunks (.gesc / .scene.json) are read through the pak by WorldStreamer.
+            // Streamed world chunks (.gesc / .dfscene) are read through the pak by WorldStreamer.
             size_t chunkCount = 0;
             foreach (ref inp; pakInputs) {
                 if (isChunkPakPath(inp.path)) {
@@ -1576,7 +1576,7 @@ unittest {
 
     BuildExportOptions opts;
     opts.outputDir = "build/test_export";
-    opts.startScene = "assets/scenes/arena_01.scene.json";
+    opts.startScene = "assets/scenes/arena_01.dfscene";
     opts.compiler = ExportPipeline.hasLdcStaticPhobos() ? "ldc2" : "dmd";
     opts.release = ExportPipeline.hasLdcStaticPhobos();
     opts.useStaticDeps = true;
@@ -1587,7 +1587,7 @@ unittest {
     assert(exists("build/test_export/run.sh"));
     assert(exists("build/test_export/game-player.desktop"));
     assert(exists("build/test_export/THIRD-PARTY-LICENSES.txt"));
-    assert(exists("build/test_export/assets/scenes/arena_01.scene.json"));
+    assert(exists("build/test_export/assets/scenes/arena_01.dfscene"));
 
     string verifyReport;
     assert(ExportPipeline.verifyStaticBinary("build/test_export/game-player", verifyReport), verifyReport);

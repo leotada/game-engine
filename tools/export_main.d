@@ -54,14 +54,14 @@ private void printUsage() {
     writeln("  --engine=<dir>       Game engine root directory (auto-detected if omitted)");
     writeln("  --source=<dir>       Game source directory relative to --project (default: source)");
     writeln("  --assets=<dir>       Assets directory relative to --project (default: assets)");
-    writeln("  --protect-assets     Pack assets into encrypted GEPK v1 container");
+    writeln("  --protect-assets     Pack assets into encrypted GEPK v2 container");
     writeln("  --embed-pak          Embed encrypted assets.pak inside executable (sets ProtectedAssets)");
     writeln("  --pak-dir=<dir>      Extra project directory (e.g. streamed chunks) packed into the pak; repeatable");
     writeln("  --pak-key=<hex>      64-bit hex encryption key for GEPK asset container");
     writeln("  --version=<id>       Extra D version identifier (repeatable)");
     writeln("  --link-flag=<flag>   Extra emcc link flag, web only (repeatable)");
     writeln("  --no-verify          Skip post-build static ELF DT_NEEDED / ldd verification");
-    writeln("  --scene=<path>       Startup .scene.json path");
+    writeln("  --scene=<path>       Startup .dfscene path");
     writeln("  --name=<bin>         Executable/bundle base name (default: game-player)");
     writeln("  --title=<title>      Display title for desktop/macOS/Web shells");
     writeln("  --compiler=<bin>     D compiler (default: auto-detect static-capable compiler)");

@@ -52,7 +52,7 @@ dub run --config=export -- --target=<id> [options]
 |:---|:---|:---|
 | `--target=<id>` | `linux-x86_64` | Target platform ID or alias (see table above) |
 | `--output=<dir>` | `build/<target>` | Output bundle directory |
-| `--scene=<path>` | `assets/scenes/arena_01.scene.json` (code default; pass `--scene=assets/scenes/arena_01.dfscene` for KDL scenes) | Startup scene passed to the launcher (`loadSceneFile` parses KDL `*.dfscene`) |
+| `--scene=<path>` | `assets/scenes/arena_01.dfscene` | Startup scene passed to the launcher (`loadSceneFile` parses KDL `*.dfscene`) |
 | `--name=<bin>` | `game-player` | Executable / HTML stem name inside the bundle |
 | `--title=<title>` | `Game Engine Player` | Window, `.desktop`, macOS `Info.plist`, and Web `<title>` display name |
 | `--compiler=<bin>` | `ldc2` | D compiler binary (`ldc2` recommended for release/cross builds; `dmd` for host Linux dev) |
@@ -70,7 +70,7 @@ dub run --config=export -- --target=<id> [options]
 | `target` | `ExportTarget` | `ExportTarget.linuxX86_64` | Typed export target enum |
 | `targetPlatform` | `string` | `"linux-x86_64"` | String identifier (fallback parser if `target` is left default) |
 | `outputDir` | `string` | `"build/linux-x86_64"` | Destination bundle directory |
-| `startScene` | `string` | `"assets/scenes/arena_01.scene.json"` | Initial scene path loaded by launchers (override to a `*.dfscene` path) |
+| `startScene` | `string` | `"assets/scenes/arena_01.dfscene"` | Initial scene path loaded by launchers |
 | `includedScenes` | `string[]` | `[]` | Optional explicit scene list |
 | `binaryName` | `string` | `"game-player"` | Binary or `.html` filename stem |
 | `appTitle` | `string` | `"Game Engine Player"` | Human-readable application title |
@@ -364,7 +364,7 @@ dub run --config=export --compiler=dmd -- \
   --output=/path/to/dist/my-game
 ```
 
-- **Streamed World Chunks in the Pak:** every `.gesc` / `.dfscene` / `.scene.json` chunk under `--assets` is packed with the rest of the assets, and `--pak-dir=<dir>` (repeatable, relative to `--project`) packs extra directories such as a chunk folder outside `Assets`, keyed `<dir>/<relative path>`. The export verifies each chunk is present in the pak and logs the count. At runtime `WorldStreamer` reads chunk bytes through the mounted pak (`readMountedAssetNoGc`, a `@nogc` malloc-based variant of `readAssetBytes` safe on the GC-excluded worker thread) and falls back to disk when no pak is mounted or when the pak was mounted with `allowDiskFallback`. Manifest `scenePath` / `navmeshPath` values must match the pak keys (for example `Assets/world/chunk_0_0.gesc`). Do not unmount the pak while streaming. See [world-pipeline-guide.md](world-pipeline-guide.md).
+- **Streamed World Chunks in the Pak:** every `.gesc` / `.dfscene` chunk under `--assets` is packed with the rest of the assets, and `--pak-dir=<dir>` (repeatable, relative to `--project`) packs extra directories such as a chunk folder outside `Assets`, keyed `<dir>/<relative path>`. The export verifies each chunk is present in the pak and logs the count. At runtime `WorldStreamer` reads chunk bytes through the mounted pak (`readMountedAssetNoGc`, a `@nogc` malloc-based variant of `readAssetBytes` safe on the GC-excluded worker thread) and falls back to disk when no pak is mounted or when the pak was mounted with `allowDiskFallback`. Manifest `scenePath` / `navmeshPath` values must match the pak keys (for example `Assets/world/chunk_0_0.gesc`). Do not unmount the pak while streaming. See [world-pipeline-guide.md](world-pipeline-guide.md).
 - **Pure-D zstd codec (`vendor/zipd`):** `.gesc` chunks and the asset pak use `engine.assets.zstd`, which imports `zipd.compressor.*`. The direct compile commands built by `ExportPipeline` (external-project compile, LDC `-i` command and the web command) put `vendor/zipd` on the import path and, for the external-project compile, list its sources, so no C zstd library is linked or needed. If you run your own compile command against the engine sources, add `-I<engine>/vendor/zipd` (and the `vendor/zipd/**/*.d` sources when you do not use `-i`).
 - **Compiler Auto-Selection & Static Phobos:** `ExportPipeline.hasLdcStaticPhobos()` checks for `libphobos2-ldc.a`. On Linux hosts where system `ldc2` only ships shared Phobos (`libphobos2-ldc-shared.so`), `--compiler=dmd` (or omitting `--compiler`) links `/usr/lib64/libphobos2.a` statically (`-defaultlib=libphobos2.a`) and excludes `hotreload/loader.d` + `hotreload/reload.d` so `rt_loadLibrary` is never referenced.
 - **Post-Build Verification (`verifyStaticBinary` & `verifyPakObfuscation`):** Unless `--no-verify` is passed, `ExportPipeline` inspects `readelf -d` (rejecting any `RPATH`/`RUNPATH` or non-base `DT_NEEDED` libraries outside `libc.so.6`, `libm.so.6`, `libgcc_s.so.1`, `ld-linux-x86-64.so.2`, `libpthread.so.0`, `libdl.so.2`, `librt.so.1`), verifies `ldd` has zero unresolved or engine/D shared libraries, and ensures plaintext asset names/headers do not leak into the `.pak`.

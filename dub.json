@@ -376,6 +376,7 @@
                 "tools/gesc_main.d",
                 "source/engine/scene/kdl.d",
                 "source/engine/scene/scene_kdl.d",
+                "source/engine/scene/scene_kdl_json.d",
                 "source/engine/scene/scene_file.d",
                 "source/engine/scene/file/types.d",
                 "source/engine/scene/file/validate_fields.d",
@@ -423,6 +424,7 @@
             "sourceFiles": [
                 "source/engine/scene/kdl.d",
                 "source/engine/scene/scene_kdl.d",
+                "source/engine/scene/scene_kdl_json.d",
                 "source/engine/scene/scene_file.d",
                 "source/engine/scene/file/types.d",
                 "source/engine/scene/file/validate_fields.d",
@@ -649,6 +651,7 @@
                 "source/engine/meshopt/codec/filter.d",
                 "source/engine/meshopt/codec/filter_simd.d",
                 "source/engine/meshopt/internal/bits.d",
+                "source/engine/meshopt/math_compat.d",
                 "source/engine/meshopt/quantize.d",
                 "source/engine/meshopt/types.d",
                 "source/engine/core/pod.d"
@@ -673,6 +676,7 @@
             "sourceFiles": [
                 "source/engine/scene/kdl.d",
                 "source/engine/scene/scene_kdl.d",
+                "source/engine/scene/scene_kdl_json.d",
                 "source/engine/scene/scene_file.d",
                 "source/engine/scene/file/types.d",
                 "source/engine/scene/file/validate_fields.d",

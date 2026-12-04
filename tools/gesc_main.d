@@ -1,11 +1,11 @@
 /// `dawnforge-gesc`: convert, inspect, verify and split scene chunks (GESC, see `engine.scene.chunk_binary`).
 ///
-///   dawnforge-gesc encode <in.scene.json> <out.gesc> [--level=6]
-///   dawnforge-gesc decode <in.gesc> <out.scene.json>
+///   dawnforge-gesc encode <in.dfscene> <out.gesc> [--level=6]
+///   dawnforge-gesc decode <in.gesc> <out.dfscene>
 ///   dawnforge-gesc info   <file.gesc>
 ///   dawnforge-gesc verify <file.gesc> [more.gesc ...]
-///   dawnforge-gesc split  <in.scene.json> <outDir> [--cell-size=256] [--level=6] [--json]
-///   dawnforge-gesc bench  <in.scene.json>
+///   dawnforge-gesc split  <in.dfscene> <outDir> [--cell-size=256] [--level=6] [--kdl]
+///   dawnforge-gesc bench  <in.dfscene>
 module gesc_main;
 
 import std.algorithm : sort;
@@ -177,7 +177,7 @@ int split(string inPath, string outDir, float cellSize, int level, bool asJson) 
             hi = hi > e.transform.pos[1] ? hi : e.transform.pos[1];
         }
         c.cellBounds = SceneCellBounds([k[0] * cellSize, lo - 1, k[1] * cellSize], [(k[0] + 1) * cellSize, hi + 1, (k[1] + 1) * cellSize]);
-        immutable ext = asJson ? "scene.json" : "gesc";
+        immutable ext = asJson ? "dfscene" : "gesc";
         immutable path = buildPath(outDir, format("chunk_%s_%s.%s", k[0], k[1], ext));
         if (asJson)
             saveSceneFile(path, c);
@@ -199,7 +199,7 @@ int split(string inPath, string outDir, float cellSize, int level, bool asJson) 
     root.settings = src.settings;
     root.hasChunkManifest = true;
     root.chunkManifest = manifest;
-    saveSceneFile(buildPath(outDir, "world.scene.json"), root);
+    saveSceneFile(buildPath(outDir, "world.dfscene"), root);
     writefln("%s entities -> %s chunks (%s bytes total)", src.entities.length, keys.length, totalBytes);
     return 0;
 }

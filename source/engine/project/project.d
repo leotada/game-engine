@@ -11,7 +11,7 @@ import engine.core.log : info, warn, err;
 struct ProjectConfig {
     string name = "MyGame";
     string engineVersion = "0.1.0";
-    string startScene = "assets/scenes/arena_01.scene.json";
+    string startScene = "assets/scenes/arena_01.dfscene";
     string compiler = "dmd";
 }
 

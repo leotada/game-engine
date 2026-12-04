@@ -64,12 +64,8 @@ int main(string[] args) {
     if (!parseArgs(args, opts))
         return 2;
 
-    if (opts.scenePath.length == 0) {
-        if (exists("assets/scenes/arena_01.dfscene"))
-            opts.scenePath = "assets/scenes/arena_01.dfscene";
-        else
-            opts.scenePath = "assets/scenes/arena_01.scene.json";
-    }
+    if (opts.scenePath.length == 0)
+        opts.scenePath = "assets/scenes/arena_01.dfscene";
 
     if (opts.simMode && (!opts.ipcEnabled || opts.batchSimRequested))
         return runSimMode(opts);

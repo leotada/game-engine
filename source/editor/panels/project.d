@@ -153,7 +153,7 @@ struct ProjectPanel {
             rowStyle.backgroundColor = (selectedItem == item.fullPath) ? theme.colors.bgActive : theme.colors.bgBase;
 
             UiNodeId row = ui.createNode(fileList, rowStyle);
-            // Index tag. The editor opens a row when its path ends in .scene.json.
+            // Index tag. The editor opens a row when its path ends in .dfscene.
             ui.get(row).customTag = 0xB200_0000 | cast(uint) idx;
 
             char[96] nameBuf;

@@ -3,6 +3,7 @@
 module engine.meshopt.codec.filter;
 
 import engine.meshopt.internal.bits : bitsFloat, floatBits;
+import engine.meshopt.math_compat : libmPtr;
 import engine.meshopt.quantize : quantizeSnorm, quantizeUnorm;
 import engine.meshopt.types : EncodeExpMode;
 
@@ -10,14 +11,12 @@ import engine.meshopt.types : EncodeExpMode;
 
 private float libmFabs(float x) pure nothrow @nogc @trusted {
     import core.stdc.math : fabsf;
-    alias F = float function(float) pure nothrow @nogc @trusted;
-    return (cast(F) &fabsf)(x);
+    return (cast(float function(float) pure nothrow @nogc @trusted) libmPtr!fabsf)(x);
 }
 
 private float libmSqrt(float x) pure nothrow @nogc @trusted {
     import core.stdc.math : sqrtf;
-    alias F = float function(float) pure nothrow @nogc @trusted;
-    return (cast(F) &sqrtf)(x);
+    return (cast(float function(float) pure nothrow @nogc @trusted) libmPtr!sqrtf)(x);
 }
 
 private int optlog2(float v) pure nothrow @nogc {

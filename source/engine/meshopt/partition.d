@@ -3,6 +3,7 @@
 module engine.meshopt.partition;
 
 import engine.meshopt.internal.sort : GroupOrder, heapPop, heapPush;
+import engine.meshopt.math_compat : libmPtr;
 import engine.meshopt.scratch : MeshoptScratch, defaultScratch;
 import engine.meshopt.types : FloatStream;
 
@@ -15,8 +16,7 @@ private enum int kMergeDepthCutoff = 40;
 
 private float sqrtF(float x) nothrow @nogc @trusted {
     import core.stdc.math : sqrtf;
-    alias F = float function(float) nothrow @nogc @trusted;
-    return (cast(F) &sqrtf)(x);
+    return (cast(float function(float) nothrow @nogc @trusted) libmPtr!sqrtf)(x);
 }
 
 private float[3] load3(FloatStream positions, size_t i) pure nothrow @nogc {

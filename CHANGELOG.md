@@ -7,8 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Nested objects and arrays in KDL `component` blocks (`engine.scene.scene_kdl_json`).**
+  - Extended `parseComponentNode` / `buildComponentNode` (`engine.scene.scene_kdl`) via
+    `engine.scene.scene_kdl_json` to support nested JSON objects (`key prop=val ...`) and arrays
+    (`key { item ... }`, including empty arrays, scalar arrays, object arrays, and nested arrays)
+    while keeping top-level scalars and 2–4 numeric tuples inline.
+- **Windows cross-compilation & Wine runtime fixes (`bindings.sdl3`, `bindings.wgpu`, `engine.gpu.context`, `engine.hotreload.shader_source`, `engine.meshopt.math_compat`).**
+  - Fixed `SDL_PROP_WINDOW_WIN32_HINSTANCE_POINTER` (`"SDL.window.win32.instance"`), normalized `\\`
+    separators in `getEmbeddedShaderSource`, added `engine.meshopt.math_compat.libmPtr` for
+    DMD/Linux and LDC/Windows `core.stdc.math` parity, and added Windows `WGPU_BACKEND` / Wine
+    Vulkan preference plus `WGPU_LOG` callback hooks (`wgpuSetLogCallback` / `wgpuSetLogLevel`).
+
 ### Changed
 
+- **`.dfscene` defaults across export, CLI tools, and editor (`ExportPipeline`, `export_main`, `player_main`, `gesc_main`, `editor_app`, `project_manager`, `ProjectConfig`, `scene_picker`, `demo/editor`).**
+  - Updated default scene paths and `isChunkPakPath` / `SCENE_SUFFIX` from `.scene.json` to
+    `.dfscene` (with `export_main` usage text updated to `GEPK v2`).
+- **`Light.range` `@attrRange` disambiguation (`engine.scene.light`).**
+  - Aliased `engine.reflect.attrs : attrRange = range` so `@attrRange(...)` UDAs do not collide
+    with `Light.range`.
 - **`GEPK` v2 per-entry zstd asset pak compression (`engine.assets.pak`, `tools/pak_main.d`, `ExportPipeline`).**
   - Replaced `GEPK` v1 with `GEPK` v2 (`GEPK_VERSION = 2`, 40-byte `PakEntry` records storing
     `PakCompression.stored` / `PakCompression.zstd`, original `size`, and `packedSize`).

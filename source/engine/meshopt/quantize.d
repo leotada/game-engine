@@ -4,31 +4,28 @@ module engine.meshopt.quantize;
 
 import core.math : fabs;
 import engine.meshopt.internal.bits : bitsFloat, floatBits;
+import engine.meshopt.math_compat : libmPtr;
 
 @safe:
 
 private float libmFloor(float x) pure nothrow @nogc @trusted {
     import core.stdc.math : floorf;
-    alias F = float function(float) pure nothrow @nogc @trusted;
-    return (cast(F) &floorf)(x);
+    return (cast(float function(float) pure nothrow @nogc @trusted) libmPtr!floorf)(x);
 }
 
 private float libmCeil(float x) pure nothrow @nogc @trusted {
     import core.stdc.math : ceilf;
-    alias F = float function(float) pure nothrow @nogc @trusted;
-    return (cast(F) &ceilf)(x);
+    return (cast(float function(float) pure nothrow @nogc @trusted) libmPtr!ceilf)(x);
 }
 
 private float libmFrexp(float x, out int exp) pure nothrow @nogc @trusted {
     import core.stdc.math : frexpf;
-    alias F = float function(float, int*) pure nothrow @nogc @trusted;
-    return (cast(F) &frexpf)(x, &exp);
+    return (cast(float function(float, int*) pure nothrow @nogc @trusted) libmPtr!frexpf)(x, &exp);
 }
 
 private float libmLdexp(float x, int exp) pure nothrow @nogc @trusted {
     import core.stdc.math : ldexpf;
-    alias F = float function(float, int) pure nothrow @nogc @trusted;
-    return (cast(F) &ldexpf)(x, exp);
+    return (cast(float function(float, int) pure nothrow @nogc @trusted) libmPtr!ldexpf)(x, exp);
 }
 
 private float floorF(float x) pure nothrow @nogc {
