@@ -123,13 +123,19 @@ string[] normalizeDiagnostics(string output, string repoRoot = null) @trusted {
             continue;
         }
 
-        if (trimmed.startsWith("lint: GC-safe") || trimmed.startsWith("lint: ") && trimmed.endsWith("violation(s)")) {
+        if (trimmed.startsWith("lint: GC-safe")
+            || (trimmed.startsWith("lint: ") && (trimmed.endsWith("violation(s)") || trimmed.canFind("error(s)")))) {
             continue;
         }
 
         if (auto m = matchFirst(rawLine, lintLineRe)) {
             immutable file = toRepoRelPath(m[1].idup, repoRoot);
-            lines ~= format("%s:%s: [lint] %s", file, m[2], m[3].strip());
+            immutable msg = m[3].strip();
+            if (msg.startsWith("[")) {
+                lines ~= format("%s:%s: %s", file, m[2], msg);
+            } else {
+                lines ~= format("%s:%s: [lint] %s", file, m[2], msg);
+            }
             continue;
         }
     }
@@ -244,6 +250,13 @@ string jsonEscape(scope const(char)[] s) pure @safe {
     auto lintDiags = normalizeDiagnostics(lintSample);
     assert(lintDiags.length == 1);
     assert(lintDiags[0] == "source/engine/foo.d:19: [lint] struct Foo has GC-traced field `string name`");
+
+    immutable structuredLint =
+        "source/engine/bad.d:4: [missing-safe] module must declare top-level `@safe:`\n" ~
+        "lint: 1 error(s), 0 warning(s) (12ms)\n";
+    auto sDiags = normalizeDiagnostics(structuredLint);
+    assert(sDiags.length == 1);
+    assert(sDiags[0] == "source/engine/bad.d:4: [missing-safe] module must declare top-level `@safe:`");
 }
 
 @("util: isLinkerOrNativeError distinguishes linker failures from compile errors")

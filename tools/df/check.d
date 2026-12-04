@@ -15,6 +15,7 @@ import tools.df.util;
 
 struct CheckOptions {
     string target;
+    string[] rules;
     bool lintOnly = false;
     bool runAll = false;
     bool jsonOutput = false;
@@ -32,6 +33,13 @@ int runCheckCommand(const(string)[] args) @trusted {
             opts.runAll = true;
         } else if (a == "--json") {
             opts.jsonOutput = true;
+        } else if (a.startsWith("--rule=")) {
+            immutable rid = a["--rule=".length .. $];
+            if (rid.length == 0) {
+                stderr.writeln("df check: empty value for --rule=");
+                return 2;
+            }
+            opts.rules ~= rid;
         } else if (a.startsWith("-")) {
             stderr.writefln("df check: unknown flag `%s`", a);
             return 2;
@@ -50,8 +58,8 @@ int runCheckCommand(const(string)[] args) @trusted {
     string[] errors;
     bool lintClean = true;
 
-    // 1. Run GC-safety lint (building dawnforge-lint only when missing/stale).
-    auto lintErrors = runLint(repoRoot);
+    // 1. Run automated guardrail lint (building dawnforge-lint only when missing/stale).
+    auto lintErrors = runLint(repoRoot, opts.rules);
     if (lintErrors.length > 0) {
         lintClean = false;
         errors ~= lintErrors;
@@ -121,7 +129,7 @@ private string formatJsonErrors(const(string)[] errors) @safe {
     return outStr;
 }
 
-private string[] runLint(string repoRoot) @trusted {
+private string[] runLint(string repoRoot, const(string)[] rules = null) @trusted {
     immutable lintBin = buildNormalizedPath(repoRoot, "dawnforge-lint");
     immutable lintSrc = buildNormalizedPath(repoRoot, "tools", "lint.d");
 
@@ -140,7 +148,11 @@ private string[] runLint(string repoRoot) @trusted {
         }
     }
 
-    auto res = runProcess([lintBin], null, repoRoot);
+    string[] cmd = [lintBin, "--quiet"];
+    foreach (r; rules) {
+        cmd ~= "--rule=" ~ r;
+    }
+    auto res = runProcess(cmd, null, repoRoot);
     if (res.exitCode == 0) return null;
     auto diags = normalizeDiagnostics(res.stdoutText ~ "\n" ~ res.stderrText, repoRoot);
     return diags.length > 0 ? diags : ["tools/lint.d:1: lint failed"];
