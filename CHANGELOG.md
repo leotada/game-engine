@@ -9,6 +9,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Code-first content primitives & named presets (`AI-5`).**
+  - Extracted pure-CPU `MaterialFlags` and `MaterialParams` into `engine.graphics.material_params`
+    (re-exported by `engine.graphics.material`) and expanded `engine.graphics.material_presets`
+    with 24 named OpenPBR presets (`matte_white`, `clay_proto`, `concrete`, `concrete_wet`,
+    `asphalt`, `brick`, `wood_oak`, `wood_painted`, `brushed_steel`, `chrome`, `copper`, `gold`,
+    `plastic_matte`, `plastic_gloss`, `rubber`, `glass_clear`, `glass_frosted`, `foliage`,
+    `emissive_warm`, `emissive_cyan`, plus `dry_stone`, `wet_stone`, `moss_stone`,
+    `submerged_stone`) and `@nogc pure nothrow` lookup (`materialPresetByName`,
+    `materialPresetNames`, `allMaterialPresets`).
+  - Added `engine.graphics.arch_shape_spec` (`proc://` URI codec + analytic `Aabb` bounds) and
+    `engine.graphics.arch_shapes` (`beveledBox`, `ramp`, `stairs`, `pillar`, `arch`, `hollowRoom`
+    returning `MeshData`, `Aabb`, and Box3D convex hull points).
+  - Added `engine.scene.lighting_presets` (`day_clear`, `golden_hour`, `overcast`, `night_moon`,
+    `studio_neutral`) with `LightingPreset` POD, `lightingPresetByName`, and
+    `applyLightingPresetToScene`.
+  - Wired named material/lighting presets and `proc://` architectural shapes into
+    `WorldBuilder` / `EntityBuilder`, `SceneRenderer` (OpenPBR `MaterialOverride` cache,
+    `proc://` `TexMesh` cache, gradient IBL), `PhysicsSimSession` (`triangleMesh`/`convexHull`
+    for `proc://`), `GameApp.applyLightingPreset`, `scene_kdl.d` / `scene_file.d` / `scene_load.d`,
+    and `WorldOracle` (validating `proc://` URIs and ignoring `hollowRoom` open interiors).
+  - Added `df asset presets` and `df asset blender` (`tools/df/asset_cmd.d`) plus
+    `assets/scenes/proto_room.dfscene` demonstrating a zero-GLB architectural room in `df sim`.
+
 - **Headless simulation & Textual World Oracle (`AI-4`).**
   - Added `engine.devtools.world_oracle` (`inspectWorld`, `formatOracleText`, `formatOracleJson`,
     `buildShotCamera`) computing world AABBs, near-plane-clipped frustum visibility & viewport
