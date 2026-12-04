@@ -323,6 +323,7 @@ bakePbrMapsFromHeightField(h, S, bakeDesc, albedo, normal, orm);
 
 - The 3 km demo stays at 5 or fewer terrain draws and 0 GC bytes per frame (`dub run --config=outdoor -- --headless-frames=600 --assert-no-gc`).
 - `chunkCells` ≤ 128 keeps the indices 16-bit. Up to 8 layers are supported.
+- **Runtime quality:** `TerrainRenderer.setQuality(gpu, TerrainQuality)` updates `castShadows`, `antiTiling`, `triplanar`, `macroVariation`, `lodScale`, `maxDistance`, and `maxAnisotropy` at runtime without recreating the renderer.
 - Brush editing, holes and runtime height edits are out of scope here (roadmap item #7, terrain and water editor).
 
 See also: [graphics/open-world-and-outdoor.md](graphics/open-world-and-outdoor.md) · [game-development-guide.md § 3.7](game-development-guide.md#37-outdoor-scenes-terrain-sky-weather-and-decals).

@@ -298,6 +298,12 @@ Transform hierarchy for composite objects (solar systems, body + limbs, cockpit 
 
 All controllers update the internal `Camera` via `lookAt` — they are controllers, not cameras themselves.
 
+## GPU Backend Fallback, Adapter Info & Render Scale
+
+- **Windows backend fallback (`engine.gpu.context`):** When `DAWNFORGE_WGPU_BACKEND` is unset on Windows, `GpuContext` tries `DX12 → OpenGL → Vulkan → default` instead of requiring Vulkan (avoiding broken Vulkan drivers on pre-Skylake Intel HD GPUs). Set `DAWNFORGE_WGPU_BACKEND=dx12|gl|vulkan|metal` to force a backend.
+- **Adapter inspection:** `app.gpu.adapterInfo()` returns a POD `AdapterInfo` with `device()`, `vendor()`, `backendName()`, `isIntegrated()`, and `isSoftware()`.
+- **Internal 3D resolution scale:** `app.setRenderScale(float)` (clamped to `0.5..1.0`) scales scene and post-processing targets while keeping UI (`UiBatchRenderer`) and swapchain presentation at native output resolution.
+
 `OrbitCamera` options: `minDistance` / `maxDistance`, `minPitch` / `maxPitch` (keep the view above ground or water), `wheelZoomSpeed` (0 = wheel ignored) and `dragToRotate` (rotate only while a mouse button is held, for windowed apps without a captured mouse).
 
 ## Audio
