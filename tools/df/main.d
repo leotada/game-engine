@@ -4,8 +4,9 @@ module tools.df.main;
 import std.stdio : stderr, writeln, writefln;
 import tools.df.api_index : runApiCommand;
 import tools.df.check : runCheckCommand;
-import tools.df.shader_cmd : runShaderCommand;
 import tools.df.scene_cmd : runSceneCommand;
+import tools.df.shader_cmd : runShaderCommand;
+import tools.df.sim_cmd : runSimCommand;
 
 @safe:
 
@@ -31,8 +32,7 @@ version (unittest) {
             case "shader":
                 return runShaderCommand(rest);
             case "sim":
-                errLine("df sim: planned in Phase AI-4 (headless simulation & Textual World Oracle)");
-                return 2;
+                return runSimCommand(rest);
             case "asset":
                 errLine("df asset: planned in Phase AI-2/AI-5");
                 return 2;
@@ -69,9 +69,11 @@ Usage:
       Validate, format, and inspect KDL *.dfscene scenes and reflection schema.
   df shader check [paths...] [-D <NAME>] [--json]
       Preprocess and validate WGSL shaders offline via headless WGPU.
+  df sim [--scene=<path>] [--frames=<N>] [--inspect-at=<f0,f1>] [--shot-at=<f>] ...
+      Run deterministic headless simulation with Textual World Oracle & contact sheets.
   df help
       Show this help message.
 
-Planned commands: sim (AI-4), live (AI-8).`
+Planned commands: live (AI-8).`
     );
 }
