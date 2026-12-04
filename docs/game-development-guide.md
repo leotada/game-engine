@@ -859,9 +859,11 @@ dub run --config=anim-viewer         # Skeletal animation + GPU skinning viewer
 dub run --config=pong3d              # Box3D physics demo
 dub run --config=golf                # Drag + Magnus lift + wind physics demo
 dub run --config=gamepad             # SDL3 gamepad & Xbox trigger rumble monitor
-dub run --config=lint                # GC-safe storage static lint
+dub run --config=lint                # Automated engine guardrails (9 rules; --rule=<id>, --quiet, --json)
 dub test --config=library            # Engine unit test suite
 ```
+
+> **Guardrail suppressions:** `tools/lint.d` (also invoked by `df check [--rule=<id>]`) enforces GC storage safety, `@safe:`, editor/runtime isolation, C binding style, hotpath `format()` bans, file line caps, `docs/README.md` catalog sync, and `meshopt` determinism. Intentional exceptions require `// lint:allow(<rule-id>): <reason>`.
 
 ### 14.2 External DUB Dependency
 

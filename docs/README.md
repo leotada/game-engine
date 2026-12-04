@@ -22,7 +22,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | 2D sprites, 2D camera | guide §5 | `engine/graphics/sprite.d` |
 | UI widgets, fonts, docking | guide §6, [editor-guide.md](editor-guide.md) | `engine/ui/`, `engine/gpu/text.d` |
 | ECS, components, systems | guide §7, [why-this-is-fast.md](why-this-is-fast.md) | `engine/ecs/` |
-| GC rules, `Pod!T`, `Handle!T`, `StringId`, `FrameArena` | [gc-policy.md](gc-policy.md) | `engine/core/` (`pod.d`, `handle.d`, `strings.d`, `arena.d`), `tools/lint.d` |
+| GC rules & automated guardrails (9 rules), `Pod!T`, `Handle!T`, `StringId`, `FrameArena` | [gc-policy.md](gc-policy.md) | `engine/core/` (`pod.d`, `handle.d`, `strings.d`, `arena.d`), `tools/lint.d` |
 | steadygc (`symgc`) collector | [symgc-multiplatform-integration.md](symgc-multiplatform-integration.md) | `engine/core/gc.d`, `vendor/symgc/` |
 | Jobs, clock, tweens, timers | guide §7.3, §9 | `engine/core/jobs.d`, `clock.d`, `tween.d` |
 | Input, gamepads, action maps | guide §8 | `engine/platform/` |
@@ -126,7 +126,7 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | Doc | ~tok | Status | Scope |
 |:---|---:|:---|:---|
 | [roadmap.md](roadmap.md) | 3k | Active | Backlog, priorities, implementation order |
-| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-5` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, presets & arch shapes, guardrails (#15) |
+| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-6` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, presets & arch shapes, guardrails (#15) |
 | [plan-split-screen.md](plan-split-screen.md) | 8k | Pending | Split-screen co-op: multi-viewport rendering + gamepads (#11) |
 | [plan-parallel-ecs.md](plan-parallel-ecs.md) | 1k | Pending | Parallel system scheduler (#9) |
 | [plan-networking.md](plan-networking.md) | 2k | Pending | Multiplayer primitives, platform connectors (#10) |

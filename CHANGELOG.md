@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Automated guardrails (`tools/lint.d` expansion, `AI-6`).**
+  - Refactored `tools/lint.d` into a structured 9-rule static guardrail runner emitting
+    `path:line: [rule-id] message` diagnostics with `--rule=<id>`, `--list-rules`, `--quiet`/`-q`,
+    `--json`, `--strict`, `// lint:allow(<rule-id>): <reason>` suppressions, and self-tests.
+  - Added 7 new rules alongside `gc-traced-field` and `no-direct-gc-control`: `missing-safe`,
+    `no-editor-in-runtime`, `binding-const-ptr`, `no-format-in-hotpath`, `max-file-lines` (with
+    grandfathered `LEGACY_LINE_LIMITS` caps for 39 existing >650-line files), `docs-catalog-sync`
+    (respecting `.gitignore` / `.git/info/exclude`), and `meshopt-no-std-math`.
+  - Integrated structured `[rule-id]` diagnostics and `--rule=<id>` passthrough into `df check`.
+
 - **Code-first content primitives & named presets (`AI-5`).**
   - Extracted pure-CPU `MaterialFlags` and `MaterialParams` into `engine.graphics.material_params`
     (re-exported by `engine.graphics.material`) and expanded `engine.graphics.material_presets`
