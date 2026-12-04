@@ -12,9 +12,13 @@ import std.file : exists, readText, write;
 import std.json : JSONValue;
 import std.math : floor;
 
+import engine.graphics.arch_shape_spec : ArchShapeSpec, isProcShapeUri, parseArchShapeUri;
+import engine.graphics.material_params : MaterialParams;
+import engine.graphics.material_presets : materialPresetByName;
 import engine.reflect.attrs : attrRange = range, choices;
 import engine.reflect.schema;
 import engine.scene.kdl : SourceSpan;
+import engine.scene.lighting_presets : LightingPreset, lightingPresetByName;
 import engine.scene.scene_kdl : parseSceneKdl, parseSceneKdlWithSpans, sceneToKdl,
     SceneKdlParseResult, SceneSourceMap;
 
@@ -84,6 +88,8 @@ struct SceneVisualData {
 
 struct SceneMaterialData {
     string preset;
+    /// Transient parse flag: true when `preset` already seeded the fields below.
+    bool presetApplied = false;
     @attrRange(0, 1) float[3] baseColor = [1.0f, 1.0f, 1.0f];
     @attrRange(0, 1) float    baseWeight = 1.0f;
     @attrRange(0, 1) float    baseMetalness = 0.0f;
@@ -353,12 +359,21 @@ SceneValidationResult validateScene(
     uint dirSh, pointSh, spotSh;
     bool[uint] seenIds;
 
-    if (scene.settings.lightingPreset.length > 0 && !isValidPresetId(scene.settings.lightingPreset)) {
-        result.errors ~= SceneValidationIssue(
-            SceneValidationCode.invalidEnum,
-            "scene lighting preset '" ~ scene.settings.lightingPreset ~ "' must match [A-Za-z0-9_-]+",
-            0,
-            lookupEntitySpan(spans, 0, "lighting"));
+    if (scene.settings.lightingPreset.length > 0) {
+        LightingPreset lp;
+        if (!isValidPresetId(scene.settings.lightingPreset)) {
+            result.errors ~= SceneValidationIssue(
+                SceneValidationCode.invalidEnum,
+                "scene lighting preset '" ~ scene.settings.lightingPreset ~ "' must match [A-Za-z0-9_-]+",
+                0,
+                lookupEntitySpan(spans, 0, "lighting"));
+        } else if (!lightingPresetByName(scene.settings.lightingPreset, lp)) {
+            result.errors ~= SceneValidationIssue(
+                SceneValidationCode.invalidEnum,
+                "unknown lighting preset '" ~ scene.settings.lightingPreset ~ "' (run 'df asset presets')",
+                0,
+                lookupEntitySpan(spans, 0, "lighting"));
+        }
     }
 
     if (scene.settings.hasFog) {
@@ -392,10 +407,20 @@ SceneValidationResult validateScene(
                     }
                 }
             }
-            if (e.visual.hasAsset && checkAssetFiles && e.visual.asset >= 0
+            if (e.visual.hasAsset && e.visual.asset >= 0
                     && e.visual.asset < cast(int) scene.strings.length) {
                 immutable path = scene.strings[e.visual.asset];
-                if (path.length && !exists(path)) {
+                if (isProcShapeUri(path)) {
+                    ArchShapeSpec spec;
+                    string procErr;
+                    if (!parseArchShapeUri(path, spec, procErr)) {
+                        result.errors ~= SceneValidationIssue(
+                            SceneValidationCode.invalidEnum,
+                            "invalid procedural shape URI '" ~ path ~ "': " ~ procErr,
+                            e.id,
+                            lookupEntitySpan(spans, e.id, "visual.asset"));
+                    }
+                } else if (checkAssetFiles && path.length && !exists(path)) {
                     result.errors ~= SceneValidationIssue(
                         SceneValidationCode.missingAsset,
                         "missing asset '" ~ path ~ "'",
@@ -635,12 +660,21 @@ private void validateMaterialData(
     scope const(SceneSourceMap)* spans,
     ref SceneValidationResult result
 ) {
-    if (m.preset.length > 0 && !isValidPresetId(m.preset)) {
-        result.errors ~= SceneValidationIssue(
-            SceneValidationCode.invalidEnum,
-            "material.preset '" ~ m.preset ~ "' must match [A-Za-z0-9_-]+",
-            entityId,
-            lookupEntitySpan(spans, entityId, "material.preset"));
+    if (m.preset.length > 0) {
+        MaterialParams mp;
+        if (!isValidPresetId(m.preset)) {
+            result.errors ~= SceneValidationIssue(
+                SceneValidationCode.invalidEnum,
+                "material.preset '" ~ m.preset ~ "' must match [A-Za-z0-9_-]+",
+                entityId,
+                lookupEntitySpan(spans, entityId, "material.preset"));
+        } else if (!materialPresetByName(m.preset, mp)) {
+            result.errors ~= SceneValidationIssue(
+                SceneValidationCode.invalidEnum,
+                "unknown material preset '" ~ m.preset ~ "' (run 'df asset presets')",
+                entityId,
+                lookupEntitySpan(spans, entityId, "material.preset"));
+        }
     }
     checkVec3Field(schema, "Material", "baseColor", m.baseColor, entityId, "material.baseColor", spans, result);
     checkFloatField(schema, "Material", "baseWeight", m.baseWeight, entityId, "material.baseWeight", spans, result);

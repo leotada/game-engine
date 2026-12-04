@@ -14,6 +14,7 @@ import engine.core.strings : StringId;
 import engine.ecs.store : EntityId, noEntity;
 import engine.ecs.world : World;
 import engine.graphics.lod : selectLod;
+import engine.graphics.material_params : MaterialParams;
 import engine.math.mat : Mat4;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
@@ -117,6 +118,91 @@ struct MaterialOverride {
 }
 
 static assert(isPod!MaterialOverride);
+
+/// Convert OpenPBR `MaterialParams` into an active `MaterialOverride` component.
+MaterialOverride materialOverrideFromParams(ref const MaterialParams p) pure nothrow @nogc {
+    MaterialOverride m;
+    m.baseColor = p.baseColor;
+    m.baseWeight = p.baseWeight;
+    m.baseMetalness = p.baseMetalness;
+    m.baseDiffuseRoughness = p.baseDiffuseRoughness;
+    m.specularWeight = p.specularWeight;
+    m.specularRoughness = p.specularRoughness;
+    m.specularColor = p.specularColor;
+    m.specularIor = p.specularIor;
+    m.specularAnisotropy = p.specularAnisotropy;
+    m.coatWeight = p.coatWeight;
+    m.coatColor = p.coatColor;
+    m.coatRoughness = p.coatRoughness;
+    m.coatIor = p.coatIor;
+    m.coatDarkening = p.coatDarkening;
+    m.fuzzWeight = p.fuzzWeight;
+    m.fuzzColor = p.fuzzColor;
+    m.fuzzRoughness = p.fuzzRoughness;
+    m.thinFilmWeight = p.thinFilmWeight;
+    m.thinFilmThickness = p.thinFilmThickness;
+    m.thinFilmIor = p.thinFilmIor;
+    m.emissionColor = p.emissionColor;
+    m.emissionLuminance = p.emissionLuminance;
+    m.geometryOpacity = p.geometryOpacity;
+    m.anisotropyRotation = p.anisotropyRotation;
+    m.thinFilmThicknessMin = p.thinFilmThicknessMin;
+    m.transmissionColor = p.transmissionColor;
+    m.transmissionWeight = p.transmissionWeight;
+    m.transmissionDepth = p.transmissionDepth;
+    m.transmissionDispersion = p.transmissionDispersion;
+    m.transmissionThickness = p.transmissionThickness;
+    m.subsurfaceWeight = p.subsurfaceWeight;
+    m.subsurfaceColor = p.subsurfaceColor;
+    m.subsurfaceRadius = p.subsurfaceRadius;
+    m.subsurfaceRadiusScale = p.subsurfaceRadiusScale;
+    m.subsurfaceAnisotropy = p.subsurfaceAnisotropy;
+    m.flags = p.flags;
+    m.active = 1;
+    return m;
+}
+
+/// Convert a `MaterialOverride` component into GPU-ready OpenPBR `MaterialParams`.
+MaterialParams materialParamsFromOverride(ref const MaterialOverride m) pure nothrow @nogc {
+    MaterialParams p;
+    p.baseColor = m.baseColor;
+    p.baseWeight = m.baseWeight;
+    p.baseMetalness = m.baseMetalness;
+    p.baseDiffuseRoughness = m.baseDiffuseRoughness;
+    p.specularWeight = m.specularWeight;
+    p.specularRoughness = m.specularRoughness;
+    p.specularColor = m.specularColor;
+    p.specularIor = m.specularIor;
+    p.specularAnisotropy = m.specularAnisotropy;
+    p.coatWeight = m.coatWeight;
+    p.coatColor = m.coatColor;
+    p.coatRoughness = m.coatRoughness;
+    p.coatIor = m.coatIor;
+    p.coatDarkening = m.coatDarkening;
+    p.fuzzWeight = m.fuzzWeight;
+    p.fuzzColor = m.fuzzColor;
+    p.fuzzRoughness = m.fuzzRoughness;
+    p.thinFilmWeight = m.thinFilmWeight;
+    p.thinFilmThickness = m.thinFilmThickness;
+    p.thinFilmIor = m.thinFilmIor;
+    p.emissionColor = m.emissionColor;
+    p.emissionLuminance = m.emissionLuminance;
+    p.geometryOpacity = m.geometryOpacity;
+    p.anisotropyRotation = m.anisotropyRotation;
+    p.thinFilmThicknessMin = m.thinFilmThicknessMin;
+    p.transmissionColor = m.transmissionColor;
+    p.transmissionWeight = m.transmissionWeight;
+    p.transmissionDepth = m.transmissionDepth;
+    p.transmissionDispersion = m.transmissionDispersion;
+    p.transmissionThickness = m.transmissionThickness;
+    p.subsurfaceWeight = m.subsurfaceWeight;
+    p.subsurfaceColor = m.subsurfaceColor;
+    p.subsurfaceRadius = m.subsurfaceRadius;
+    p.subsurfaceRadiusScale = m.subsurfaceRadiusScale;
+    p.subsurfaceAnisotropy = m.subsurfaceAnisotropy;
+    p.flags = m.flags;
+    return p;
+}
 
 /// Motion type for scene physics (maps to Box3D body types).
 enum PhysicsMotion : uint {

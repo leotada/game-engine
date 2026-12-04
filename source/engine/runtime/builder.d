@@ -6,16 +6,22 @@ module engine.runtime.builder;
 
 import std.math : abs;
 
+import engine.core.log : warn;
 import engine.core.strings : StringId;
 import engine.ecs.store : EntityId, noEntity;
-import engine.graphics.material_presets :
-    dryStoneParams, mossSurfaceParams, submergedSurfaceParams, wetSurfaceParams;
+import engine.graphics.arch_shape_spec :
+    ArchShapeSpec, archShapeSpecHalfExtents, formatArchShapeUri,
+    makeArchSpec, makeBeveledBoxSpec, makeHollowRoomSpec, makePillarSpec,
+    makeRampSpec, makeStairsSpec;
+import engine.graphics.material_params : MaterialParams;
+import engine.graphics.material_presets : materialPresetByName;
 import engine.math.mat : Mat4;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.runtime.components :
     Camera3D, MaterialOverride, Name, Parent, PhysicsBody, PhysicsMotion,
-    PhysicsShapeKind, SourceOrigin, Visual, VisualKind, defaultHalfExtents;
+    PhysicsShapeKind, SourceOrigin, Visual, VisualKind, defaultHalfExtents,
+    materialOverrideFromParams;
 import engine.scene.graph : Transform;
 import engine.scene.light : Light, LightType;
 
@@ -284,6 +290,50 @@ struct EntityBuilder(W) {
         return this;
     }
 
+    /// Attach a procedural chamfered box visual (`proc://beveled_box?...`).
+    EntityBuilder!W beveledBox(Vec3 size, float bevel = 0.03f) return scope @trusted {
+        return setProcShape(makeBeveledBoxSpec(size, bevel));
+    }
+
+    /// Attach a procedural chamfered box visual (`proc://beveled_box?...`).
+    EntityBuilder!W beveledBox(float sx, float sy, float sz, float bevel = 0.03f) return scope @trusted {
+        return setProcShape(makeBeveledBoxSpec(Vec3(sx, sy, sz), bevel));
+    }
+
+    /// Attach a procedural wedge ramp visual (`proc://ramp?...`).
+    EntityBuilder!W ramp(float width, float height, float length) return scope @trusted {
+        return setProcShape(makeRampSpec(width, height, length));
+    }
+
+    /// Attach a procedural flight of stairs visual (`proc://stairs?...`).
+    EntityBuilder!W stairs(float width, float height, float depth, uint steps) return scope @trusted {
+        return setProcShape(makeStairsSpec(width, height, depth, steps));
+    }
+
+    /// Attach a procedural architectural pillar visual (`proc://pillar?...`).
+    EntityBuilder!W pillar(float radius, float height, uint segments = 16, float capHeight = 0.15f) return scope @trusted {
+        return setProcShape(makePillarSpec(radius, height, segments, capHeight));
+    }
+
+    /// Attach a procedural semicircular archway visual (`proc://arch?...`).
+    EntityBuilder!W arch(float span, float height, float depth, float thickness, uint segments = 12) return scope @trusted {
+        return setProcShape(makeArchSpec(span, height, depth, thickness, segments));
+    }
+
+    /// Attach a procedural hollow room with doorway visual (`proc://hollow_room?...`).
+    EntityBuilder!W hollowRoom(Vec3 innerSize, float wallThickness, float doorWidth = 1.4f, float doorHeight = 2.4f) return scope @trusted {
+        return setProcShape(makeHollowRoomSpec(innerSize, wallThickness, doorWidth, doorHeight));
+    }
+
+    private EntityBuilder!W setProcShape(in ArchShapeSpec spec) return scope @trusted {
+        Visual v;
+        v.kind = VisualKind.mesh;
+        v.localHalfExtents = archShapeSpecHalfExtents(spec);
+        v.assetPath = _world.strings.intern(formatArchShapeUri(spec));
+        _world.set(_id, v);
+        return this;
+    }
+
     // -----------------------------------------------------------------------
     // Materials
     // -----------------------------------------------------------------------
@@ -321,41 +371,17 @@ struct EntityBuilder(W) {
         return this;
     }
 
-    /// Apply a named material preset (full preset catalog wired in AI-5; maps built-in presets + fallback).
+    /// Apply a named OpenPBR material preset (`engine.graphics.material_presets`).
     EntityBuilder!W materialPreset(string presetName) return scope @trusted {
-        MaterialOverride m;
-        if (presetName == "dry_stone") {
-            auto p = dryStoneParams();
-            m.baseColor = p.baseColor;
-            m.baseDiffuseRoughness = p.baseDiffuseRoughness;
-            m.specularRoughness = p.specularRoughness;
-            m.specularIor = p.specularIor;
-        } else if (presetName == "wet_stone") {
-            auto p = wetSurfaceParams(dryStoneParams());
-            m.baseColor = p.baseColor;
-            m.specularRoughness = p.specularRoughness;
-            m.coatWeight = p.coatWeight;
-            m.coatRoughness = p.coatRoughness;
-            m.coatIor = p.coatIor;
-        } else if (presetName == "moss_stone") {
-            auto p = mossSurfaceParams(dryStoneParams());
-            m.baseColor = p.baseColor;
-            m.specularRoughness = p.specularRoughness;
-            m.fuzzWeight = p.fuzzWeight;
-            m.fuzzColor = p.fuzzColor;
-        } else if (presetName == "submerged_stone") {
-            auto p = submergedSurfaceParams(dryStoneParams());
-            m.baseColor = p.baseColor;
-            m.specularRoughness = p.specularRoughness;
-            m.coatWeight = p.coatWeight;
-        } else if (presetName == "brushed_steel") {
-            m.baseColor = [0.76f, 0.78f, 0.80f];
-            m.baseMetalness = 0.9f;
-            m.specularRoughness = 0.35f;
-        } else {
-            m.baseColor = [0.65f, 0.65f, 0.65f];
-            m.specularRoughness = 0.5f;
+        MaterialParams p;
+        if (materialPresetByName(presetName, p)) {
+            _world.set(_id, materialOverrideFromParams(p));
+            return this;
         }
+        warn("WorldBuilder: unknown material preset '", presetName, "'; using neutral grey");
+        MaterialOverride m;
+        m.baseColor = [0.65f, 0.65f, 0.65f];
+        m.specularRoughness = 0.5f;
         m.active = 1;
         _world.set(_id, m);
         return this;

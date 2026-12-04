@@ -11,6 +11,13 @@ import std.array : appender, Appender;
 import std.conv : to;
 import std.json : JSONType, JSONValue;
 import std.math : abs;
+import engine.graphics.arch_shape_spec :
+    ArchShapeKind, ArchShapeSpec, archShapeKindName, archShapeSpecHalfExtents,
+    formatArchShapeUri, makeArchSpec, makeBeveledBoxSpec, makeHollowRoomSpec,
+    makePillarSpec, makeRampSpec, makeStairsSpec, parseArchShapeKind,
+    parseArchShapeUri;
+import engine.graphics.material_params : MaterialParams;
+import engine.graphics.material_presets : materialPresetByName;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.scene.kdl;
@@ -419,6 +426,14 @@ private struct KdlParseContext {
                 case "visual":
                     parseVisualNode(child, res.scene.entities[entityIdx], esp);
                     break;
+                case "beveledBox":
+                case "ramp":
+                case "stairs":
+                case "pillar":
+                case "arch":
+                case "hollowRoom":
+                    parseArchShapeNode(child, res.scene.entities[entityIdx], esp);
+                    break;
                 case "material":
                     parseMaterialNode(child, res.scene.entities[entityIdx], esp);
                     break;
@@ -540,6 +555,173 @@ private struct KdlParseContext {
             addErr(SceneValidationCode.unknownNode, node.name ~ " cannot have child nodes", e.id, node.children[0].span);
     }
 
+    void parseArchShapeNode(const ref KdlNode node, ref SceneEntityData e, ref EntitySourceSpans esp) scope {
+        if (e.hasVisual) {
+            addErr(SceneValidationCode.conflictingProperty,
+                "entity has multiple visual nodes", e.id, node.span);
+            return;
+        }
+        ArchShapeKind kind;
+        if (!parseArchShapeKind(node.name, kind)) {
+            addErr(SceneValidationCode.unknownNode,
+                "unknown architectural shape '" ~ node.name ~ "'", e.id, node.span);
+            return;
+        }
+        if (node.args.length > 0) {
+            addErr(SceneValidationCode.invalidType,
+                node.name ~ " takes named properties, not positional arguments", e.id, node.args[0].span);
+        }
+        if (node.children.length > 0) {
+            addErr(SceneValidationCode.unknownNode,
+                node.name ~ " cannot have child nodes", e.id, node.children[0].span);
+        }
+
+        e.hasVisual = true;
+        esp.visual = node.span;
+
+        // Defaults matching arch_shape_spec
+        float[3] sz = [1.0f, 1.0f, 1.0f];
+        float width = 2.0f, height = 2.0f, length = 3.0f, depth = 3.0f;
+        float radius = 0.35f, capHeight = 0.15f;
+        float span = 2.4f, thickness = 0.35f;
+        float bevel = 0.03f, wallThickness = 0.25f, doorWidth = 1.4f, doorHeight = 2.4f;
+        int steps = 8, segments = 16;
+
+        if (kind == ArchShapeKind.ramp) { width = 2.0f; height = 1.0f; length = 3.0f; }
+        if (kind == ArchShapeKind.pillar) { height = 3.0f; segments = 16; }
+        if (kind == ArchShapeKind.arch) { height = 3.2f; depth = 0.6f; segments = 12; }
+        if (kind == ArchShapeKind.hollowRoom) { sz = [8.0f, 4.0f, 8.0f]; }
+
+        bool[string] seen;
+        foreach (ref const p; node.props) {
+            if (p.key in seen) {
+                addErr(SceneValidationCode.conflictingProperty,
+                    "duplicate property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                continue;
+            }
+            seen[p.key] = true;
+            esp.propSpans["visual." ~ p.key] = p.valueSpan;
+
+            switch (p.key) {
+                case "size", "innerSize":
+                    expectFloat3(p.value, node.name ~ "." ~ p.key, e.id, p.valueSpan, sz);
+                    width = sz[0]; height = sz[1]; length = sz[2]; depth = sz[2];
+                    break;
+                case "bevel":
+                    if (kind == ArchShapeKind.beveledBox)
+                        expectFloat(p.value, "beveledBox.bevel", e.id, p.valueSpan, bevel);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "width", "w":
+                    expectFloat(p.value, node.name ~ "." ~ p.key, e.id, p.valueSpan, width);
+                    sz[0] = width;
+                    break;
+                case "height", "h":
+                    expectFloat(p.value, node.name ~ "." ~ p.key, e.id, p.valueSpan, height);
+                    sz[1] = height;
+                    break;
+                case "length", "l":
+                    expectFloat(p.value, node.name ~ "." ~ p.key, e.id, p.valueSpan, length);
+                    sz[2] = length;
+                    break;
+                case "depth", "d":
+                    expectFloat(p.value, node.name ~ "." ~ p.key, e.id, p.valueSpan, depth);
+                    sz[2] = depth;
+                    break;
+                case "steps":
+                    if (kind == ArchShapeKind.stairs)
+                        expectInt(p.value, "stairs.steps", e.id, p.valueSpan, steps);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "radius", "r":
+                    if (kind == ArchShapeKind.pillar)
+                        expectFloat(p.value, "pillar.radius", e.id, p.valueSpan, radius);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "capHeight", "cap":
+                    if (kind == ArchShapeKind.pillar)
+                        expectFloat(p.value, "pillar.capHeight", e.id, p.valueSpan, capHeight);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "segments", "seg":
+                    if (kind == ArchShapeKind.pillar || kind == ArchShapeKind.arch)
+                        expectInt(p.value, node.name ~ ".segments", e.id, p.valueSpan, segments);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "span":
+                    if (kind == ArchShapeKind.arch)
+                        expectFloat(p.value, "arch.span", e.id, p.valueSpan, span);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "thickness", "t":
+                    if (kind == ArchShapeKind.arch)
+                        expectFloat(p.value, "arch.thickness", e.id, p.valueSpan, thickness);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "wallThickness", "wall":
+                    if (kind == ArchShapeKind.hollowRoom)
+                        expectFloat(p.value, "hollowRoom.wallThickness", e.id, p.valueSpan, wallThickness);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "doorWidth":
+                    if (kind == ArchShapeKind.hollowRoom)
+                        expectFloat(p.value, "hollowRoom.doorWidth", e.id, p.valueSpan, doorWidth);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                case "doorHeight":
+                    if (kind == ArchShapeKind.hollowRoom)
+                        expectFloat(p.value, "hollowRoom.doorHeight", e.id, p.valueSpan, doorHeight);
+                    else
+                        addErr(SceneValidationCode.unknownProperty, "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+                default:
+                    addErr(SceneValidationCode.unknownProperty,
+                        "unknown property '" ~ node.name ~ "." ~ p.key ~ "'", e.id, p.span);
+                    break;
+            }
+        }
+
+        ArchShapeSpec spec;
+        final switch (kind) {
+            case ArchShapeKind.beveledBox:
+                spec = makeBeveledBoxSpec(Vec3(sz[0], sz[1], sz[2]), bevel);
+                break;
+            case ArchShapeKind.ramp:
+                spec = makeRampSpec(width, height, length);
+                break;
+            case ArchShapeKind.stairs:
+                spec = makeStairsSpec(width, height, depth, steps > 0 ? cast(uint) steps : 1);
+                break;
+            case ArchShapeKind.pillar:
+                spec = makePillarSpec(radius, height, segments >= 3 ? cast(uint) segments : 3, capHeight);
+                break;
+            case ArchShapeKind.arch:
+                spec = makeArchSpec(span, height, depth, thickness, segments >= 3 ? cast(uint) segments : 3);
+                break;
+            case ArchShapeKind.hollowRoom:
+                spec = makeHollowRoomSpec(Vec3(sz[0], sz[1], sz[2]), wallThickness, doorWidth, doorHeight);
+                break;
+        }
+
+        immutable uri = formatArchShapeUri(spec);
+        immutable he = archShapeSpecHalfExtents(spec);
+        e.visual.hasKind = true;
+        e.visual.kind = "mesh";
+        e.visual.hasAsset = true;
+        e.visual.asset = intern(uri);
+        e.visual.hasHalfExtents = true;
+        e.visual.halfExtents = [he.x, he.y, he.z];
+    }
+
     void parseMaterialNode(const ref KdlNode node, ref SceneEntityData e, ref EntitySourceSpans esp) scope {
         if (e.hasMaterial) {
             addErr(SceneValidationCode.conflictingProperty, "entity has multiple material nodes", e.id, node.span);
@@ -553,6 +735,20 @@ private struct KdlParseContext {
         } else if (node.args.length == 1) {
             if (auto pr = expectStringOrIdent(node.args[0].value, "material.preset", e.id, node.args[0].span))
                 e.material.preset = pr;
+        }
+        foreach (ref const p; node.props) {
+            if (p.key == "preset") {
+                if (auto s = expectStringOrIdent(p.value, "material.preset", e.id, p.valueSpan))
+                    e.material.preset = s;
+                break;
+            }
+        }
+        if (e.material.preset.length > 0) {
+            MaterialParams mp;
+            if (materialPresetByName(e.material.preset, mp)) {
+                applyMaterialParamsToData(mp, e.material);
+                e.material.presetApplied = true;
+            }
         }
 
         bool[string] seen;
@@ -1188,8 +1384,14 @@ private KdlNode buildVisualNode(const ref SceneFile scene, const ref SceneVisual
     KdlNode n;
     immutable def = SceneVisualData.init;
     if (v.hasAsset && v.asset >= 0 && v.asset < cast(int) scene.strings.length) {
+        immutable uri = scene.strings[v.asset];
+        ArchShapeSpec spec;
+        string errMsg;
+        if (parseArchShapeUri(uri, spec, errMsg)) {
+            return buildArchShapeNode(spec);
+        }
         n.name = "mesh";
-        n.args ~= KdlArg(KdlValue.fromString(scene.strings[v.asset]));
+        n.args ~= KdlArg(KdlValue.fromString(uri));
     } else if (v.hasKind && (v.kind == "cube" || v.kind == "sphere" || v.kind == "plane")) {
         n.name = v.kind;
     } else {
@@ -1204,12 +1406,103 @@ private KdlNode buildVisualNode(const ref SceneFile scene, const ref SceneVisual
     return n;
 }
 
+private KdlNode buildArchShapeNode(in ArchShapeSpec spec) {
+    KdlNode n;
+    n.name = archShapeKindName(spec.kind);
+    final switch (spec.kind) {
+        case ArchShapeKind.beveledBox:
+            n.props ~= KdlProp("size", tuple3([spec.size.x, spec.size.y, spec.size.z]));
+            if (abs(spec.paramA - 0.03f) > 1e-4f)
+                n.props ~= KdlProp("bevel", KdlValue.fromFloat(spec.paramA));
+            break;
+        case ArchShapeKind.ramp:
+            n.props ~= KdlProp("width", KdlValue.fromFloat(spec.size.x));
+            n.props ~= KdlProp("height", KdlValue.fromFloat(spec.size.y));
+            n.props ~= KdlProp("length", KdlValue.fromFloat(spec.size.z));
+            break;
+        case ArchShapeKind.stairs:
+            n.props ~= KdlProp("width", KdlValue.fromFloat(spec.size.x));
+            n.props ~= KdlProp("height", KdlValue.fromFloat(spec.size.y));
+            n.props ~= KdlProp("depth", KdlValue.fromFloat(spec.size.z));
+            n.props ~= KdlProp("steps", KdlValue.fromInt(spec.count));
+            break;
+        case ArchShapeKind.pillar:
+            n.props ~= KdlProp("radius", KdlValue.fromFloat(spec.size.x));
+            n.props ~= KdlProp("height", KdlValue.fromFloat(spec.size.y));
+            if (spec.count != 16)
+                n.props ~= KdlProp("segments", KdlValue.fromInt(spec.count));
+            if (abs(spec.size.z - 0.15f) > 1e-4f)
+                n.props ~= KdlProp("capHeight", KdlValue.fromFloat(spec.size.z));
+            break;
+        case ArchShapeKind.arch:
+            n.props ~= KdlProp("span", KdlValue.fromFloat(spec.size.x));
+            n.props ~= KdlProp("height", KdlValue.fromFloat(spec.size.y));
+            n.props ~= KdlProp("depth", KdlValue.fromFloat(spec.size.z));
+            n.props ~= KdlProp("thickness", KdlValue.fromFloat(spec.paramA));
+            if (spec.count != 12)
+                n.props ~= KdlProp("segments", KdlValue.fromInt(spec.count));
+            break;
+        case ArchShapeKind.hollowRoom:
+            n.props ~= KdlProp("innerSize", tuple3([spec.size.x, spec.size.y, spec.size.z]));
+            n.props ~= KdlProp("wallThickness", KdlValue.fromFloat(spec.paramA));
+            if (abs(spec.paramB - 1.4f) > 1e-4f)
+                n.props ~= KdlProp("doorWidth", KdlValue.fromFloat(spec.paramB));
+            if (abs(spec.paramC - 2.4f) > 1e-4f)
+                n.props ~= KdlProp("doorHeight", KdlValue.fromFloat(spec.paramC));
+            break;
+    }
+    return n;
+}
+
+private void applyMaterialParamsToData(const ref MaterialParams p, ref SceneMaterialData d) pure nothrow @nogc {
+    d.baseColor = p.baseColor;
+    d.baseWeight = p.baseWeight;
+    d.baseMetalness = p.baseMetalness;
+    d.baseDiffuseRoughness = p.baseDiffuseRoughness;
+    d.specularWeight = p.specularWeight;
+    d.specularRoughness = p.specularRoughness;
+    d.specularColor = p.specularColor;
+    d.specularIor = p.specularIor;
+    d.specularAnisotropy = p.specularAnisotropy;
+    d.anisotropyRotation = p.anisotropyRotation;
+    d.coatWeight = p.coatWeight;
+    d.coatColor = p.coatColor;
+    d.coatRoughness = p.coatRoughness;
+    d.coatIor = p.coatIor;
+    d.coatDarkening = p.coatDarkening;
+    d.fuzzWeight = p.fuzzWeight;
+    d.fuzzColor = p.fuzzColor;
+    d.fuzzRoughness = p.fuzzRoughness;
+    d.thinFilmWeight = p.thinFilmWeight;
+    d.thinFilmThickness = p.thinFilmThickness;
+    d.thinFilmThicknessMin = p.thinFilmThicknessMin;
+    d.thinFilmIor = p.thinFilmIor;
+    d.emissionColor = p.emissionColor;
+    d.emissionLuminance = p.emissionLuminance;
+    d.geometryOpacity = p.geometryOpacity;
+    d.transmissionColor = p.transmissionColor;
+    d.transmissionWeight = p.transmissionWeight;
+    d.transmissionDepth = p.transmissionDepth;
+    d.transmissionDispersion = p.transmissionDispersion;
+    d.transmissionThickness = p.transmissionThickness;
+    d.subsurfaceWeight = p.subsurfaceWeight;
+    d.subsurfaceColor = p.subsurfaceColor;
+    d.subsurfaceRadius = p.subsurfaceRadius;
+    d.subsurfaceRadiusScale = p.subsurfaceRadiusScale;
+    d.subsurfaceAnisotropy = p.subsurfaceAnisotropy;
+    d.flags = p.flags;
+}
+
 private KdlNode buildMaterialNode(const ref SceneMaterialData m) {
     KdlNode n;
     n.name = "material";
-    immutable def = SceneMaterialData.init;
-    if (m.preset.length > 0)
+    SceneMaterialData def = SceneMaterialData.init;
+    if (m.preset.length > 0) {
         n.props ~= KdlProp("preset", KdlValue.fromString(m.preset));
+        MaterialParams mp;
+        if (materialPresetByName(m.preset, mp))
+            applyMaterialParamsToData(mp, def);
+    }
     if (m.baseColor != def.baseColor) n.props ~= KdlProp("baseColor", tuple3(m.baseColor));
     if (m.baseWeight != def.baseWeight) n.props ~= KdlProp("baseWeight", KdlValue.fromFloat(m.baseWeight));
     if (m.baseMetalness != def.baseMetalness) n.props ~= KdlProp("baseMetalness", KdlValue.fromFloat(m.baseMetalness));

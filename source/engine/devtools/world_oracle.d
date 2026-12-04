@@ -13,6 +13,9 @@ import engine.assets.asset_file : AssetKind, loadAssetFile;
 import engine.core.pod : isPod;
 import engine.core.strings : StringId;
 import engine.ecs.store : EntityId, noEntity;
+import engine.graphics.arch_shape_spec :
+    ArchShapeKind, ArchShapeSpec, isProcShapeUri, parseArchShapeUri,
+    pointInHollowRoomInterior;
 import engine.math.mat : Mat4;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3, Vec4;
@@ -97,6 +100,7 @@ struct OracleOptions {
     uint draws = 0;
     ulong gcBytes = 0;
     double frameMs = 0.0;
+    bool hasLightingPreset = false;
 }
 
 /// Summary metrics for an inspected frame.
@@ -114,6 +118,7 @@ struct OracleMetrics {
     uint spotLights = 0;
     ulong gcBytes = 0;
     double frameMs = 0.0;
+    bool hasLightingPreset = false;
 }
 
 /// Active camera summary in `WorldReport`.
@@ -340,7 +345,7 @@ WorldReport inspectWorld(W)(
     report.metrics.dirLights = dirLights;
     report.metrics.pointLights = pointLights;
     report.metrics.spotLights = spotLights;
-    if (dirLights + pointLights + spotLights == 0) {
+    if (dirLights + pointLights + spotLights == 0 && !opts.hasLightingPreset) {
         report.warnings ~= makeWarning(
             OracleWarningCode.noLights,
             "", "", 0,
@@ -460,13 +465,30 @@ WorldReport inspectWorld(W)(
             anyBounds = true;
         }
 
-        // CAMERA_CLIPPING check (ignore camera's own entity).
+        // CAMERA_CLIPPING check (ignore camera's own entity and hollowRoom open interiors).
         if (e != camEntity && pointInsideAabb(viewCam.position, aabbMin, aabbMax)) {
-            report.warnings ~= makeWarning(
-                OracleWarningCode.cameraClipping,
-                eName, srcFile, srcLine,
-                formatLocPrefix(eName, srcFile, srcLine) ~ "camera position lies inside entity AABB",
-            );
+            bool insideHollowInterior = false;
+            if (vis.kind == VisualKind.mesh && !vis.assetPath.isNull) {
+                const uri = world.strings.get(vis.assetPath);
+                ArchShapeSpec spec;
+                string procErr;
+                if (parseArchShapeUri(uri, spec, procErr) && spec.kind == ArchShapeKind.hollowRoom) {
+                    immutable delta = viewCam.position - wPos;
+                    immutable unrot = tr.rotation.conjugate().rotate(delta);
+                    immutable sx = abs(tr.scale.x) > 1e-5f ? tr.scale.x : 1.0f;
+                    immutable sy = abs(tr.scale.y) > 1e-5f ? tr.scale.y : 1.0f;
+                    immutable sz = abs(tr.scale.z) > 1e-5f ? tr.scale.z : 1.0f;
+                    immutable localCam = Vec3(unrot.x / sx, unrot.y / sy, unrot.z / sz);
+                    insideHollowInterior = pointInHollowRoomInterior(spec, localCam);
+                }
+            }
+            if (!insideHollowInterior) {
+                report.warnings ~= makeWarning(
+                    OracleWarningCode.cameraClipping,
+                    eName, srcFile, srcLine,
+                    formatLocPrefix(eName, srcFile, srcLine) ~ "camera position lies inside entity AABB",
+                );
+            }
         }
 
         EntityReport er;
@@ -880,10 +902,15 @@ private bool isMeshAssetMissing(W)(
 ) @trusted {
     if (vis.assetPath.isNull)
         return true;
+    immutable string assetPath = world.strings.get(vis.assetPath).idup;
+    if (isProcShapeUri(assetPath)) {
+        ArchShapeSpec spec;
+        string procErr;
+        return !parseArchShapeUri(assetPath, spec, procErr);
+    }
     if (renderer !is null && renderer.valid())
         return renderer.isAssetFailed(vis.assetPath);
 
-    immutable string assetPath = world.strings.get(vis.assetPath).idup;
     if (assetPath.length == 0 || !exists(assetPath))
         return true;
     try {

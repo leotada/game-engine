@@ -9,6 +9,7 @@ import engine.math.vec : Vec3;
 import engine.runtime.components : worldPosition;
 import engine.scene.atmosphere : FogSettings;
 import engine.scene.graph : Transform;
+import engine.scene.lighting_presets : LightingPreset, lightingPresetByName;
 import engine.scene.light :
     GpuDirLight, GpuPointLight, GpuSpotLight, Light, LightList, LightSet, LightType,
     MAX_DIR_LIGHTS, MAX_DIR_SHADOW_CASTERS, MAX_POINT_LIGHTS,
@@ -45,6 +46,54 @@ struct SceneLightSettings {
     bool debugCascades = false;
     /// Atmospheric height fog (saved in `settings.fog` when enabled).
     FogSettings fog;
+    /// Optional named lighting preset (`day_clear`, `golden_hour`, `overcast`, `night_moon`, `studio_neutral`).
+    bool hasLightingPreset = false;
+    LightingPreset activeLightingPreset;
+    char[32] lightingPresetNameBuf = 0;
+    ubyte lightingPresetNameLen = 0;
+
+    /// Active lighting preset name, or empty slice if none.
+    const(char)[] lightingPresetName() const return pure nothrow @nogc {
+        return lightingPresetNameBuf[0 .. lightingPresetNameLen];
+    }
+}
+
+/// Apply a named `LightingPreset` (`day_clear`, `golden_hour`, `overcast`, `night_moon`, `studio_neutral`).
+bool applyLightingPreset(ref SceneLightSettings settings, scope const(char)[] name) pure nothrow @nogc {
+    LightingPreset preset;
+    if (!lightingPresetByName(name, preset))
+        return false;
+    applyLightingPreset(settings, preset, name);
+    return true;
+}
+
+/// Apply an explicit `LightingPreset` into `settings` (`@nogc pure nothrow`).
+void applyLightingPreset(
+    ref SceneLightSettings settings,
+    ref const LightingPreset preset,
+    scope const(char)[] name = ""
+) pure nothrow @nogc {
+    settings.hasLightingPreset = true;
+    settings.activeLightingPreset = preset;
+    settings.fog = preset.fog;
+    settings.iblIntensity = preset.iblIntensity;
+    if (name == "golden_hour")
+        settings.iblPreset = IblPreset.dusk;
+    else if (name == "night_moon")
+        settings.iblPreset = IblPreset.night;
+    else if (name == "studio_neutral")
+        settings.iblPreset = IblPreset.studio;
+    else if (name == "day_clear")
+        settings.iblPreset = IblPreset.outdoor;
+    else
+        settings.iblPreset = IblPreset.defaultSky;
+
+    immutable n = name.length > settings.lightingPresetNameBuf.length
+        ? settings.lightingPresetNameBuf.length
+        : name.length;
+    if (n > 0)
+        settings.lightingPresetNameBuf[0 .. n] = name[0 .. n];
+    settings.lightingPresetNameLen = cast(ubyte) n;
 }
 
 /// Copy the scene cascade settings into a directional light.

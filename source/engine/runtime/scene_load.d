@@ -9,11 +9,14 @@ import std.exception : enforce;
 
 import engine.core.strings : StringId, StringTable;
 import engine.ecs.store : EntityId;
+import engine.graphics.material_params : MaterialParams;
+import engine.graphics.material_presets : materialPresetByName;
 import engine.runtime.components :
     MaterialOverride, Name, Parent, PhysicsBody, PhysicsMotion,
     PhysicsShapeKind, RuntimeWorld, SourceOrigin, Visual, VisualKind,
-    defaultHalfExtents, noParent, validatePhysicsBody, PhysicsValidation;
-import engine.runtime.lighting : IblPreset, SceneLightSettings;
+    defaultHalfExtents, materialOverrideFromParams, noParent,
+    validatePhysicsBody, PhysicsValidation;
+import engine.runtime.lighting : applyLightingPreset, IblPreset, SceneLightSettings;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.scene.graph : Transform;
@@ -248,7 +251,14 @@ SceneLoadResult loadSceneIntoWorld(W)(
     }
 
     lightSettings = SceneLightSettings.init;
-    lightSettings.iblPreset = iblPresetFromString(scene.settings.iblPreset);
+    if (scene.settings.lightingPreset.length > 0) {
+        applyLightingPreset(lightSettings, scene.settings.lightingPreset);
+    }
+    if (scene.settings.iblPreset.length > 0 && scene.settings.iblPreset != "procedural_default") {
+        lightSettings.iblPreset = iblPresetFromString(scene.settings.iblPreset);
+    } else if (!lightSettings.hasLightingPreset) {
+        lightSettings.iblPreset = iblPresetFromString(scene.settings.iblPreset);
+    }
     if (scene.settings.hasFog) {
         immutable f = scene.settings.fog;
         lightSettings.fog.enabled = f.enabled;
@@ -294,6 +304,9 @@ SceneFile worldToSceneFile(W)(
         scene.meta.units = opts.defaultUnits;
     scene.settings.gravity = gravity;
     scene.settings.iblPreset = iblPresetToString(lightSettings.iblPreset);
+    if (lightSettings.hasLightingPreset && lightSettings.lightingPresetName().length > 0) {
+        scene.settings.lightingPreset = lightSettings.lightingPresetName().idup;
+    }
     if (lightSettings.fog.enabled) {
         immutable f = lightSettings.fog;
         scene.settings.hasFog = true;
@@ -668,6 +681,52 @@ private string visualKindToString(VisualKind k) pure nothrow {
 }
 
 package(engine) MaterialOverride materialFromData(const ref SceneMaterialData d) {
+    if (d.preset.length > 0 && !d.presetApplied) {
+        MaterialParams mp;
+        if (materialPresetByName(d.preset, mp)) {
+            MaterialOverride m = materialOverrideFromParams(mp);
+            immutable def = SceneMaterialData.init;
+            if (d.baseColor != def.baseColor) m.baseColor = d.baseColor;
+            if (d.baseWeight != def.baseWeight) m.baseWeight = d.baseWeight;
+            if (d.baseMetalness != def.baseMetalness) m.baseMetalness = d.baseMetalness;
+            if (d.baseDiffuseRoughness != def.baseDiffuseRoughness) m.baseDiffuseRoughness = d.baseDiffuseRoughness;
+            if (d.specularWeight != def.specularWeight) m.specularWeight = d.specularWeight;
+            if (d.specularRoughness != def.specularRoughness) m.specularRoughness = d.specularRoughness;
+            if (d.specularColor != def.specularColor) m.specularColor = d.specularColor;
+            if (d.specularIor != def.specularIor) m.specularIor = d.specularIor;
+            if (d.specularAnisotropy != def.specularAnisotropy) m.specularAnisotropy = d.specularAnisotropy;
+            if (d.anisotropyRotation != def.anisotropyRotation) m.anisotropyRotation = d.anisotropyRotation;
+            if (d.coatWeight != def.coatWeight) m.coatWeight = d.coatWeight;
+            if (d.coatColor != def.coatColor) m.coatColor = d.coatColor;
+            if (d.coatRoughness != def.coatRoughness) m.coatRoughness = d.coatRoughness;
+            if (d.coatIor != def.coatIor) m.coatIor = d.coatIor;
+            if (d.coatDarkening != def.coatDarkening) m.coatDarkening = d.coatDarkening;
+            if (d.fuzzWeight != def.fuzzWeight) m.fuzzWeight = d.fuzzWeight;
+            if (d.fuzzColor != def.fuzzColor) m.fuzzColor = d.fuzzColor;
+            if (d.fuzzRoughness != def.fuzzRoughness) m.fuzzRoughness = d.fuzzRoughness;
+            if (d.thinFilmWeight != def.thinFilmWeight) m.thinFilmWeight = d.thinFilmWeight;
+            if (d.thinFilmThickness != def.thinFilmThickness) m.thinFilmThickness = d.thinFilmThickness;
+            if (d.thinFilmThicknessMin != def.thinFilmThicknessMin) m.thinFilmThicknessMin = d.thinFilmThicknessMin;
+            if (d.thinFilmIor != def.thinFilmIor) m.thinFilmIor = d.thinFilmIor;
+            if (d.emissionColor != def.emissionColor) m.emissionColor = d.emissionColor;
+            if (d.emissionLuminance != def.emissionLuminance) m.emissionLuminance = d.emissionLuminance;
+            if (d.geometryOpacity != def.geometryOpacity) m.geometryOpacity = d.geometryOpacity;
+            if (d.transmissionColor != def.transmissionColor) m.transmissionColor = d.transmissionColor;
+            if (d.transmissionWeight != def.transmissionWeight) m.transmissionWeight = d.transmissionWeight;
+            if (d.transmissionDepth != def.transmissionDepth) m.transmissionDepth = d.transmissionDepth;
+            if (d.transmissionDispersion != def.transmissionDispersion) m.transmissionDispersion = d.transmissionDispersion;
+            if (d.transmissionThickness != def.transmissionThickness) m.transmissionThickness = d.transmissionThickness;
+            if (d.subsurfaceWeight != def.subsurfaceWeight) m.subsurfaceWeight = d.subsurfaceWeight;
+            if (d.subsurfaceColor != def.subsurfaceColor) m.subsurfaceColor = d.subsurfaceColor;
+            if (d.subsurfaceRadius != def.subsurfaceRadius) m.subsurfaceRadius = d.subsurfaceRadius;
+            if (d.subsurfaceRadiusScale != def.subsurfaceRadiusScale) m.subsurfaceRadiusScale = d.subsurfaceRadiusScale;
+            if (d.subsurfaceAnisotropy != def.subsurfaceAnisotropy) m.subsurfaceAnisotropy = d.subsurfaceAnisotropy;
+            if (d.flags != def.flags) m.flags = d.flags;
+            m.active = 1;
+            return m;
+        }
+    }
+
     MaterialOverride m;
     m.baseColor = d.baseColor;
     m.baseWeight = d.baseWeight;
@@ -678,6 +737,7 @@ package(engine) MaterialOverride materialFromData(const ref SceneMaterialData d)
     m.specularColor = d.specularColor;
     m.specularIor = d.specularIor;
     m.specularAnisotropy = d.specularAnisotropy;
+    m.anisotropyRotation = d.anisotropyRotation;
     m.coatWeight = d.coatWeight;
     m.coatColor = d.coatColor;
     m.coatRoughness = d.coatRoughness;
@@ -688,10 +748,21 @@ package(engine) MaterialOverride materialFromData(const ref SceneMaterialData d)
     m.fuzzRoughness = d.fuzzRoughness;
     m.thinFilmWeight = d.thinFilmWeight;
     m.thinFilmThickness = d.thinFilmThickness;
+    m.thinFilmThicknessMin = d.thinFilmThicknessMin;
     m.thinFilmIor = d.thinFilmIor;
     m.emissionColor = d.emissionColor;
     m.emissionLuminance = d.emissionLuminance;
     m.geometryOpacity = d.geometryOpacity;
+    m.transmissionColor = d.transmissionColor;
+    m.transmissionWeight = d.transmissionWeight;
+    m.transmissionDepth = d.transmissionDepth;
+    m.transmissionDispersion = d.transmissionDispersion;
+    m.transmissionThickness = d.transmissionThickness;
+    m.subsurfaceWeight = d.subsurfaceWeight;
+    m.subsurfaceColor = d.subsurfaceColor;
+    m.subsurfaceRadius = d.subsurfaceRadius;
+    m.subsurfaceRadiusScale = d.subsurfaceRadiusScale;
+    m.subsurfaceAnisotropy = d.subsurfaceAnisotropy;
     m.flags = d.flags;
     m.active = 1;
     return m;
@@ -708,6 +779,7 @@ package(engine) SceneMaterialData materialToData(MaterialOverride m) {
     d.specularColor = m.specularColor;
     d.specularIor = m.specularIor;
     d.specularAnisotropy = m.specularAnisotropy;
+    d.anisotropyRotation = m.anisotropyRotation;
     d.coatWeight = m.coatWeight;
     d.coatColor = m.coatColor;
     d.coatRoughness = m.coatRoughness;
@@ -718,10 +790,21 @@ package(engine) SceneMaterialData materialToData(MaterialOverride m) {
     d.fuzzRoughness = m.fuzzRoughness;
     d.thinFilmWeight = m.thinFilmWeight;
     d.thinFilmThickness = m.thinFilmThickness;
+    d.thinFilmThicknessMin = m.thinFilmThicknessMin;
     d.thinFilmIor = m.thinFilmIor;
     d.emissionColor = m.emissionColor;
     d.emissionLuminance = m.emissionLuminance;
     d.geometryOpacity = m.geometryOpacity;
+    d.transmissionColor = m.transmissionColor;
+    d.transmissionWeight = m.transmissionWeight;
+    d.transmissionDepth = m.transmissionDepth;
+    d.transmissionDispersion = m.transmissionDispersion;
+    d.transmissionThickness = m.transmissionThickness;
+    d.subsurfaceWeight = m.subsurfaceWeight;
+    d.subsurfaceColor = m.subsurfaceColor;
+    d.subsurfaceRadius = m.subsurfaceRadius;
+    d.subsurfaceRadiusScale = m.subsurfaceRadiusScale;
+    d.subsurfaceAnisotropy = m.subsurfaceAnisotropy;
     d.flags = m.flags;
     return d;
 }

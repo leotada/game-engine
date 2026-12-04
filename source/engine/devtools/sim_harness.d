@@ -221,6 +221,7 @@ struct SimHarness {
         opts.viewportW = game.hasGpu() ? game.viewportWidth() : (config.width > 0 ? config.width : 1280);
         opts.viewportH = game.hasGpu() ? game.viewportHeight() : (config.height > 0 ? config.height : 720);
         opts.draws = game.hasGpu() ? gpuFrameStats().draws : 0;
+        opts.hasLightingPreset = game.lights.hasLightingPreset;
 
         return inspectWorld(game.world, opts, game.hasGpu() ? &game.renderer : null);
     }

@@ -12,6 +12,8 @@ import engine.assets.gltf : parseGltfMesh;
 import engine.core.log : warn;
 import engine.core.strings : StringId;
 import engine.ecs.store : EntityId;
+import engine.graphics.arch_shape_spec : ArchShapeSpec, isProcShapeUri, parseArchShapeUri;
+import engine.graphics.arch_shapes : buildArchShape;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.physics.body :
@@ -368,9 +370,28 @@ bool trySetPhysicsShapeMotion(ref PhysicsBody body, uint shape, uint motion) pur
     return true;
 }
 
-/// Load hull + triangle mesh CPU data from a `*.asset.json` path.
+/// Load hull + triangle mesh CPU data from a `*.asset.json` or `proc://` URI.
 bool loadPhysicsAssetGeometry(string assetPath, ref PhysicsAssetGeometry outGeo) {
     outGeo = PhysicsAssetGeometry.init;
+    if (isProcShapeUri(assetPath)) {
+        ArchShapeSpec spec;
+        string errMsg;
+        if (!parseArchShapeUri(assetPath, spec, errMsg)) {
+            warn("loadPhysicsAssetGeometry: invalid proc:// URI: ", errMsg);
+            return false;
+        }
+        auto shape = buildArchShape(spec);
+        outGeo.hullPoints = shape.hullPoints;
+        outGeo.maxHullVertices = 64;
+        outGeo.meshVertices.length = shape.mesh.vertices.length;
+        foreach (i, ref v; shape.mesh.vertices)
+            outGeo.meshVertices[i] = Vec3(v.pos[0], v.pos[1], v.pos[2]);
+        outGeo.meshIndices.length = shape.mesh.indices.length;
+        foreach (i, idx; shape.mesh.indices)
+            outGeo.meshIndices[i] = cast(int) idx;
+        return outGeo.meshVertices.length > 0;
+    }
+
     AssetFile asset;
     try {
         asset = loadAssetFile(assetPath);

@@ -30,9 +30,14 @@ import std.math : PI;
 import engine.assets.asset_file : AssetKind, loadAssetFile;
 import engine.core.log;
 import engine.core.strings : StringId;
+import engine.gpu.ibl : IblEnvironment;
+import engine.gpu.pipeline : BlendMode, RenderState;
+import engine.graphics.arch_shape_spec : ArchShapeSpec, isProcShapeUri, parseArchShapeUri;
+import engine.graphics.arch_shapes : buildArchShape;
+import engine.graphics.material_params : MaterialParams;
 import engine.runtime.components :
     Camera3D, MaterialOverride, MAX_REFLECTION_PROBES, ReflectionProbe,
-    Visual, VisualKind, worldMatrix, worldPosition;
+    Visual, VisualKind, materialParamsFromOverride, worldMatrix, worldPosition;
 import engine.runtime.lighting : applyCascadeSettings, SceneLightSettings, packLightsFromWorld;
 import engine.gpu.context : GpuContext;
 import engine.gpu.renderer : FrameContext;
@@ -93,6 +98,18 @@ struct SceneRenderer {
     private Texture white;
     private Material defaultMaterial;
     private TexMesh cube, sphere, plane;
+    /// Cached GPU meshes for procedural `proc://` architectural primitives.
+    private TexMesh*[] procMeshes;
+    private int[] procSlot;
+    /// Cached OpenPBR `Material`s for `MaterialOverride` components.
+    private MaterialParams[] overrideKeys;
+    private Material*[] overrideMats;
+    /// Cached gradient IBL for `SceneLightSettings.hasLightingPreset`.
+    private IblEnvironment presetIbl;
+    private bool hasPresetIbl = false;
+    private float[3] cachedZenith = [0.0f, 0.0f, 0.0f];
+    private float[3] cachedHorizon = [0.0f, 0.0f, 0.0f];
+    private float[3] cachedGround = [0.0f, 0.0f, 0.0f];
     /// Heap slots so the move-only assets never relocate.
     private GltfAsset*[] assets;
     /// `StringId.id` → `assets` index + 1, `ASSET_UNKNOWN` or `ASSET_FAILED`.
@@ -239,8 +256,59 @@ struct SceneRenderer {
             immutable v = world.get!Visual(e);
             if (v.kind != VisualKind.mesh || v.assetPath.isNull) continue;
             immutable id = v.assetPath.id;
-            if (id < assetSlot.length && assetSlot[id] != ASSET_UNKNOWN) continue;
-            loadAssetSlot(gpu, id, world.strings.get(v.assetPath));
+            immutable hasAsset = id < assetSlot.length && assetSlot[id] != ASSET_UNKNOWN;
+            immutable hasProc = id < procSlot.length && procSlot[id] != ASSET_UNKNOWN;
+            if (hasAsset || hasProc) continue;
+            const rawPath = world.strings.get(v.assetPath);
+            if (isProcShapeUri(rawPath)) {
+                loadProcSlot(gpu, id, rawPath);
+            } else {
+                loadAssetSlot(gpu, id, rawPath);
+            }
+        }
+        syncMaterials(gpu, world);
+    }
+
+    /// Synchronize OpenPBR `MaterialOverride` GPU materials upfront (before the `@nogc` frame loop).
+    void syncMaterials(W)(ref GpuContext gpu, ref W world) @trusted {
+        if (!ready) return;
+        foreach (e; world.query!(Transform, Visual)()) {
+            if (!world.alive(e) || !world.has!MaterialOverride(e)) continue;
+            immutable mo = world.get!MaterialOverride(e);
+            if (mo.active == 0) continue;
+            immutable mp = materialParamsFromOverride(mo);
+            findOrCreateOverrideMaterial(gpu, mp);
+        }
+    }
+
+    /// Synchronize gradient IBL and sky state for `SceneLightSettings.activeLightingPreset`.
+    void syncLighting(ref GpuContext gpu, ref const SceneLightSettings lightSettings) @trusted {
+        if (!ready || !lightSettings.hasLightingPreset) return;
+        immutable lp = lightSettings.activeLightingPreset;
+        immutable changed = !hasPresetIbl
+            || cachedZenith != lp.skyZenith
+            || cachedHorizon != lp.skyHorizon
+            || cachedGround != lp.skyGround;
+        if (changed) {
+            if (hasPresetIbl) {
+                presetIbl.destroy();
+                hasPresetIbl = false;
+            }
+            presetIbl = IblEnvironment.createGradient(
+                gpu, scene.iblLayout(), lp.skyZenith, lp.skyHorizon, lp.skyGround);
+            hasPresetIbl = true;
+            cachedZenith = lp.skyZenith;
+            cachedHorizon = lp.skyHorizon;
+            cachedGround = lp.skyGround;
+            scene.setEnvironment(presetIbl);
+        }
+        scene.setSkyEnabled(lp.enableSky);
+        if (lp.enableSky) {
+            if (lp.moonIntensity > 0.0f)
+                scene.setSkySun(Vec3(0.0f, -0.5f, 0.0f), Vec3(0.0f, 0.0f, 0.0f));
+            else
+                scene.clearSkySun();
+            scene.setSkyState(lp.moonDir, lp.moonIntensity, lp.starIntensity, lp.skyExposure);
         }
     }
 
@@ -253,17 +321,42 @@ struct SceneRenderer {
                    ref const SceneLightSettings lightSettings, float viewportHeight) {
         if (!ready || !frame.valid) return;
         syncAssets(gpu, world);
+        if (lightSettings.hasLightingPreset && !hasPresetIbl)
+            syncLighting(gpu, lightSettings);
         if (waterReady) syncWater(world, camera);
 
         packLightsFromWorld(world, lightSettings, packedLights);
         if (packedLights.empty()) {
-            auto sun = defaultSunLight(lightSettings);
-            packedLights.dirEnabled = true;
-            packedLights.dir = sun.dir;
-            packedLights.shadowBias = sun.shadowBias;
+            if (lightSettings.hasLightingPreset) {
+                immutable lp = lightSettings.activeLightingPreset;
+                packedLights.dirEnabled = lp.lights.dirEnabled;
+                packedLights.dir = lp.lights.dir;
+                packedLights.dir.viewProj = directionalLightVP(
+                    packedLights.dir.direction, lightSettings.dirShadowCenter, lightSettings.dirShadowRadius);
+                applyCascadeSettings(packedLights.dir, lightSettings);
+                packedLights.shadowBias = lp.lights.shadowBias;
+                foreach (i; 0 .. lp.lights.pointCount)
+                    packedLights.addPoint(lp.lights.points[i]);
+                foreach (i; 0 .. lp.lights.spotCount)
+                    packedLights.addSpot(lp.lights.spots[i]);
+            } else {
+                auto sun = defaultSunLight(lightSettings);
+                packedLights.dirEnabled = true;
+                packedLights.dir = sun.dir;
+                packedLights.shadowBias = sun.shadowBias;
+            }
         }
         scene.setIblIntensity(lightSettings.iblIntensity);
         scene.setFog(lightSettings.fog);
+        if (lightSettings.hasLightingPreset && lightSettings.activeLightingPreset.enableSky) {
+            immutable lp = lightSettings.activeLightingPreset;
+            scene.setSkyEnabled(true);
+            if (lp.moonIntensity > 0.0f)
+                scene.setSkySun(Vec3(0.0f, -0.5f, 0.0f), Vec3(0.0f, 0.0f, 0.0f));
+            else
+                scene.clearSkySun();
+            scene.setSkyState(lp.moonDir, lp.moonIntensity, lp.starIntensity, lp.skyExposure);
+        }
         static if (is(typeof(world.query!(Transform, ReflectionProbe)()))) {
             ReflectionProbe[MAX_REFLECTION_PROBES] probes;
             uint probeCount = 0;
@@ -288,28 +381,47 @@ struct SceneRenderer {
             immutable bool hasOverride = world.has!MaterialOverride(e);
             MaterialOverride mo;
             if (hasOverride) mo = world.get!MaterialOverride(e);
-            immutable tint = overrideTint(hasOverride, mo);
+            immutable bool useOverrideMat = hasOverride && mo.active != 0;
+            Material* matPtr = &defaultMaterial;
+            Color4 matTint = Color4.white;
+            if (useOverrideMat) {
+                immutable mp = materialParamsFromOverride(mo);
+                immutable idx = findOverrideMaterialIndex(mp);
+                if (idx >= 0) {
+                    matPtr = overrideMats[idx];
+                } else {
+                    matTint = overrideTint(hasOverride, mo);
+                }
+            } else {
+                matTint = overrideTint(hasOverride, mo);
+            }
             immutable model = worldMatrix(world, e);
 
             final switch (v.kind) {
                 case VisualKind.none:
                     break;
                 case VisualKind.cube:
-                    scene.drawMatrix(cube, defaultMaterial, model, tint);
+                    scene.drawMatrix(cube, *matPtr, model, matTint);
                     break;
                 case VisualKind.sphere:
-                    scene.drawMatrix(sphere, defaultMaterial, model, tint);
+                    scene.drawMatrix(sphere, *matPtr, model, matTint);
                     break;
                 case VisualKind.plane:
-                    scene.drawMatrix(plane, defaultMaterial, model, tint);
+                    scene.drawMatrix(plane, *matPtr, model, matTint);
                     break;
                 case VisualKind.mesh:
+                    immutable pSlot = v.assetPath.isNull || v.assetPath.id >= procSlot.length
+                        ? ASSET_UNKNOWN : procSlot[v.assetPath.id];
+                    if (pSlot > 0) {
+                        scene.drawMatrix(*procMeshes[pSlot - 1], *matPtr, model, matTint);
+                        break;
+                    }
                     immutable slot = v.assetPath.isNull || v.assetPath.id >= assetSlot.length
                         ? ASSET_UNKNOWN : assetSlot[v.assetPath.id];
                     if (slot > 0)
-                        drawModel(scene, *assets[slot - 1], defaultInstance, model, tint);
+                        drawModel(scene, *assets[slot - 1], defaultInstance, model, overrideTint(hasOverride, mo));
                     else
-                        scene.drawMatrix(cube, defaultMaterial, model, tint);
+                        scene.drawMatrix(cube, *matPtr, model, matTint);
                     break;
             }
         }
@@ -379,6 +491,16 @@ struct SceneRenderer {
         assetSlot = null;
         slotPath = null;
         slotDeps = null;
+        foreach (pm; procMeshes) if (pm !is null) pm.destroy();
+        procMeshes = null;
+        procSlot = null;
+        foreach (om; overrideMats) if (om !is null) om.destroy();
+        overrideMats = null;
+        overrideKeys = null;
+        if (hasPresetIbl) {
+            presetIbl.destroy();
+            hasPresetIbl = false;
+        }
         plane.destroy();
         sphere.destroy();
         cube.destroy();
@@ -388,6 +510,50 @@ struct SceneRenderer {
         packedLights.release();
         scene.destroy();
         ready = false;
+    }
+
+    private void loadProcSlot(ref GpuContext gpu, uint id, scope const(char)[] uri) @trusted {
+        if (id >= procSlot.length) procSlot.length = id + 1;
+        procSlot[id] = ASSET_FAILED;
+        ArchShapeSpec spec;
+        string errMsg;
+        if (!parseArchShapeUri(uri, spec, errMsg)) {
+            warn("SceneRenderer: invalid proc:// URI '", uri, "': ", errMsg);
+            return;
+        }
+        auto shape = buildArchShape(spec);
+        auto mesh = shape.mesh.toTexMesh(gpu);
+        import core.lifetime : move;
+        auto slot = new TexMesh;
+        move(mesh, *slot);
+        procMeshes ~= slot;
+        procSlot[id] = cast(int) procMeshes.length;
+    }
+
+    private ptrdiff_t findOverrideMaterialIndex(ref const MaterialParams mp) const nothrow @nogc {
+        foreach (i, ref k; overrideKeys) {
+            if (k == mp) return cast(ptrdiff_t) i;
+        }
+        return -1;
+    }
+
+    private size_t findOrCreateOverrideMaterial(ref GpuContext gpu, ref const MaterialParams mp) @trusted {
+        immutable existing = findOverrideMaterialIndex(mp);
+        if (existing >= 0) return cast(size_t) existing;
+
+        auto mat = Material.create(
+            gpu, scene.materialLayout(), sampler, white, mp, null, null, null, null);
+        if (mp.transmissionWeight > 0.0f) {
+            mat.renderState = RenderState(BlendMode.alpha, true);
+        } else if (mp.geometryOpacity < 0.999f) {
+            mat.renderState = RenderState(BlendMode.alpha, false);
+        }
+        import core.lifetime : move;
+        auto slot = new Material;
+        move(mat, *slot);
+        overrideKeys ~= mp;
+        overrideMats ~= slot;
+        return overrideMats.length - 1;
     }
 
     private void loadAssetSlot(ref GpuContext gpu, uint id, scope const(char)[] assetPath) @trusted {

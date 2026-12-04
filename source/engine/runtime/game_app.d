@@ -25,13 +25,14 @@ import engine.reflect.descriptor : ComponentTypeId, invalidComponentTypeId;
 import engine.runtime.components :
     Camera3D, MaterialOverride, MeshLod, Name, Parent, PhysicsBody,
     ReflectionProbe, SourceOrigin, Visual;
-import engine.runtime.lighting : SceneLightSettings;
+import engine.runtime.lighting : applyPresetToSettings = applyLightingPreset, SceneLightSettings;
 import engine.runtime.physics_sim : PhysicsSimSession, makeAssetResolver;
 import engine.runtime.scene_load : SceneLoadOptions, loadSceneGravity, loadSceneIntoWorld;
 import engine.runtime.scene_renderer : SceneRenderer, findCurrentCamera, sceneCameraToGpu;
 import engine.scene.camera : Camera;
 import engine.scene.graph : Transform;
 import engine.scene.light : Light;
+import engine.scene.lighting_presets : LightingPreset;
 import engine.scene.prefab : PrefabInstance;
 import engine.scene.scene_file : loadSceneFileWithSpans, validateScene;
 import engine.scene.streamer : WorldStreamer;
@@ -144,6 +145,11 @@ struct GameApp {
                 g.app = App.create(cfg.title, cfg.width, cfg.height);
             g.renderer = SceneRenderer.create(g.app.gpu);
             g._gpuInitialized = true;
+            if (g.lights.hasLightingPreset) {
+                immutable cc = g.lights.activeLightingPreset.clearColor;
+                g.clearColor = Color4(cc[0], cc[1], cc[2], cc[3]);
+                g.renderer.syncLighting(g.app.gpu, g.lights);
+            }
             g.renderer.syncAssets(g.app.gpu, g.world);
 
             if (g._hotReloadEnabled) {
@@ -214,7 +220,14 @@ struct GameApp {
             updateKnownPhysicsCount();
         }
 
+        if (lights.hasLightingPreset) {
+            immutable cc = lights.activeLightingPreset.clearColor;
+            clearColor = Color4(cc[0], cc[1], cc[2], cc[3]);
+        }
+
         if (_gpuInitialized) {
+            if (lights.hasLightingPreset)
+                renderer.syncLighting(app.gpu, lights);
             renderer.syncAssets(app.gpu, world);
         }
 
@@ -227,6 +240,26 @@ struct GameApp {
             return;
         sim.syncNewBodies(world, physics, makeAssetResolver(world));
         updateKnownPhysicsCount();
+    }
+
+    /// Apply a named lighting preset (`day_clear`, `golden_hour`, `overcast`, `night_moon`, `studio_neutral`).
+    bool applyLightingPreset(scope const(char)[] name) @trusted {
+        if (!applyPresetToSettings(lights, name))
+            return false;
+        immutable cc = lights.activeLightingPreset.clearColor;
+        clearColor = Color4(cc[0], cc[1], cc[2], cc[3]);
+        if (_gpuInitialized)
+            renderer.syncLighting(app.gpu, lights);
+        return true;
+    }
+
+    /// Apply an explicit `LightingPreset` in one call.
+    void applyLightingPreset(ref const LightingPreset preset, scope const(char)[] name = "") @trusted {
+        applyPresetToSettings(lights, preset, name);
+        immutable cc = lights.activeLightingPreset.clearColor;
+        clearColor = Color4(cc[0], cc[1], cc[2], cc[3]);
+        if (_gpuInitialized)
+            renderer.syncLighting(app.gpu, lights);
     }
 
     /// Deterministic single fixed simulation step (streaming + physics).
