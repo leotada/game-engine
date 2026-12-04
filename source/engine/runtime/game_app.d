@@ -242,7 +242,8 @@ struct GameApp {
     void stepFrame(
         float dt,
         scope void delegate(ref GameApp, float) onUpdate = null,
-        scope void delegate(ref GameApp, float) onFixedUpdate = null
+        scope void delegate(ref GameApp, float) onFixedUpdate = null,
+        scope void delegate(ref GameApp) onPreStep = null
     ) @trusted {
         if (_destroyed || !_running)
             return;
@@ -262,6 +263,9 @@ struct GameApp {
             if (_hotReloadEnabled)
                 pollHotReload(dt);
         }
+
+        if (onPreStep !is null)
+            onPreStep(this);
 
         immutable step = clock.advance(dt);
         foreach (_; 0 .. step.steps) {

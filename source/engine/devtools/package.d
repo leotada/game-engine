@@ -6,6 +6,9 @@
 module engine.devtools;
 
 public import engine.devtools.anim_overlay;
+public import engine.devtools.contact_sheet;
 public import engine.devtools.gizmos;
 public import engine.devtools.overlay;
 public import engine.devtools.profiler;
+public import engine.devtools.sim_harness;
+public import engine.devtools.world_oracle;
