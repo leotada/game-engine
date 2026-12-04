@@ -305,9 +305,22 @@ bool pointInHollowRoomInterior(in ArchShapeSpec spec, Vec3 localPos, float margi
     immutable hx = spec.size.x * 0.5f - margin;
     immutable hy = spec.size.y * 0.5f - margin;
     immutable hz = spec.size.z * 0.5f - margin;
-    return localPos.x >= -hx && localPos.x <= hx
+    if (localPos.x >= -hx && localPos.x <= hx
         && localPos.y >= -hy && localPos.y <= hy
-        && localPos.z >= -hz && localPos.z <= hz;
+        && localPos.z >= -hz && localPos.z <= hz)
+        return true;
+
+    // Also allow the open +Z doorway passage.
+    if (spec.paramB > margin * 2.0f && spec.paramC > margin * 2.0f) {
+        immutable hdw = spec.paramB * 0.5f - margin;
+        immutable doorTop = -spec.size.y * 0.5f + spec.paramC - margin;
+        immutable outerZ = spec.size.z * 0.5f + spec.paramA + margin;
+        if (localPos.x >= -hdw && localPos.x <= hdw
+            && localPos.y >= -hy && localPos.y <= doorTop
+            && localPos.z >= hz && localPos.z <= outerZ)
+            return true;
+    }
+    return false;
 }
 
 private float clampPos(float v, float fallback) pure nothrow @nogc {

@@ -3,6 +3,7 @@ module tools.df.main;
 
 import std.stdio : stderr, writeln, writefln;
 import tools.df.api_index : runApiCommand;
+import tools.df.asset_cmd : runAssetCommand;
 import tools.df.check : runCheckCommand;
 import tools.df.scene_cmd : runSceneCommand;
 import tools.df.shader_cmd : runShaderCommand;
@@ -34,8 +35,7 @@ version (unittest) {
             case "sim":
                 return runSimCommand(rest);
             case "asset":
-                errLine("df asset: planned in Phase AI-2/AI-5");
-                return 2;
+                return runAssetCommand(rest);
             case "live":
                 errLine("df live: planned in Phase AI-8 (optional Unix-socket runtime IPC)");
                 return 2;
@@ -71,6 +71,8 @@ Usage:
       Preprocess and validate WGSL shaders offline via headless WGPU.
   df sim [--scene=<path>] [--frames=<N>] [--inspect-at=<f0,f1>] [--shot-at=<f>] ...
       Run deterministic headless simulation with Textual World Oracle & contact sheets.
+  df asset <presets|blender> ...
+      List built-in OpenPBR/lighting/shape presets or run headless Blender scripts.
   df help
       Show this help message.
 

@@ -1,0 +1,42 @@
+// proto_room.dfscene — Phase AI-5 zero-GLB architectural prototype room
+scene "proto_room" lighting="golden_hour"
+
+entity "Cam" pos=(0, 2.1, 4.4) rot=(-10, 0, 0) {
+    component "Camera3D" fovYDeg=70 current=1
+}
+entity "Room" pos=(0, 2, 0) {
+    hollowRoom innerSize=(10, 4.4, 10) wallThickness=0.25 doorWidth=1.8 doorHeight=2.6
+    material preset="clay_proto"
+    physics static triangleMesh
+}
+entity "Stairs" pos=(-2.4, 1, -2.5) {
+    stairs width=2 height=2 depth=3 steps=8
+    material preset="concrete"
+    physics static triangleMesh
+}
+entity "Ramp" pos=(2.4, 0.75, -2.2) {
+    ramp width=2 height=1.5 depth=3
+    material preset="concrete_wet"
+    physics static triangleMesh
+}
+entity "PillarL" pos=(-3.2, 1.8, 1.5) {
+    pillar radius=0.32 height=3.6
+    material preset="brushed_steel"
+}
+entity "PillarR" pos=(3.2, 1.8, 1.5) {
+    pillar radius=0.32 height=3.6
+    material preset="brushed_steel"
+}
+entity "Arch" pos=(0, 1.7, -0.5) {
+    arch span=2.6 height=3.4 depth=0.6 thickness=0.35
+    material preset="brick"
+}
+entity "Crate" pos=(0, 0.5, 1.2) rot=(0, 25, 0) {
+    beveledBox size=(0.9, 0.9, 0.9) bevel=0.05
+    material preset="wood_oak"
+    physics dynamic convexHull mass=12
+}
+entity "Sconce" pos=(0, 3.3, -4.6) scale=(0.25, 0.25, 0.25) {
+    sphere
+    material preset="emissive_warm"
+}
