@@ -1,6 +1,8 @@
 /// Test helpers for `engine.animation`. Compiled only into unittest builds.
 module engine.animation.testing;
 
+@safe:
+
 version (unittest):
 
 import std.file : read;

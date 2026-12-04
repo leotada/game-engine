@@ -2,6 +2,8 @@
 /// `tools/ozz/golden` (committed under `assets/animation/test/golden/`).
 module engine.animation.golden_tests;
 
+@safe:
+
 version (unittest):
 
 import engine.animation.blending;
@@ -265,7 +267,7 @@ unittest {
     assert(ranges == 8 && totalEdges >= 6, "trigger goldens are vacuous");
 }
 
-unittest {
+@trusted unittest {
     auto want = loadFloats("motion.bin");
     enum perCase = 3 * 8 + 7;
     assert(want.length == 4 * perCase);

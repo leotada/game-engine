@@ -49,6 +49,8 @@
 /// ```
 module engine.editor;
 
+@safe:
+
 public import engine.runtime;
 public import engine.editor.ui;
 public import engine.editor.picking;

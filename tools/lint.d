@@ -57,6 +57,10 @@ struct LintOptions {
 private immutable RuleInfo[] ALL_RULES = [
     RuleInfo("gc-traced-field", "source/engine/**/*.d", "Forbid string/wstring/dstring/delegate fields in engine storage structs"),
     RuleInfo("no-direct-gc-control", "source/engine/**/*.d", "Forbid GC.collect/disable/enable outside engine/core/gc.d"),
+    RuleInfo("missing-safe", "source/engine/**/*.d", "Require top-level @safe: before first declaration"),
+    RuleInfo("no-editor-in-runtime", "source/engine/** (excl. editor/), tools/player/**, examples/**", "Forbid import engine.editor outside editor code"),
+    RuleInfo("binding-const-ptr", "source/bindings/**/*.d", "Forbid C-style `const*` and warn on extern(C) function pointers missing nothrow @nogc"),
+    RuleInfo("meshopt-no-std-math", "source/engine/meshopt/**/*.d", "Forbid std.math and std.algorithm.sort in meshopt (bit-exactness)"),
 ];
 
 private immutable stringFieldRe = ctRegex!(
@@ -66,6 +70,10 @@ private immutable stringFieldRe = ctRegex!(
 
 private immutable delegateFieldRe = ctRegex!(r"\bdelegate\b");
 private immutable structDeclRe = ctRegex!(r"^(?:private|public|package|export)?\s*struct\s+(\w+)");
+private immutable constPtrRe = ctRegex!(r"\bconst\s*\*");
+private immutable editorImportRe = ctRegex!(r"\bimport\b[^;]*\bengine\.editor\b");
+private immutable stdMathImportRe = ctRegex!(r"\bimport\b[^;]*\bstd\.math\b");
+private immutable stdAlgoSortImportRe = ctRegex!(r"\bimport\b[^;]*\bstd\.algorithm(?:\.sorting|\.sort\b|[^;]*\bsort\b)");
 
 version (unittest) {
 } else {
@@ -205,10 +213,14 @@ Flags:
 private Finding[] runAllRules(const ref LintOptions opts) @trusted {
     Finding[] findings;
 
-    immutable runGcField = isRuleEnabled(opts, "gc-traced-field");
-    immutable runGcCtrl  = isRuleEnabled(opts, "no-direct-gc-control");
+    immutable runGcField   = isRuleEnabled(opts, "gc-traced-field");
+    immutable runGcCtrl    = isRuleEnabled(opts, "no-direct-gc-control");
+    immutable runMissSafe  = isRuleEnabled(opts, "missing-safe");
+    immutable runNoEditor  = isRuleEnabled(opts, "no-editor-in-runtime");
+    immutable runBinding   = isRuleEnabled(opts, "binding-const-ptr");
+    immutable runMeshopt   = isRuleEnabled(opts, "meshopt-no-std-math");
 
-    if (runGcField || runGcCtrl) {
+    if (runGcField || runGcCtrl || runMissSafe || runNoEditor || runMeshopt) {
         immutable root = buildNormalizedPath(engineRoot);
         foreach (entry; dirEntries(root, "*.d", SpanMode.depth)) {
             immutable rel = normalizeRelPath(relativePath(entry.name));
@@ -219,6 +231,31 @@ private Finding[] runAllRules(const ref LintOptions opts) @trusted {
                 checkNoDirectGcControl(rel, lines, findings);
             if (runGcField && !isGcStorageAllowlisted(rel))
                 checkGcTracedField(rel, lines, findings);
+            if (runMissSafe)
+                checkMissingSafe(rel, lines, findings);
+            if (runNoEditor && !rel.startsWith("source/engine/editor/"))
+                checkNoEditorInRuntime(rel, lines, findings);
+            if (runMeshopt && rel.startsWith("source/engine/meshopt/"))
+                checkMeshoptNoStdMath(rel, lines, findings);
+        }
+    }
+
+    if (runNoEditor) {
+        foreach (dir; ["tools/player", "examples"]) {
+            if (!exists(dir)) continue;
+            foreach (entry; dirEntries(buildNormalizedPath(dir), "*.d", SpanMode.depth)) {
+                immutable rel = normalizeRelPath(relativePath(entry.name));
+                auto lines = readText(entry.name).splitLines;
+                checkNoEditorInRuntime(rel, lines, findings);
+            }
+        }
+    }
+
+    if (runBinding && exists("source/bindings")) {
+        foreach (entry; dirEntries(buildNormalizedPath("source/bindings"), "*.d", SpanMode.depth)) {
+            immutable rel = normalizeRelPath(relativePath(entry.name));
+            auto lines = readText(entry.name).splitLines;
+            checkBindingConstPtr(rel, lines, findings);
         }
     }
 
@@ -588,6 +625,197 @@ private void checkFieldLine(string code, const(string)[] lines, size_t lineIdx,
 }
 
 // ---------------------------------------------------------------------------
+// Rule 3: missing-safe (`source/engine/**/*.d`)
+// ---------------------------------------------------------------------------
+
+private bool isSafeLabelLine(string trimmedCode) pure @safe {
+    if (!trimmedCode.endsWith(":")) return false;
+    return trimmedCode.canFind("@safe");
+}
+
+private bool isModuleOrImportOrVersionLine(string trimmedCode) pure @safe {
+    return trimmedCode.length == 0
+        || trimmedCode == "{" || trimmedCode == "}"
+        || trimmedCode.startsWith("module ")
+        || trimmedCode.startsWith("import ")
+        || trimmedCode.startsWith("public import ")
+        || trimmedCode.startsWith("static import ")
+        || trimmedCode.startsWith("version ")
+        || trimmedCode.startsWith("version(")
+        || trimmedCode.startsWith("} else");
+}
+
+void checkMissingSafe(string rel, const(string)[] lines, ref Finding[] findings) @safe {
+    if (hasFileAllow(lines, "missing-safe"))
+        return;
+
+    bool inBlockComment = false;
+    int nestingDepth = 0;
+    int braceDepth = 0;
+    bool seenSafeLabel = false;
+    bool inImport = false;
+    size_t firstDeclLine = 0;
+
+    foreach (i, rawLine; lines) {
+        immutable code = stripCommentsAndStrings(rawLine, inBlockComment, nestingDepth);
+        immutable trimmed = code.strip();
+        immutable prevDepth = braceDepth;
+        foreach (c; code) {
+            if (c == '{') braceDepth++;
+            else if (c == '}') braceDepth--;
+        }
+
+        if (trimmed.length == 0) continue;
+
+        if (inImport) {
+            if (trimmed.canFind(";")) inImport = false;
+            continue;
+        }
+
+        if (prevDepth == 0 && isSafeLabelLine(trimmed)) {
+            seenSafeLabel = true;
+            return;
+        }
+
+        if (trimmed.startsWith("import ") || trimmed.startsWith("public import ")
+            || trimmed.startsWith("static import ")) {
+            if (!trimmed.canFind(";")) inImport = true;
+            continue;
+        }
+
+        if (isModuleOrImportOrVersionLine(trimmed))
+            continue;
+
+        if (firstDeclLine == 0 && prevDepth == 0) {
+            // Check if this is a top-level attribute label without @safe (e.g. `nothrow:` or `@nogc:`)
+            if (trimmed.endsWith(":") && !trimmed.canFind("(") && !trimmed.canFind("{"))
+                continue;
+            firstDeclLine = i + 1;
+            if (!seenSafeLabel && !hasInlineAllow(lines, i, "missing-safe")) {
+                findings ~= Finding(
+                    rel, firstDeclLine, "missing-safe", Severity.error,
+                    "module must declare top-level `@safe:` before first declaration",
+                );
+            }
+            return;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rule 4: no-editor-in-runtime
+// ---------------------------------------------------------------------------
+
+void checkNoEditorInRuntime(string rel, const(string)[] lines, ref Finding[] findings) @trusted {
+    bool inBlockComment = false;
+    int nestingDepth = 0;
+    foreach (i, rawLine; lines) {
+        immutable code = stripCommentsAndStrings(rawLine, inBlockComment, nestingDepth);
+        if (code.length == 0) continue;
+        if (matchFirst(code, editorImportRe)) {
+            if (!hasInlineAllow(lines, i, "no-editor-in-runtime")) {
+                findings ~= Finding(
+                    rel, i + 1, "no-editor-in-runtime", Severity.error,
+                    "importing `engine.editor` is forbidden outside `source/engine/editor/`",
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rule 5: binding-const-ptr (`source/bindings/**/*.d`)
+// ---------------------------------------------------------------------------
+
+void checkBindingConstPtr(string rel, const(string)[] lines, ref Finding[] findings) @trusted {
+    bool inBlockComment = false;
+    int nestingDepth = 0;
+    bool fileNothrow = false;
+    bool fileNogc = false;
+    int braceDepth = 0;
+    int blockNothrowDepth = -1;
+    int blockNogcDepth = -1;
+
+    foreach (i, rawLine; lines) {
+        immutable code = stripCommentsAndStrings(rawLine, inBlockComment, nestingDepth);
+        immutable trimmed = code.strip();
+        immutable prevDepth = braceDepth;
+
+        // Track top-level `nothrow:` / `@nogc:` and scoped `extern (C) nothrow @nogc {`
+        if (prevDepth == 0 && trimmed.endsWith(":")) {
+            if (trimmed.canFind("nothrow")) fileNothrow = true;
+            if (trimmed.canFind("@nogc")) fileNogc = true;
+        }
+        if (trimmed.canFind("{") && (trimmed.canFind("nothrow") || trimmed.canFind("@nogc"))
+            && !trimmed.canFind("function")) {
+            if (trimmed.canFind("nothrow") && blockNothrowDepth < 0) blockNothrowDepth = prevDepth;
+            if (trimmed.canFind("@nogc") && blockNogcDepth < 0) blockNogcDepth = prevDepth;
+        }
+
+        if (matchFirst(code, constPtrRe)) {
+            if (!hasInlineAllow(lines, i, "binding-const-ptr")) {
+                findings ~= Finding(
+                    rel, i + 1, "binding-const-ptr", Severity.error,
+                    "use D syntax `const(T)*` instead of C-style `const*`",
+                );
+            }
+        }
+
+        if (code.canFind("function(") || code.canFind("function (")) {
+            // Accumulate statement until `;` to handle multi-line function pointer aliases
+            string stmt = code;
+            size_t j = i + 1;
+            bool bc = inBlockComment;
+            int nd = nestingDepth;
+            while (!stmt.canFind(";") && j < lines.length && j < i + 12) {
+                stmt ~= " " ~ stripCommentsAndStrings(lines[j], bc, nd);
+                j++;
+            }
+
+            immutable inScopeNothrow = fileNothrow || (blockNothrowDepth >= 0 && prevDepth > blockNothrowDepth);
+            immutable inScopeNogc = fileNogc || (blockNogcDepth >= 0 && prevDepth > blockNogcDepth);
+            immutable hasNothrow = inScopeNothrow || stmt.canFind("nothrow");
+            immutable hasNogc = inScopeNogc || stmt.canFind("@nogc");
+
+            if ((!hasNothrow || !hasNogc) && !hasInlineAllow(lines, i, "binding-const-ptr")) {
+                findings ~= Finding(
+                    rel, i + 1, "binding-const-ptr", Severity.warning,
+                    "extern(C) function pointer should be `nothrow @nogc`",
+                );
+            }
+        }
+
+        foreach (c; code) {
+            if (c == '{') braceDepth++;
+            else if (c == '}') braceDepth--;
+        }
+        if (blockNothrowDepth >= 0 && braceDepth <= blockNothrowDepth) blockNothrowDepth = -1;
+        if (blockNogcDepth >= 0 && braceDepth <= blockNogcDepth) blockNogcDepth = -1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rule 9: meshopt-no-std-math (`source/engine/meshopt/**/*.d`)
+// ---------------------------------------------------------------------------
+
+void checkMeshoptNoStdMath(string rel, const(string)[] lines, ref Finding[] findings) @trusted {
+    bool inBlockComment = false;
+    int nestingDepth = 0;
+    foreach (i, rawLine; lines) {
+        immutable code = stripCommentsAndStrings(rawLine, inBlockComment, nestingDepth);
+        if (code.length == 0) continue;
+        if (matchFirst(code, stdMathImportRe) || matchFirst(code, stdAlgoSortImportRe)) {
+            if (!hasInlineAllow(lines, i, "meshopt-no-std-math")) {
+                findings ~= Finding(
+                    rel, i + 1, "meshopt-no-std-math", Severity.error,
+                    "forbid `std.math` and `std.algorithm.sort` in `engine.meshopt` (use `core.stdc.math` and `engine.meshopt.internal.sort`)",
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Self-tests
 // ---------------------------------------------------------------------------
 
@@ -628,4 +856,68 @@ private void checkFieldLine(string code, const(string)[] lines, size_t lineIdx,
     assert(f2.length == 1);
     assert(f2[0].line == 2);
     assert(f2[0].rule == "no-direct-gc-control");
+}
+
+@("lint: missing-safe, no-editor-in-runtime, binding-const-ptr, meshopt-no-std-math")
+@safe unittest {
+    // missing-safe: catches missing @safe:, allows pure barrel & combo attribute & lint:allow
+    Finding[] fSafe;
+    checkMissingSafe("source/engine/bad.d", [
+        "module engine.bad;",
+        "import std.stdio;",
+        "struct S { int x; }",
+    ], fSafe);
+    assert(fSafe.length == 1 && fSafe[0].rule == "missing-safe" && fSafe[0].line == 3);
+
+    Finding[] fSafeOk;
+    checkMissingSafe("source/engine/good.d", [
+        "module engine.good;",
+        "pure nothrow @nogc @safe:",
+        "struct S { int x; }",
+    ], fSafeOk);
+    assert(fSafeOk.length == 0);
+
+    Finding[] fBarrel;
+    checkMissingSafe("source/engine/package.d", [
+        "module engine;",
+        "public import engine.core;",
+    ], fBarrel);
+    assert(fBarrel.length == 0);
+
+    Finding[] fSafeAllow;
+    checkMissingSafe("source/engine/exempt.d", [
+        "// lint:allow(missing-safe): low-level SIMD",
+        "module engine.exempt;",
+        "void f() {}",
+    ], fSafeAllow);
+    assert(fSafeAllow.length == 0);
+
+    // no-editor-in-runtime
+    Finding[] fEd;
+    checkNoEditorInRuntime("source/engine/runtime/foo.d", [
+        "// import engine.editor;",
+        "import engine.editor.picking;",
+        "import engine.editor; // lint:allow(no-editor-in-runtime): test",
+    ], fEd);
+    assert(fEd.length == 1 && fEd[0].line == 2 && fEd[0].rule == "no-editor-in-runtime");
+
+    // binding-const-ptr
+    Finding[] fBind;
+    checkBindingConstPtr("source/bindings/foo.d", [
+        "void foo(int const* p);",
+        "alias CbBad = extern(C) void function(int);",
+        "alias CbOk = extern(C) void function(int) nothrow @nogc;",
+    ], fBind);
+    assert(fBind.length == 2);
+    assert(fBind[0].line == 1 && fBind[0].severity == Severity.error);
+    assert(fBind[1].line == 2 && fBind[1].severity == Severity.warning);
+
+    // meshopt-no-std-math
+    Finding[] fMesh;
+    checkMeshoptNoStdMath("source/engine/meshopt/foo.d", [
+        "import std.math : sqrt;",
+        "import std.algorithm : sort;",
+        "import core.stdc.math : sqrtf;",
+    ], fMesh);
+    assert(fMesh.length == 2 && fMesh[0].line == 1 && fMesh[1].line == 2);
 }

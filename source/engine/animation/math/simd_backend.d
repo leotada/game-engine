@@ -9,6 +9,8 @@
 /// decoding stay per-lane (they are not hot once keys are cached by the sampler).
 module engine.animation.math.simd_backend;
 
+@safe:
+
 mixin template SimdBackend(bool useVec) {
     import std.math : sqrt;
     import engine.animation.math.half : halfToFloat;

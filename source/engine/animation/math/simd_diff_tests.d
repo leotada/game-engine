@@ -1,6 +1,8 @@
 /// Differential tests: the `core.simd` backend must agree with the scalar reference backend.
 module engine.animation.math.simd_diff_tests;
 
+@safe:
+
 version (unittest):
 
 import ref_ = engine.animation.math.simd_ref;
