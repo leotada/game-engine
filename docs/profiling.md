@@ -177,7 +177,7 @@ CPU time and the variant (shader, render state, layout, vertex colors, or the sh
 It also counts them in the counter row `scene.count.pipelinesOnDemand` and in
 `RenderStats.pipelinesOnDemand`, and calls `Scene3DTextured.onPipelineCreated` when set. Build these
 pipelines behind a loading screen with `PipelineWarmup`
-([graphics.md › Pipeline warmup](graphics.md#pipeline-warmup-enginescenepipeline_warmup)); after a
+([graphics/open-world-and-outdoor.md](graphics/open-world-and-outdoor.md#pipeline-warmup-enginescenepipeline_warmup)); after a
 complete warmup `gpu.count.pipelinesCreated` and `scene.count.pipelinesOnDemand` stay at 0 during play.
 
 ## GPU frame counters

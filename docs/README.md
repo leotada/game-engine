@@ -12,11 +12,11 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | To… | Read | Code |
 |:---|:---|:---|
 | Start a game, game loop, `App` options | [game-development-guide.md](game-development-guide.md) §1–2 | `source/engine/app.d` |
-| Render 3D: meshes, OpenPBR materials, lights, shadows | [graphics.md](graphics.md) (outline first), guide §3 | `engine/gpu/`, `engine/graphics/`, `engine/scene/scene3d_textured.d` |
-| Write or change a WGSL shader, surface shaders | [multiplatform-and-shaders.md](multiplatform-and-shaders.md), [graphics.md](graphics.md) "Custom Surface Shaders" | `assets/shaders/`, `engine/gpu/shader.d`, `engine/gpu/shaders.d` |
-| Post-processing, AA, GTAO, volumetrics, exposure | [graphics.md](graphics.md) (sections after "Render Checks"), guide §4 | `engine/gpu/post*.d`, `gtao.d`, `volumetric.d`, `auto_exposure.d` |
-| Open-world: culling, LOD, static instancing, streaming, pipeline warmup | [graphics.md](graphics.md) "Open-World Rendering (OW-2)", [world-pipeline-guide.md](world-pipeline-guide.md) | `engine/scene/` (`streamer.d`, `static_instances.d`, `pipeline_warmup.d`) |
-| Outdoor: CSM, fog, sky, weather, decals | [graphics.md](graphics.md) "Outdoor Rendering (OW-3)", guide §3.7 | `engine/scene/cascades.d`, `atmosphere.d`, `time_of_day.d`, `engine/gpu/sky.d`, `engine/graphics/decals.d` |
+| Render 3D: meshes, OpenPBR materials, lights, shadows | [graphics.md](graphics.md) (topic map), [materials-openpbr.md](graphics/materials-openpbr.md), [shadows-and-lights.md](graphics/shadows-and-lights.md) | `engine/gpu/`, `engine/graphics/`, `engine/scene/scene3d_textured.d` |
+| Write or change a WGSL shader, surface shaders | [multiplatform-and-shaders.md](multiplatform-and-shaders.md), [surface-shaders.md](graphics/surface-shaders.md) | `assets/shaders/`, `engine/gpu/shader.d`, `engine/gpu/shaders.d` |
+| Post-processing, AA, GTAO, volumetrics, exposure | [post-processing.md](graphics/post-processing.md), guide §4 | `engine/gpu/post*.d`, `gtao.d`, `volumetric.d`, `auto_exposure.d` |
+| Open-world: culling, LOD, static instancing, streaming, pipeline warmup | [open-world-and-outdoor.md](graphics/open-world-and-outdoor.md), [world-pipeline-guide.md](world-pipeline-guide.md) | `engine/scene/` (`streamer.d`, `static_instances.d`, `pipeline_warmup.d`) |
+| Outdoor: CSM, fog, sky, weather, decals | [shadows-and-lights.md](graphics/shadows-and-lights.md), [open-world-and-outdoor.md](graphics/open-world-and-outdoor.md), [decals.md](graphics/decals.md), guide §3.7 | `engine/scene/cascades.d`, `atmosphere.d`, `time_of_day.d`, `engine/gpu/sky.d`, `engine/graphics/decals.d` |
 | Terrain | [terrain-guide.md](terrain-guide.md) | `engine/terrain/` |
 | Water | [water-guide.md](water-guide.md) | `engine/water/` |
 | 2D sprites, 2D camera | guide §5 | `engine/graphics/sprite.d` |
@@ -97,7 +97,14 @@ Outside `source/engine/`:
 | Doc | ~tok | Covers |
 |:---|---:|:---|
 | [game-development-guide.md](game-development-guide.md) | 15k | Practical overview of every subsystem (§1–15) with short examples; links to the deep dives |
-| [graphics.md](graphics.md) | 30k | 3-layer GPU architecture (WGPU), pipelines, shaders, materials, open-world and outdoor rendering, decals, post effects, opt-in features, pipeline warmup |
+| [graphics.md](graphics.md) | 0.5k | Topic map linking to the `docs/graphics/` deep-dive guides |
+| [graphics/architecture.md](graphics/architecture.md) | 5k | 3-layer GPU architecture (WGPU), SDL3, core pipelines, shaders, library/build/render-check overview |
+| [graphics/materials-openpbr.md](graphics/materials-openpbr.md) | 6k | OpenPBR Surface v1.1, alpha mask, anti-tiling, textures, BC7/BC5, vertex colors, thin geometry, glTF models |
+| [graphics/surface-shaders.md](graphics/surface-shaders.md) | 4k | Custom surface shaders (`surface`, `displace`, `displaceEx`), foliage shadow batching, particles |
+| [graphics/shadows-and-lights.md](graphics/shadows-and-lights.md) | 2k | `ShadowMap`, `FrameUniforms`, Clustered Forward Lighting, CSM, runtime HDR IBL, draw order |
+| [graphics/post-processing.md](graphics/post-processing.md) | 3k | Antialiasing & sharpening, specular AA, `PostPassDesc`, GTAO, volumetric light, auto exposure & LUT |
+| [graphics/open-world-and-outdoor.md](graphics/open-world-and-outdoor.md) | 7k | Zero-GC `Scene3DTextured`, culling & LOD, batch table, pipeline warmup, static instancing, fog, sky, weather |
+| [graphics/decals.md](graphics/decals.md) | 4k | Material & object decals: `DecalStyle`, quotas, UV transform, trails, parallax, cutout holes |
 | [multiplatform-and-shaders.md](multiplatform-and-shaders.md) | 2k | Wayland/X11, Win32, Android, Metal surfaces; WGSL preprocessor and shader hot-reload |
 | [window-and-displays.md](window-and-displays.md) | 2k | Window pixel vs window-coordinate size, scale, focus; monitors, refresh rates, fullscreen modes |
 | [terrain-guide.md](terrain-guide.md) | 4k | Chunked heightmap terrain: splat layers, LOD / geomorphing, shadows, Box3D colliders, generation |
