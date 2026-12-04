@@ -5,6 +5,7 @@ import std.stdio : stderr, writeln, writefln;
 import tools.df.api_index : runApiCommand;
 import tools.df.asset_cmd : runAssetCommand;
 import tools.df.check : runCheckCommand;
+import tools.df.live_cmd : runLiveCommand;
 import tools.df.scene_cmd : runSceneCommand;
 import tools.df.shader_cmd : runShaderCommand;
 import tools.df.sim_cmd : runSimCommand;
@@ -37,8 +38,7 @@ version (unittest) {
             case "asset":
                 return runAssetCommand(rest);
             case "live":
-                errLine("df live: planned in Phase AI-8 (optional Unix-socket runtime IPC)");
-                return 2;
+                return runLiveCommand(rest);
             case "help", "-h", "--help":
                 printHelp();
                 return 0;
@@ -73,9 +73,9 @@ Usage:
       Run deterministic headless simulation with Textual World Oracle & contact sheets.
   df asset <presets|blender> ...
       List built-in OpenPBR/lighting/shape presets or run headless Blender scripts.
+  df live [--sock=/tmp/dawnforge.sock] <inspect|shot|profile|pause|resume|step|set|quit>
+      Control/inspect a running --ipc dev game process over a local Unix socket.
   df help
-      Show this help message.
-
-Planned commands: live (AI-8).`
+      Show this help message.`
     );
 }
