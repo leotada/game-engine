@@ -102,9 +102,13 @@
             "importPaths": ["source", "source/bindings/box3d", "source/bindings/recast", "tools/player"],
             "excludedSourceFiles": [
                 "source/engine/hotreload/loader.d",
-                "source/engine/hotreload/reload.d"
+                "source/engine/hotreload/reload.d",
+                "source/engine/devtools/live_ipc.d",
+                "source/engine/devtools/live_ipc_cmd.d",
+                "source/engine/devtools/live_ipc_set.d",
+                "source/engine/devtools/live_ipc_tests.d"
             ],
-            "versions": ["StaticSDLDeps"],
+            "versions": ["StaticSDLDeps", "NoLiveIpc"],
             "dflags-dmd": ["-defaultlib=libphobos2.a"],
             "dflags-ldc": ["-link-defaultlib-shared=false"],
             "sourceFiles": [
@@ -760,6 +764,7 @@
                 "source/engine/reflect/serialize.d",
                 "source/engine/runtime/builder.d",
                 "source/engine/runtime/game_app.d",
+                "source/engine/runtime/game_app_tests.d",
                 "source/engine/runtime/lighting.d",
                 "source/engine/runtime/package.d",
                 "source/engine/runtime/physics_sim.d",

@@ -7,6 +7,7 @@
 /// CPU-only headless simulation (`enableGpu = false`).
 module engine.runtime.game_app;
 
+import core.time : MonoTime;
 import std.file : exists;
 
 import engine.app : App;
@@ -38,6 +39,18 @@ import engine.scene.scene_file : loadSceneFileWithSpans, validateScene;
 import engine.scene.streamer : WorldStreamer;
 import engine.water.component : WaterSurface;
 
+version (NoLiveIpc) {
+    private enum bool GAMEAPP_LIVE_IPC = false;
+} else version (StaticSDLDeps) {
+    private enum bool GAMEAPP_LIVE_IPC = false;
+} else {
+    import engine.devtools.live_ipc : LIVE_IPC_ENABLED;
+    private enum bool GAMEAPP_LIVE_IPC = LIVE_IPC_ENABLED;
+    static if (LIVE_IPC_ENABLED) {
+        import engine.devtools.live_ipc : LiveIpcServer, pollGameAppIpc;
+    }
+}
+
 @safe:
 
 /// Startup configuration for `GameApp.create`.
@@ -53,6 +66,7 @@ struct GameConfig {
     float fixedDt = 1.0f / 60.0f;
     ulong rngSeed = 0x9E37_79B9_7F4A_7C15UL;
     string initialScene;         /// optional *.dfscene (AI-2) or legacy *.scene.json
+    string ipcPath;              /// optional AF_UNIX socket path for `df live` (dev builds only)
 }
 
 /// High-level code-first runtime application. Move-only; call `destroy()` or let RAII clean up.
@@ -73,6 +87,13 @@ struct GameApp {
     ulong rngSeed = 0x9E37_79B9_7F4A_7C15UL;
     Rng rng;
     bool closeOnEscape = true;
+    bool simPaused = false;
+    uint pendingStepCount = 0;
+    uint frameCounter = 0;
+    double simTimeSec = 0.0;
+    double lastFrameMs = 0.0;
+
+    private void* _liveIpcPtr = null;
 
     private bool _enableGpu = true;
     private bool _enablePhysics = true;
@@ -160,6 +181,10 @@ struct GameApp {
             }
         }
 
+        if (cfg.ipcPath.length > 0) {
+            g.enableLiveIpc(cfg.ipcPath);
+        }
+
         return g;
     }
 
@@ -167,6 +192,28 @@ struct GameApp {
     bool hasPhysics() const nothrow @nogc { return _physicsInitialized; }
     bool running() const nothrow @nogc { return _running; }
     bool isStreaming() const nothrow @nogc { return _streamingEnabled; }
+
+    bool hasLiveIpc() const nothrow @nogc @trusted {
+        static if (GAMEAPP_LIVE_IPC)
+            return _liveIpcPtr !is null && (cast(const(LiveIpcServer)*) _liveIpcPtr).active();
+        else
+            return false;
+    }
+
+    bool enableLiveIpc(scope const(char)[] path) @trusted {
+        static if (GAMEAPP_LIVE_IPC) {
+            if (_liveIpcPtr is null)
+                _liveIpcPtr = new LiveIpcServer();
+            auto srv = cast(LiveIpcServer*) _liveIpcPtr;
+            if (!srv.open(path)) {
+                _liveIpcPtr = null;
+                return false;
+            }
+            return true;
+        } else {
+            return false;
+        }
+    }
 
     void close() nothrow @nogc {
         _running = false;
@@ -281,6 +328,8 @@ struct GameApp {
         if (_destroyed || !_running)
             return;
 
+        immutable t0 = MonoTime.currTime;
+
         if (_gpuInitialized) {
             ensureWaterAttached();
             app.pollEvents();
@@ -297,26 +346,84 @@ struct GameApp {
                 pollHotReload(dt);
         }
 
+        static if (GAMEAPP_LIVE_IPC) {
+            if (_liveIpcPtr !is null) {
+                pollGameAppIpc(*cast(LiveIpcServer*) _liveIpcPtr, this);
+                if (!_running)
+                    return;
+            }
+        }
+
         if (onPreStep !is null)
             onPreStep(this);
 
-        immutable step = clock.advance(dt);
-        foreach (_; 0 .. step.steps) {
-            stepFixed(step.fixedDt);
-            if (onFixedUpdate !is null)
-                onFixedUpdate(this, step.fixedDt);
+        if (simPaused) {
+            if (pendingStepCount > 0) {
+                immutable uint count = pendingStepCount;
+                pendingStepCount = 0;
+                immutable float fdt = clock.fixedDt;
+                foreach (_; 0 .. count) {
+                    stepFixed(fdt);
+                    if (onFixedUpdate !is null)
+                        onFixedUpdate(this, fdt);
+                    frameCounter++;
+                    simTimeSec += fdt;
+                }
+            } else if (_headless) {
+                bool needRender = false;
+                static if (GAMEAPP_LIVE_IPC) {
+                    if (_liveIpcPtr !is null)
+                        needRender = (cast(LiveIpcServer*) _liveIpcPtr).needsRenderThisFrame();
+                }
+                if (!needRender) {
+                    static if (GAMEAPP_LIVE_IPC) {
+                        if (_liveIpcPtr !is null && (cast(LiveIpcServer*) _liveIpcPtr).active())
+                            (cast(LiveIpcServer*) _liveIpcPtr).waitForEvent(16);
+                    }
+                    lastFrameMs = cast(double) (MonoTime.currTime - t0).total!"usecs" / 1000.0;
+                    return;
+                }
+            }
+        } else {
+            immutable step = clock.advance(dt);
+            foreach (_; 0 .. step.steps) {
+                stepFixed(step.fixedDt);
+                if (onFixedUpdate !is null)
+                    onFixedUpdate(this, step.fixedDt);
+                frameCounter++;
+                simTimeSec += step.fixedDt;
+            }
+
+            if (onUpdate !is null)
+                onUpdate(this, step.scaledDt);
         }
 
-        if (onUpdate !is null)
-            onUpdate(this, step.scaledDt);
-
-        if (!_running || !_gpuInitialized)
+        if (!_running)
             return;
+
+        if (!_gpuInitialized) {
+            lastFrameMs = cast(double) (MonoTime.currTime - t0).total!"usecs" / 1000.0;
+            static if (GAMEAPP_LIVE_IPC) {
+                if (_liveIpcPtr !is null && (cast(LiveIpcServer*) _liveIpcPtr).active())
+                    (cast(LiveIpcServer*) _liveIpcPtr).onFrameEnd(this);
+            }
+            return;
+        }
 
         immutable uint winW = viewportWidth();
         immutable uint winH = viewportHeight();
         immutable Camera viewCam = activeCamera(winW, winH);
         _lastCameraPos = viewCam.position;
+
+        static if (GAMEAPP_LIVE_IPC) {
+            if (_liveIpcPtr !is null) {
+                auto srv = cast(LiveIpcServer*) _liveIpcPtr;
+                if (srv.active() && srv.wantsCapture()) {
+                    app.requestCapture();
+                    srv.markCaptureArmed();
+                }
+            }
+        }
 
         auto frame = app.beginFrame(clearColor);
         if (!frame.valid)
@@ -333,6 +440,12 @@ struct GameApp {
             return;
         }
         app.endFrame(frame);
+
+        lastFrameMs = cast(double) (MonoTime.currTime - t0).total!"usecs" / 1000.0;
+        static if (GAMEAPP_LIVE_IPC) {
+            if (_liveIpcPtr !is null && (cast(LiveIpcServer*) _liveIpcPtr).active())
+                (cast(LiveIpcServer*) _liveIpcPtr).onFrameEnd(this);
+        }
     }
 
     /// Run the main loop until `close()` / window quit / Esc.
@@ -351,8 +464,8 @@ struct GameApp {
             return;
         }
 
-        // Headless CPU mode: only loop when user callbacks can drive exit via `close()`.
-        if (onFixedUpdate is null && onUpdate is null)
+        // Headless CPU mode: only loop when user callbacks or live IPC can drive exit via `close()`.
+        if (onFixedUpdate is null && onUpdate is null && !hasLiveIpc())
             return;
         while (_running && !_destroyed) {
             stepFrame(clock.fixedDt, onUpdate, onFixedUpdate);
@@ -365,6 +478,13 @@ struct GameApp {
             return;
         _destroyed = true;
         _running = false;
+
+        static if (GAMEAPP_LIVE_IPC) {
+            if (_liveIpcPtr !is null) {
+                (cast(LiveIpcServer*) _liveIpcPtr).close();
+                _liveIpcPtr = null;
+            }
+        }
 
         if (_streamingEnabled) {
             streamer.stopWorker();
@@ -527,119 +647,4 @@ struct GameApp {
                 err("GameApp: scene reload failed (keeping running scene): ", e.msg);
         }
     }
-}
-
-@("gameApp: CPU headless worldBuilder + stepFixed + stepFrame simulation")
-@safe unittest {
-    import engine.runtime.builder : worldBuilder;
-
-    GameConfig cfg;
-    cfg.title = "Headless Test";
-    cfg.headless = true;
-    cfg.enableGpu = false;
-    cfg.enablePhysics = true;
-
-    auto game = GameApp.create(cfg);
-    scope (exit) game.destroy();
-
-    assert(!game.hasGpu());
-    assert(game.hasPhysics());
-    assert(game.running());
-
-    auto b = worldBuilder(game.world);
-    b.spawn("floor")
-        .at(0, -0.5f, 0)
-        .cube(10, 0.5f, 10)
-        .staticBox();
-
-    immutable hero = b.spawn("hero")
-        .at(0, 2.0f, 0)
-        .sphere(0.5f)
-        .dynamicSphere(1.5f)
-        .id();
-
-    foreach (_; 0 .. 20)
-        game.stepFixed(1.0f / 60.0f);
-
-    assert(game.world.get!Transform(hero).position.y < 2.0f);
-
-    // stepFrame + close() in headless callback mode
-    int ticks = 0;
-    game.run((ref GameApp g, float dt) {
-        ticks++;
-        if (ticks >= 5) g.close();
-    });
-    assert(ticks == 5);
-    assert(!game.running());
-}
-
-@("gameApp: deterministic headless replay with seed + InputScript")
-@safe unittest {
-    import box3d_import : b3BodyId;
-    import engine.physics.body : applyLinearImpulseToCenter, isBodyValid;
-    import engine.platform.input : InputState, Key;
-    import engine.platform.input_script : InputPlayer, InputScript, parseInputScript;
-    import engine.runtime.builder : worldBuilder;
-
-    Transform runSim(ulong seed, ref const InputScript script) {
-        GameConfig cfg;
-        cfg.headless = true;
-        cfg.enableGpu = false;
-        cfg.enablePhysics = true;
-        cfg.rngSeed = seed;
-
-        auto game = GameApp.create(cfg);
-        scope (exit) game.destroy();
-
-        auto b = worldBuilder(game.world);
-        b.spawn("floor").at(0, -0.5f, 0).cube(20, 0.5f, 20).staticBox();
-        immutable hero = b.spawn("hero").at(0, 2.0f, 0).sphere(0.5f).dynamicSphere(1.0f).id();
-        game.syncPhysics();
-
-        b3BodyId heroBody;
-        foreach (i, eid; game.sim.bodyEntities) {
-            if (eid == hero) {
-                heroBody = game.sim.bodies[i];
-                break;
-            }
-        }
-        assert(isBodyValid(heroBody));
-
-        InputState inp;
-        InputPlayer player;
-
-        foreach (frameIdx; 0 .. 45u) {
-            inp.beginFrame();
-            player.applyFrame(frameIdx, inp, script);
-            if (inp.keyDown(Key.w)) {
-                immutable float jitter = game.rng.range(-0.1f, 0.1f);
-                applyLinearImpulseToCenter(heroBody, Vec3(jitter, 0.0f, -0.25f));
-            }
-            if (inp.keyPressed(Key.space)) {
-                applyLinearImpulseToCenter(heroBody, Vec3(0.0f, 2.5f, 0.0f));
-            }
-            game.stepFixed(1.0f / 60.0f);
-        }
-
-        return game.world.get!Transform(hero);
-    }
-
-    InputScript script;
-    auto st = parseInputScript(
-        "0 key_down w\n" ~
-        "10 key_press space\n" ~
-        "20 mouse_delta 15 -5\n" ~
-        "30 key_up w\n",
-        script,
-    );
-    assert(st.ok);
-
-    immutable t1 = runSim(1337, script);
-    immutable t2 = runSim(1337, script);
-    immutable t3 = runSim(9999, script);
-
-    assert(t1.position == t2.position);
-    assert(t1.rotation == t2.rotation);
-    assert(t1.scale == t2.scale);
-    assert(t1.position != t3.position);
 }

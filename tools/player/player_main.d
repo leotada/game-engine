@@ -52,6 +52,11 @@ private struct PlayerCliOptions {
     bool assertNoWarnings = false;
     bool headlessGpu = false;
     float fallOutY = -50.0f;
+
+    // Phase AI-8 live IPC mode
+    bool ipcEnabled = false;
+    string ipcPath;
+    bool batchSimRequested = false;
 }
 
 int main(string[] args) {
@@ -66,7 +71,7 @@ int main(string[] args) {
             opts.scenePath = "assets/scenes/arena_01.scene.json";
     }
 
-    if (opts.simMode)
+    if (opts.simMode && (!opts.ipcEnabled || opts.batchSimRequested))
         return runSimMode(opts);
 
     return runLegacyPlayerMode(opts);
@@ -78,6 +83,17 @@ private bool parseArgs(string[] args, out PlayerCliOptions opts) {
     foreach (arg; args[1 .. $]) {
         if (arg == "--sim") {
             opts.simMode = true;
+            opts.batchSimRequested = true;
+        } else if (arg == "--ipc") {
+            opts.ipcEnabled = true;
+            opts.ipcPath = "/tmp/dawnforge.sock";
+        } else if (arg.length > 6 && arg[0 .. 6] == "--ipc=") {
+            opts.ipcEnabled = true;
+            opts.ipcPath = arg[6 .. $];
+            if (opts.ipcPath.length == 0) {
+                errLine("player: empty --ipc= socket path");
+                return false;
+            }
         } else if (arg.length > 8 && arg[0 .. 8] == "--scene=") {
             opts.scenePath = arg[8 .. $];
             opts.sceneExplicit = true;
@@ -94,6 +110,7 @@ private bool parseArgs(string[] args, out PlayerCliOptions opts) {
             }
             opts.simFramesExplicit = true;
             opts.simMode = true;
+            opts.batchSimRequested = true;
         } else if (arg.length > 5 && arg[0 .. 5] == "--dt=") {
             if (!parseFloat(arg[5 .. $], opts.fixedDt) || opts.fixedDt <= 0.0f) {
                 errLine("player: invalid --dt value `" ~ arg[5 .. $] ~ "`");
@@ -114,6 +131,7 @@ private bool parseArgs(string[] args, out PlayerCliOptions opts) {
                 return false;
             }
             opts.simMode = true;
+            opts.batchSimRequested = true;
         } else if (arg.length > 10 && arg[0 .. 10] == "--shot-at=") {
             if (!parseUintList(arg[10 .. $], opts.shotAt)) {
                 errLine("player: invalid --shot-at list `" ~ arg[10 .. $] ~ "`");
@@ -121,6 +139,7 @@ private bool parseArgs(string[] args, out PlayerCliOptions opts) {
             }
             opts.headlessGpu = true;
             opts.simMode = true;
+            opts.batchSimRequested = true;
         } else if (arg.length > 12 && arg[0 .. 12] == "--shot-size=") {
             if (!parseShotSize(arg[12 .. $], opts.shotW, opts.shotH)) {
                 errLine("player: invalid --shot-size (expected WxH) `" ~ arg[12 .. $] ~ "`");
@@ -150,8 +169,10 @@ private bool parseArgs(string[] args, out PlayerCliOptions opts) {
         } else if (arg == "--assert-no-warnings") {
             opts.assertNoWarnings = true;
             opts.simMode = true;
+            opts.batchSimRequested = true;
         } else if (arg == "--headless-gpu") {
             opts.headlessGpu = true;
+            opts.headless = true;
             opts.simMode = true;
         } else if (arg == "--render") {
             opts.renderHeadless = true;
@@ -312,7 +333,37 @@ private int runSimMode(ref PlayerCliOptions opts) {
     return (gcFailed || warningsFailed) ? 1 : 0;
 }
 
+private __gshared bool gLiveSignalStop = false;
+
+private bool liveSignalStopped() nothrow @nogc @trusted {
+    return gLiveSignalStop;
+}
+
+version (Posix) {
+    private extern (C) void onLiveIpcSignal(int) nothrow @nogc @system {
+        gLiveSignalStop = true;
+    }
+}
+
+private void installLiveSignalHandlers() nothrow @nogc @trusted {
+    version (Posix) {
+        import core.stdc.signal : signal, SIGINT, SIGTERM;
+        signal(SIGINT, &onLiveIpcSignal);
+        signal(SIGTERM, &onLiveIpcSignal);
+    }
+}
+
 private int runLegacyPlayerMode(ref PlayerCliOptions opts) {
+    if (opts.ipcEnabled) {
+        version (NoLiveIpc) {
+            errLine("player: --ipc is disabled in this build (NoLiveIpc)");
+            return 2;
+        } else version (StaticSDLDeps) {
+            errLine("player: --ipc is disabled in static release builds");
+            return 2;
+        }
+    }
+
     InputScript inputScript;
     InputPlayer inputPlayer;
     bool hasInputs = false;
@@ -332,16 +383,38 @@ private int runLegacyPlayerMode(ref PlayerCliOptions opts) {
     GameConfig cfg;
     cfg.title = "Game Player";
     cfg.headless = opts.headless;
-    cfg.enableGpu = !opts.headless || opts.renderHeadless;
+    cfg.enableGpu = !opts.headless || opts.renderHeadless || opts.headlessGpu;
     cfg.enablePhysics = true;
-    cfg.enableWater = cfg.enableGpu;
+    cfg.enableWater = cfg.enableGpu && !opts.headless;
     cfg.hotReload = opts.hotReloadEnabled;
     cfg.rngSeed = opts.rngSeed;
+    cfg.fixedDt = opts.fixedDt;
+    if (opts.ipcEnabled)
+        cfg.ipcPath = opts.ipcPath;
     if (exists(opts.scenePath))
         cfg.initialScene = opts.scenePath;
 
     auto game = GameApp.create(cfg);
     scope (exit) game.destroy();
+
+    if (opts.ipcEnabled) {
+        if (!game.hasLiveIpc()) {
+            errLine("player: failed to start live IPC server on `" ~ opts.ipcPath ~ "`");
+            return 2;
+        }
+        installLiveSignalHandlers();
+        if (cfg.headless && cfg.enableGpu) {
+            while (game.running() && !liveSignalStopped()) {
+                game.stepFrame(cfg.fixedDt);
+            }
+        } else {
+            game.run((ref GameApp g, float dt) {
+                if (liveSignalStopped()) g.close();
+            });
+        }
+        info("Player: exited cleanly.");
+        return 0;
+    }
 
     if (opts.headless && !opts.renderHeadless) {
         info("Player: running %u headless frames...", opts.headlessFrames);
