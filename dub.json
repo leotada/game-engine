@@ -774,6 +774,7 @@
                 "source/engine/scene/prefab.d",
                 "source/engine/scene/scene3d.d",
                 "source/engine/scene/scene3d_textured.d",
+                "source/engine/scene/textured/*",
                 "source/engine/scene/spatial_grid.d",
                 "source/engine/scene/splines.d",
                 "source/engine/scene/static_instances.d",

@@ -895,7 +895,6 @@ enum size_t DEFAULT_MAX_FILE_LINES = 650;
 /// cannot grow before Phase AI-7 splits them.
 size_t maxLinesLimitFor(string rel) pure @safe {
     switch (rel) {
-        case "source/engine/scene/scene3d_textured.d": return 3891;
         case "source/engine/assets/gltf.d": return 2070;
         case "source/engine/meshopt/cluster.d": return 1802;
         case "source/engine/scene/scene_kdl.d": return 1715;
