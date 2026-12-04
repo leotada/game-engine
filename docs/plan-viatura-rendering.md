@@ -1,5 +1,7 @@
 # Rendering requests from Viatura VI (E1–E14, S1)
 
+> **Status:** Done (Hi-Z evaluated, left out) · See [roadmap.md](roadmap.md)
+
 Two inbox messages from the external game Viatura VI (2026-11-24) asked for the renderer
 features below. This file keeps the requests and their status.
 

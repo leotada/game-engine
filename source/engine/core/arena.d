@@ -83,7 +83,7 @@ struct FrameArena
      */
     char[] fmt(Args...)(string pattern, Args args) @trusted
     {
-        import std.format : formattedWrite;
+        import std.format : formattedWrite; // lint:allow(no-format-in-hotpath): FrameArena.fmt formats into @nogc BoundedSink
 
         immutable avail = buffer.length > cursor ? buffer.length - cursor : 0;
         if (avail == 0) return null;

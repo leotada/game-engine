@@ -60,6 +60,9 @@ private immutable RuleInfo[] ALL_RULES = [
     RuleInfo("missing-safe", "source/engine/**/*.d", "Require top-level @safe: before first declaration"),
     RuleInfo("no-editor-in-runtime", "source/engine/** (excl. editor/), tools/player/**, examples/**", "Forbid import engine.editor outside editor code"),
     RuleInfo("binding-const-ptr", "source/bindings/**/*.d", "Forbid C-style `const*` and warn on extern(C) function pointers missing nothrow @nogc"),
+    RuleInfo("no-format-in-hotpath", "source/engine/**/*.d (excl. load-time allowlist)", "Forbid std.format / format() in engine hotpaths (use FrameArena.fmt())"),
+    RuleInfo("max-file-lines", "source/engine/**/*.d", "Cap engine files at 650 lines (or shrinking LEGACY_LINE_LIMITS entry)"),
+    RuleInfo("docs-catalog-sync", "docs/*.md vs docs/README.md", "Require every doc in docs/README.md and matching plan-*.md status rows"),
     RuleInfo("meshopt-no-std-math", "source/engine/meshopt/**/*.d", "Forbid std.math and std.algorithm.sort in meshopt (bit-exactness)"),
 ];
 
@@ -74,6 +77,10 @@ private immutable constPtrRe = ctRegex!(r"\bconst\s*\*");
 private immutable editorImportRe = ctRegex!(r"\bimport\b[^;]*\bengine\.editor\b");
 private immutable stdMathImportRe = ctRegex!(r"\bimport\b[^;]*\bstd\.math\b");
 private immutable stdAlgoSortImportRe = ctRegex!(r"\bimport\b[^;]*\bstd\.algorithm(?:\.sorting|\.sort\b|[^;]*\bsort\b)");
+private immutable stdFormatImportRe = ctRegex!(r"\bimport\b[^;]*\bstd\.format\b");
+private immutable formatCallRe = ctRegex!(r"(?<![.\w])format\s*[!(]");
+private immutable statusHeaderRe = ctRegex!(r"^>\s*\*\*Status:?\s*(?:\*\*)?\s*(.+)$");
+private immutable aiPhaseTokenRe = ctRegex!(r"\b(AI-\d+)\b");
 
 version (unittest) {
 } else {
@@ -218,9 +225,12 @@ private Finding[] runAllRules(const ref LintOptions opts) @trusted {
     immutable runMissSafe  = isRuleEnabled(opts, "missing-safe");
     immutable runNoEditor  = isRuleEnabled(opts, "no-editor-in-runtime");
     immutable runBinding   = isRuleEnabled(opts, "binding-const-ptr");
+    immutable runHotFmt    = isRuleEnabled(opts, "no-format-in-hotpath");
+    immutable runMaxLines  = isRuleEnabled(opts, "max-file-lines");
+    immutable runDocsSync  = isRuleEnabled(opts, "docs-catalog-sync");
     immutable runMeshopt   = isRuleEnabled(opts, "meshopt-no-std-math");
 
-    if (runGcField || runGcCtrl || runMissSafe || runNoEditor || runMeshopt) {
+    if (runGcField || runGcCtrl || runMissSafe || runNoEditor || runHotFmt || runMaxLines || runMeshopt) {
         immutable root = buildNormalizedPath(engineRoot);
         foreach (entry; dirEntries(root, "*.d", SpanMode.depth)) {
             immutable rel = normalizeRelPath(relativePath(entry.name));
@@ -235,6 +245,10 @@ private Finding[] runAllRules(const ref LintOptions opts) @trusted {
                 checkMissingSafe(rel, lines, findings);
             if (runNoEditor && !rel.startsWith("source/engine/editor/"))
                 checkNoEditorInRuntime(rel, lines, findings);
+            if (runHotFmt && !isHotpathFormatAllowlisted(rel))
+                checkNoFormatInHotpath(rel, lines, findings);
+            if (runMaxLines)
+                checkMaxFileLines(rel, lines, findings);
             if (runMeshopt && rel.startsWith("source/engine/meshopt/"))
                 checkMeshoptNoStdMath(rel, lines, findings);
         }
@@ -259,6 +273,10 @@ private Finding[] runAllRules(const ref LintOptions opts) @trusted {
         }
     }
 
+    if (runDocsSync && exists("docs")) {
+        checkDocsCatalogSync("docs", findings);
+    }
+
     return findings;
 }
 
@@ -279,6 +297,10 @@ string normalizeRelPath(string p) pure @safe {
 /// Strips D comments (`//`, `/* */`, `/+ +/`) and string literals (`"..."`, `` `...` ``)
 /// from `line`, updating multi-line comment state.
 string stripCommentsAndStrings(string line, ref bool inBlockComment, ref int nestingCommentDepth) pure @safe {
+    if (!inBlockComment && nestingCommentDepth == 0
+        && !line.canFind('/') && !line.canFind('"') && !line.canFind('`')) {
+        return line;
+    }
     auto buf = appender!string();
     size_t i = 0;
     immutable n = line.length;
@@ -795,6 +817,285 @@ void checkBindingConstPtr(string rel, const(string)[] lines, ref Finding[] findi
 }
 
 // ---------------------------------------------------------------------------
+// Rule 6: no-format-in-hotpath (`source/engine/**/*.d`)
+// ---------------------------------------------------------------------------
+
+bool isHotpathFormatAllowlisted(string rel) pure @safe {
+    return rel.canFind("/assets/")
+        || rel.canFind("/hotreload/")
+        || rel.canFind("/project/")
+        || rel.canFind("/meshopt/")
+        || rel.canFind("/animation/offline/")
+        || rel.canFind("animation/gltf_skin.d")
+        || rel.canFind("animation/testing.d")
+        || rel.canFind("reflect/schema.d")
+        || rel.canFind("scene/kdl.d")
+        || rel.canFind("scene/scene_kdl.d")
+        || rel.canFind("scene/scene_file.d")
+        || rel.canFind("scene/scene_load.d")
+        || rel.canFind("scene/chunk_binary.d")
+        || rel.canFind("scene/chunk_components.d")
+        || rel.canFind("_tests.d");
+}
+
+void checkNoFormatInHotpath(string rel, const(string)[] lines, ref Finding[] findings) @trusted {
+    if (hasFileAllow(lines, "no-format-in-hotpath"))
+        return;
+
+    auto utMask = computeUnittestMask(lines);
+    bool inBlockComment = false;
+    int nestingDepth = 0;
+    bool importExplicitlyAllowed = false;
+
+    foreach (i, rawLine; lines) {
+        immutable code = stripCommentsAndStrings(rawLine, inBlockComment, nestingDepth);
+        if (utMask[i]) continue;
+        immutable trimmed = code.strip();
+        if (trimmed.length == 0) continue;
+
+        if (matchFirst(code, stdFormatImportRe)) {
+            // Selective `import std.format : sformat;` is stack-buffer @nogc.
+            if (trimmed.canFind(": sformat;") || trimmed.canFind(": sformat "))
+                continue;
+            if (hasInlineAllow(lines, i, "no-format-in-hotpath")) {
+                importExplicitlyAllowed = true;
+                continue;
+            }
+            findings ~= Finding(
+                rel, i + 1, "no-format-in-hotpath", Severity.error,
+                "avoid `std.format` in engine runtime — use `FrameArena.fmt()` or `sformat`",
+            );
+            continue;
+        }
+
+        // Skip function/method declarations like `WGPUTextureFormat format() const ...`
+        if (trimmed.canFind("format()") || trimmed.canFind("format(") && trimmed.canFind("const") && trimmed.canFind("{"))
+            continue;
+
+        if (!importExplicitlyAllowed && matchFirst(code, formatCallRe)) {
+            if (!hasInlineAllow(lines, i, "no-format-in-hotpath")) {
+                findings ~= Finding(
+                    rel, i + 1, "no-format-in-hotpath", Severity.error,
+                    "avoid allocating `format()` in engine runtime — use `FrameArena.fmt()`",
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rule 7: max-file-lines (`source/engine/**/*.d`)
+// ---------------------------------------------------------------------------
+
+enum size_t DEFAULT_MAX_FILE_LINES = 650;
+
+/// Grandfathered files > 650 lines, capped at their current line count so god-files
+/// cannot grow before Phase AI-7 splits them.
+size_t maxLinesLimitFor(string rel) pure @safe {
+    switch (rel) {
+        case "source/engine/scene/scene3d_textured.d": return 3891;
+        case "source/engine/assets/gltf.d": return 2070;
+        case "source/engine/meshopt/cluster.d": return 1802;
+        case "source/engine/scene/scene_kdl.d": return 1715;
+        case "source/engine/scene/streamer.d": return 1568;
+        case "source/engine/ui/render/batch.d": return 1400;
+        case "source/engine/gpu/post.d": return 1296;
+        case "source/engine/runtime/scene_load.d": return 1269;
+        case "source/engine/graphics/decals.d": return 1269;
+        case "source/engine/physics/body.d": return 1168;
+        case "source/engine/meshopt/indexgen.d": return 1159;
+        case "source/engine/graphics/sprite.d": return 1135;
+        case "source/engine/scene/scene_file.d": return 1091;
+        case "source/engine/gpu/pipeline.d": return 1083;
+        case "source/engine/devtools/world_oracle.d": return 1080;
+        case "source/engine/gpu/renderer.d": return 1050;
+        case "source/engine/audio/engine.d": return 1002;
+        case "source/engine/graphics/texture.d": return 996;
+        case "source/engine/scene/chunk_components.d": return 967;
+        case "source/engine/animation/offline/gltf_import.d": return 922;
+        case "source/engine/scene/chunk_binary_nogc.d": return 895;
+        case "source/engine/devtools/profiler.d": return 892;
+        case "source/engine/ui/text/font.d": return 884;
+        case "source/engine/gpu/shadow.d": return 873;
+        case "source/engine/assets/asset_file.d": return 852;
+        case "source/engine/scene/chunk_binary.d": return 795;
+        case "source/engine/scene/kdl.d": return 768;
+        case "source/engine/assets/bc.d": return 768;
+        case "source/engine/meshopt/tangent.d": return 766;
+        case "source/engine/runtime/builder.d": return 737;
+        case "source/engine/meshopt/codec/vertex.d": return 735;
+        case "source/engine/scene/prefab.d": return 733;
+        case "source/engine/math/spline.d": return 727;
+        case "source/engine/graphics/model.d": return 711;
+        case "source/engine/scene/static_instances.d": return 707;
+        case "source/engine/runtime/scene_renderer.d": return 682;
+        case "source/engine/editor/commands.d": return 678;
+        case "source/engine/ecs/scene_world.d": return 669;
+        case "source/engine/animation/ragdoll.d": return 657;
+        default: return DEFAULT_MAX_FILE_LINES;
+    }
+}
+
+void checkMaxFileLines(string rel, const(string)[] lines, ref Finding[] findings) @safe {
+    if (hasFileAllow(lines, "max-file-lines"))
+        return;
+    immutable limit = maxLinesLimitFor(rel);
+    if (lines.length > limit) {
+        findings ~= Finding(
+            rel, lines.length, "max-file-lines", Severity.error,
+            format("file has %s lines (limit %s) — split module instead of growing god-file", lines.length, limit),
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rule 8: docs-catalog-sync (`docs/*.md` vs `docs/README.md`)
+// ---------------------------------------------------------------------------
+
+private string[] loadIgnoredDocPaths() @trusted {
+    string[] ignored;
+    foreach (ignoreFile; [".gitignore", ".git/info/exclude"]) {
+        if (!exists(ignoreFile)) continue;
+        foreach (raw; readText(ignoreFile).splitLines()) {
+            immutable t = raw.strip();
+            if (t.length == 0 || t.startsWith("#")) continue;
+            auto norm = t.startsWith("/") ? t[1 .. $] : t;
+            if (norm.startsWith("docs/"))
+                ignored ~= norm;
+        }
+    }
+    return ignored;
+}
+
+private bool isDocIgnored(string relPath, const(string)[] ignored) pure @safe {
+    foreach (ig; ignored) {
+        if (ig == relPath) return true;
+    }
+    return false;
+}
+
+string normalizePlanStatus(string raw) pure @safe {
+    immutable low = raw.toLower();
+    if (low.canFind("cancelled") || low.canFind("canceled")) return "cancelled";
+    if (low.canFind("in progress") || low.canFind("in-progress")) return "in-progress";
+    if (low.canFind("pending")) return "pending";
+    if (low.canFind("done") || low.canFind("complete") || low.canFind("implemented") || low.canFind("delivered"))
+        return "done";
+    return "unknown";
+}
+
+private string extractLatestAiPhase(string text) @trusted {
+    import std.regex : matchAll;
+    string last;
+    foreach (m; matchAll(text, aiPhaseTokenRe)) {
+        last = m[1];
+    }
+    return last;
+}
+
+void checkDocsCatalogSync(string docsDir, ref Finding[] findings) @trusted {
+    immutable readmePath = buildNormalizedPath(docsDir, "README.md");
+    if (!exists(readmePath)) {
+        findings ~= Finding("docs/README.md", 1, "docs-catalog-sync", Severity.error, "missing docs/README.md catalog");
+        return;
+    }
+
+    immutable readmeText = readText(readmePath);
+    auto readmeLines = readmeText.splitLines();
+    auto ignored = loadIgnoredDocPaths();
+
+    foreach (entry; dirEntries(docsDir, "*.md", SpanMode.shallow)) {
+        immutable rel = normalizeRelPath(relativePath(entry.name));
+        import std.path : baseName;
+        immutable name = baseName(rel);
+        if (name == "README.md") continue;
+        if (isDocIgnored(rel, ignored)) continue;
+
+        if (!readmeText.canFind(name)) {
+            findings ~= Finding(
+                "docs/README.md", 1, "docs-catalog-sync", Severity.error,
+                format("doc `%s` is missing from docs/README.md catalog", rel),
+            );
+            continue;
+        }
+
+        if (name.startsWith("plan-")) {
+            auto docLines = readText(entry.name).splitLines();
+            validatePlanStatusSync(rel, name, docLines, readmeLines, findings);
+        }
+    }
+}
+
+void validatePlanStatusSync(string rel, string baseNameStr,
+                            const(string)[] docLines, const(string)[] readmeLines,
+                            ref Finding[] findings) @trusted {
+    string docStatusRaw;
+    size_t docStatusLine = 1;
+    immutable scanLimit = docLines.length < 25 ? docLines.length : 25;
+    foreach (i; 0 .. scanLimit) {
+        if (auto m = matchFirst(docLines[i].strip(), statusHeaderRe)) {
+            docStatusRaw = m[1].strip();
+            docStatusLine = i + 1;
+            break;
+        }
+    }
+
+    if (docStatusRaw.length == 0) {
+        findings ~= Finding(
+            rel, 1, "docs-catalog-sync", Severity.error,
+            "plan file is missing a `> **Status:** ...` header line",
+        );
+        return;
+    }
+
+    // Find matching catalog row in docs/README.md: `| [plan-foo.md](plan-foo.md) | ~tok | Status | Scope |`
+    string readmeStatusCell;
+    size_t readmeRowLine = 0;
+    immutable linkNeedle = "[" ~ baseNameStr ~ "]";
+    foreach (i, line; readmeLines) {
+        immutable t = line.strip();
+        if (!t.startsWith("|") || !t.canFind(linkNeedle)) continue;
+        import std.string : split;
+        auto cols = t.split("|");
+        if (cols.length >= 5) {
+            readmeStatusCell = cols[3].strip();
+            readmeRowLine = i + 1;
+            break;
+        }
+    }
+
+    if (readmeStatusCell.length == 0) {
+        findings ~= Finding(
+            "docs/README.md", 1, "docs-catalog-sync", Severity.error,
+            format("plan `%s` has no status table row in docs/README.md", baseNameStr),
+        );
+        return;
+    }
+
+    immutable docCat = normalizePlanStatus(docStatusRaw);
+    immutable rowCat = normalizePlanStatus(readmeStatusCell);
+    if (docCat != rowCat) {
+        findings ~= Finding(
+            rel, docStatusLine, "docs-catalog-sync", Severity.error,
+            format("plan status `%s` (%s) does not match docs/README.md:%s `%s` (%s)",
+                docCat, docStatusRaw, readmeRowLine, rowCat, readmeStatusCell),
+        );
+        return;
+    }
+
+    if (docCat == "in-progress") {
+        immutable docAi = extractLatestAiPhase(docStatusRaw);
+        if (docAi.length > 0 && !readmeStatusCell.canFind(docAi)) {
+            findings ~= Finding(
+                "docs/README.md", readmeRowLine, "docs-catalog-sync", Severity.error,
+                format("docs/README.md row `%s` is out of sync with %s (%s)",
+                    readmeStatusCell, rel, docAi),
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Rule 9: meshopt-no-std-math (`source/engine/meshopt/**/*.d`)
 // ---------------------------------------------------------------------------
 
@@ -920,4 +1221,67 @@ void checkMeshoptNoStdMath(string rel, const(string)[] lines, ref Finding[] find
         "import core.stdc.math : sqrtf;",
     ], fMesh);
     assert(fMesh.length == 2 && fMesh[0].line == 1 && fMesh[1].line == 2);
+}
+
+@("lint: no-format-in-hotpath, max-file-lines, docs-catalog-sync")
+@safe unittest {
+    // no-format-in-hotpath
+    Finding[] fHot;
+    checkNoFormatInHotpath("source/engine/gpu/bad.d", [
+        "import std.format : format;",
+        "void frame() { auto s = format(\"%s\", 1); }",
+        "WGPUTextureFormat format() const { return fmt; }",
+        "unittest { auto s = format(\"%s\", 1); }",
+    ], fHot);
+    assert(fHot.length == 2 && fHot[0].line == 1 && fHot[1].line == 2);
+
+    Finding[] fHotAllow;
+    checkNoFormatInHotpath("source/engine/devtools/ok.d", [
+        "import std.format : sformat;",
+        "import std.format : format; // lint:allow(no-format-in-hotpath): CLI only",
+        "void cli() { auto s = format(\"%s\", 1); }",
+    ], fHotAllow);
+    assert(fHotAllow.length == 0);
+
+    // max-file-lines
+    auto manyLines = new string[651];
+    foreach (ref l; manyLines) l = "// line";
+    Finding[] fMax;
+    checkMaxFileLines("source/engine/new_file.d", manyLines, fMax);
+    assert(fMax.length == 1 && fMax[0].rule == "max-file-lines");
+
+    Finding[] fLegacy;
+    checkMaxFileLines("source/engine/animation/ragdoll.d", manyLines, fLegacy);
+    assert(fLegacy.length == 0); // 651 <= 657 grandfathered cap
+
+    // docs-catalog-sync: validatePlanStatusSync
+    Finding[] fDocs;
+    validatePlanStatusSync(
+        "docs/plan-ai-native.md",
+        "plan-ai-native.md",
+        [
+            "# Plan",
+            "> **Status:** in progress (AI-0, AI-6 done)",
+        ],
+        [
+            "| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-5` done) | Scope |",
+        ],
+        fDocs,
+    );
+    assert(fDocs.length == 1 && fDocs[0].rule == "docs-catalog-sync");
+
+    Finding[] fDocsOk;
+    validatePlanStatusSync(
+        "docs/plan-ai-native.md",
+        "plan-ai-native.md",
+        [
+            "# Plan",
+            "> **Status:** in progress (AI-0, AI-6 done)",
+        ],
+        [
+            "| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-6` done) | Scope |",
+        ],
+        fDocsOk,
+    );
+    assert(fDocsOk.length == 0);
 }

@@ -5,7 +5,7 @@ module engine.devtools.world_oracle;
 import std.algorithm : max, min, sort;
 import std.array : appender, Appender;
 import std.file : exists;
-import std.format : formattedWrite;
+import std.format : formattedWrite; // lint:allow(no-format-in-hotpath): headless oracle diagnostic report formatting
 import std.math : abs, isFinite, PI, tan;
 import std.path : baseName;
 

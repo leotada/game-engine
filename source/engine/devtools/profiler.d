@@ -693,7 +693,7 @@ void profilerRingVisit(scope void delegate(ulong frame, long startNs, scope cons
 /// frame (after `profilerEndFrame`, so that frame is in the ring). Allocates.
 string profilerRingJson() {
     import std.array : appender;
-    import std.format : formattedWrite;
+    import std.format : formattedWrite; // lint:allow(no-format-in-hotpath): on-demand Chrome Trace JSON export
     ProfileEvent[] events;
     size_t[] slotsInOrder;
     if (prof.ringFrames) {
@@ -729,7 +729,7 @@ string profilerTraceJson() {
 /// events of its own (each starting with a comma).
 private void writeTraceJson(O)(ref O o, scope const(ProfileEvent)[] events,
         scope void delegate(ref O) @safe extra = null) {
-    import std.format : formattedWrite;
+    import std.format : formattedWrite; // lint:allow(no-format-in-hotpath): on-demand Chrome Trace JSON export
     o.put(`{"displayTimeUnit":"ms","traceEvents":[`);
     o.put(`{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"CPU"}},`);
     o.put(`{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`);

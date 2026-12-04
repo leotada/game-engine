@@ -9,7 +9,7 @@ module engine.graphics.arch_shape_spec;
 
 import std.algorithm : startsWith;
 import std.conv : to;
-import std.format : format;
+import std.format : format; // lint:allow(no-format-in-hotpath): load-time/CLI proc:// URI serialization
 import std.math : abs, isFinite;
 import std.string : split, strip;
 

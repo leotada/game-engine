@@ -16,7 +16,7 @@ import std.algorithm : sort;
 import std.ascii : isWhite, toLower;
 import std.conv : to;
 import std.file : readText, write;
-import std.format : format;
+import std.format : format; // lint:allow(no-format-in-hotpath): load/save-time .inputs script parser & writer (playback is @nogc)
 import std.string : indexOf, splitLines, strip;
 
 import engine.core.pod : isPod;

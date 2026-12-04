@@ -338,7 +338,7 @@ struct InputMap {
 
     /// Serialize all action bindings to JSON string.
     string toJson() const {
-        import std.format : format;
+        import std.format : format; // lint:allow(no-format-in-hotpath): save-time JSON action map serialization
         import std.json : JSONValue;
         string outStr = "{\n  \"actions\": {\n";
         foreach (uint i; 0 .. actionCount) {
