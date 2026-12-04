@@ -532,6 +532,7 @@ bool isGcStorageAllowlisted(string rel) pure @safe {
         || rel.canFind("/hotreload/")
         || rel.canFind("/project/")
         || rel.canFind("scene_file.d")
+        || rel.canFind("scene/file/")
         || rel.canFind("scene_kdl.d")
         || rel.canFind("kdl.d")
         || rel.canFind("reflect/schema.d")
@@ -832,6 +833,7 @@ bool isHotpathFormatAllowlisted(string rel) pure @safe {
         || rel.canFind("scene/kdl.d")
         || rel.canFind("scene/scene_kdl.d")
         || rel.canFind("scene/scene_file.d")
+        || rel.canFind("scene/file/")
         || rel.canFind("scene/scene_load.d")
         || rel.canFind("scene/chunk_binary.d")
         || rel.canFind("scene/chunk_components.d")
@@ -905,7 +907,6 @@ size_t maxLinesLimitFor(string rel) pure @safe {
         case "source/engine/physics/body.d": return 1168;
         case "source/engine/meshopt/indexgen.d": return 1159;
         case "source/engine/graphics/sprite.d": return 1135;
-        case "source/engine/scene/scene_file.d": return 1091;
         case "source/engine/gpu/pipeline.d": return 1083;
         case "source/engine/devtools/world_oracle.d": return 1080;
         case "source/engine/gpu/renderer.d": return 1050;

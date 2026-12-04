@@ -21,7 +21,7 @@ import engine.graphics.material_presets : materialPresetByName;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.scene.kdl;
-import engine.scene.scene_file;
+import engine.scene.file.types;
 
 @safe:
 
