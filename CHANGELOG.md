@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Legacy `.scene.json` → `.dfscene` converter (`tools/scene_kdl_writer.py`).**
+  - Added Python converter/writer (`scene_dict_to_kdl`, `write_dfscene`, and CLI) for migrating `game-engine.scene` v1/v2 JSON files to KDL `.dfscene`, including nested `component` child blocks (`key { item ... }`).
 - **Nested objects and arrays in KDL `component` blocks (`engine.scene.scene_kdl_json`).**
   - Extended `parseComponentNode` / `buildComponentNode` (`engine.scene.scene_kdl`) via
     `engine.scene.scene_kdl_json` to support nested JSON objects (`key prop=val ...`) and arrays

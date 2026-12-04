@@ -86,7 +86,7 @@ Outside `source/engine/`:
 | `source/bindings/` | `extern(C)` bindings: `wgpu.d`, `sdl3.d`, `sdl3_image.d`, `sdl3_ttf.d`, `box3d/`, `recast/` (C++ shim), `stb_vorbis/` |
 | `source/editor/` | editor app: `editor_app.d`, `play_mode.d`, `build_export.d`, `shortcuts.d`, `panels/` |
 | `source/demo/`, `tools/player/` | demos (one `dub.json` config each) and the standalone player |
-| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`, `sim`, `asset`, `live`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
+| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`, `sim`, `asset`, `live`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, `scene_kdl_writer.py`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
 | `assets/shaders/` | WGSL shaders (`common/` holds shared includes) |
 | `vendor/` | vendored sources (`symgc`, `zipd`, `box3d`, `recastnavigation`, `stb`) |
 | `dub.json` | every build config: `grep -n '"name"' dub.json` |
