@@ -63,8 +63,8 @@ private void printHelp() @safe {
 Usage:
   df api [query] [--search <sub|q>] [--rebuild] [--full] [--json]
       Query public engine.* APIs from compiler metadata (dmd -X).
-  df check [module_or_path] [--lint-only] [--rule=<id>] [--all] [--json]
-      Run automated guardrail lint (9 rules) and targeted (or full library) unit tests.
+  df check [module_or_path] [--lint-only] [--golden-only] [--rule=<id>] [--all] [--json]
+      Run automated guardrail lint (9 rules), unit tests, and (--all/--golden-only) Golden Examples.
   df scene <validate|fmt|schema> ...
       Validate, format, and inspect KDL *.dfscene scenes and reflection schema.
   df shader check [paths...] [-D <NAME>] [--json]

@@ -17,6 +17,7 @@ struct CheckOptions {
     string target;
     string[] rules;
     bool lintOnly = false;
+    bool goldenOnly = false;
     bool runAll = false;
     bool jsonOutput = false;
 }
@@ -29,6 +30,8 @@ int runCheckCommand(const(string)[] args) @trusted {
     foreach (a; args) {
         if (a == "--lint-only") {
             opts.lintOnly = true;
+        } else if (a == "--golden-only") {
+            opts.goldenOnly = true;
         } else if (a == "--all") {
             opts.runAll = true;
         } else if (a == "--json") {
@@ -66,10 +69,13 @@ int runCheckCommand(const(string)[] args) @trusted {
     }
 
     size_t modulesTested = 0;
-    string scopeLabel = opts.lintOnly ? "lint" : (opts.target.length > 0 && !opts.runAll ? opts.target : "library");
+    size_t goldenChecked = 0;
+    string scopeLabel = opts.lintOnly ? "lint"
+        : opts.goldenOnly ? "golden"
+        : (opts.runAll ? "all" : (opts.target.length > 0 ? opts.target : "library"));
 
-    // 2. Run unit tests unless --lint-only.
-    if (!opts.lintOnly) {
+    // 2. Run unit tests unless --lint-only or --golden-only.
+    if (!opts.lintOnly && !opts.goldenOnly) {
         if (opts.target.length > 0 && !opts.runAll) {
             immutable resolved = resolveTestTarget(opts.target, repoRoot);
             if (resolved.length == 0) {
@@ -88,15 +94,21 @@ int runCheckCommand(const(string)[] args) @trusted {
         }
     }
 
+    // 3. Run Golden Examples check on --all or --golden-only.
+    if (!opts.lintOnly && (opts.runAll || opts.goldenOnly)) {
+        errors ~= runGoldenChecks(repoRoot, goldenChecked);
+    }
+
     immutable elapsedMs = (MonoTime.currTime - start).total!"msecs";
     immutable ok = errors.length == 0;
 
     if (opts.jsonOutput) {
         writefln(
-            `{"ok":%s,"scope":"%s","modules":%s,"lintClean":%s,"elapsed":"%s","errors":[%s]}`,
+            `{"ok":%s,"scope":"%s","modules":%s,"golden":%s,"lintClean":%s,"elapsed":"%s","errors":[%s]}`,
             ok ? "true" : "false",
             jsonEscape(scopeLabel),
             modulesTested,
+            goldenChecked,
             lintClean ? "true" : "false",
             jsonEscape(formatElapsed(elapsedMs)),
             formatJsonErrors(errors),
@@ -107,6 +119,12 @@ int runCheckCommand(const(string)[] args) @trusted {
     if (ok) {
         if (opts.lintOnly) {
             writefln("ok: lint (0 violations, %s)", formatElapsed(elapsedMs));
+        } else if (opts.goldenOnly) {
+            writefln("ok: golden (%s examples, lint clean, %s)",
+                goldenChecked, formatElapsed(elapsedMs));
+        } else if (opts.runAll) {
+            writefln("ok: all (%s modules, %s golden examples, lint clean, %s)",
+                modulesTested, goldenChecked, formatElapsed(elapsedMs));
         } else {
             writefln("ok: %s (%s modules, lint clean, %s)",
                 scopeLabel, modulesTested, formatElapsed(elapsedMs));
@@ -216,6 +234,110 @@ private string[] runLibraryTests(string repoRoot, out size_t modulesTested) @tru
 
     auto diags = normalizeDiagnostics(combined, repoRoot);
     return diags.length > 0 ? diags : [format("dub.json:1: library tests failed (exit %d)", res.exitCode)];
+}
+
+private string[] runGoldenChecks(string repoRoot, out size_t goldenCount) @trusted {
+    import std.file : readText, thisExePath;
+    import std.process : thisProcessID;
+
+    static immutable string[4] goldenSources = [
+        "examples/golden/01_minimal_3d.d",
+        "examples/golden/02_ecs_physics.d",
+        "examples/golden/03_surface_shader.d",
+        "examples/golden/04_headless_sim_test.d",
+    ];
+    enum string goldenScene = "examples/golden/05_scene.dfscene";
+
+    string[] errors;
+
+    // Verify all 5 Golden Examples stay <= 100 lines.
+    foreach (p; goldenSources ~ [goldenScene]) {
+        immutable abs = buildNormalizedPath(repoRoot, p);
+        if (!exists(abs)) {
+            errors ~= format("%s:1: golden example missing", p);
+            continue;
+        }
+        immutable nLines = readText(abs).splitLines().length;
+        if (nLines > 100) {
+            errors ~= format("%s:%s: golden example exceeds 100-line limit (%s lines)", p, nLines, nLines);
+        }
+    }
+
+    // 1. Validate & format-check canonical .dfscene.
+    goldenCount++;
+    immutable selfExe = thisExePath();
+    foreach (args; [[selfExe, "scene", "validate", goldenScene],
+                    [selfExe, "scene", "fmt", "--check", goldenScene]]) {
+        auto sres = runProcess(args, null, repoRoot);
+        if (sres.exitCode != 0) {
+            auto diags = normalizeDiagnostics(sres.stdoutText ~ "\n" ~ sres.stderrText, repoRoot);
+            errors ~= diags.length > 0 ? diags : [format("%s:1: scene check failed", goldenScene)];
+        }
+    }
+
+    // 2. Ensure libdawnforge.a is built up to date.
+    auto bres = runProcess(["dub", "build", "--config=library", "--quiet"], null, repoRoot);
+    if (bres.exitCode != 0) {
+        auto diags = normalizeDiagnostics(bres.stdoutText ~ "\n" ~ bres.stderrText, repoRoot);
+        errors ~= diags.length > 0 ? diags : [format("dub.json:1: library build failed (exit %d)", bres.exitCode)];
+        return errors;
+    }
+
+    // 3. Compile and run each D Golden Example against libdawnforge.a.
+    immutable pid = thisProcessID();
+    immutable libPath = buildNormalizedPath(repoRoot, "libdawnforge.a");
+    foreach (idx, relPath; goldenSources) {
+        goldenCount++;
+        immutable abs = buildNormalizedPath(repoRoot, relPath);
+        if (!exists(abs)) continue;
+
+        immutable tmpBin = buildNormalizedPath(tempDir(), format("df_golden_%s_%s", pid, idx));
+        immutable tmpObj = tmpBin ~ ".o";
+        scope (exit) {
+            if (exists(tmpBin)) remove(tmpBin);
+            if (exists(tmpObj)) remove(tmpObj);
+        }
+
+        string[] cmd = [
+            "dmd",
+            "-preview=dip1000",
+            "-defaultlib=libphobos2.so",
+            "-P-std=c17",
+            "-P-I" ~ buildNormalizedPath(repoRoot, "vendor", "box3d", "include"),
+            "-Isource",
+            "-Ivendor/zipd",
+            "-Isource/bindings/box3d",
+            "-Isource/bindings/recast",
+            "-Jassets/shaders",
+            "-of=" ~ tmpBin,
+            relPath,
+            libPath,
+            "-L-Llibs",
+            "-L-lSDL3",
+            "-L-lwgpu_native",
+            "-L-lbox3d",
+            "-L-lrecast_shim",
+            "-L-lstb_vorbis",
+            "-L-lsymgc-cards",
+            "-L-lstdc++",
+            "-L-lm",
+        ];
+
+        auto cres = runProcess(cmd, null, repoRoot);
+        if (cres.exitCode != 0) {
+            auto diags = normalizeDiagnostics(cres.stdoutText ~ "\n" ~ cres.stderrText, repoRoot);
+            errors ~= diags.length > 0 ? diags : [format("%s:1: compilation failed (exit %d)", relPath, cres.exitCode)];
+            continue;
+        }
+
+        auto rres = runProcess([tmpBin, "--headless-check"], ["DF_LOG": "off"], repoRoot);
+        if (rres.exitCode != 0) {
+            auto diags = normalizeDiagnostics(rres.stdoutText ~ "\n" ~ rres.stderrText, repoRoot);
+            errors ~= diags.length > 0 ? diags : [format("%s:1: golden check failed (exit %d)", relPath, rres.exitCode)];
+        }
+    }
+
+    return errors;
 }
 
 /// Resolves a module name (`engine.math.quat`) or file path (`source/engine/math/quat.d`) to a repo-relative `.d` path.

@@ -1,0 +1,27 @@
+scene "golden_courtyard" lighting="golden_hour" {
+    fog color=(0.75, 0.8, 0.88) startDistance=12
+}
+
+entity "Camera" pos=(0, 3.2, 8.5) rot=(-16, 0, 0) {
+    component "Camera3D" current=1 fovYDeg=55
+}
+
+entity "Floor" pos=(0, -0.5, 0) scale=(14, 1, 14) {
+    cube
+    material preset="concrete"
+    physics
+}
+
+entity "Pedestal" pos=(0, 0.5, 0) {
+    beveledBox size=(1.4, 1, 1.4) bevel=0.05
+    material preset="brick"
+    physics
+    entity "Orb" pos=(0, 1.2, 0) {
+        sphere
+        material preset="brushed_steel"
+    }
+}
+
+entity "Lamp" pos=(2.5, 2.2, 1.5) {
+    light point color=(1, 0.85, 0.65) intensity=24
+}
