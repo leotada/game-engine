@@ -18,6 +18,7 @@ Build once: `dub build --config=df`. Prefer `./df` over reading large files or r
 - **Architecture:** components are POD structs (`!hasIndirections!T`, no classes/inheritance). Entities are `uint` (`EntityId`). Systems are plain/template functions. Engine code uses structs + `@disable this(this)`, no classes.
 - **GC policy ([docs/gc-policy.md](docs/gc-policy.md)):** engine frame loop (`pollEvents()` → `endFrame()`) must be `@nogc`. Engine storage uses `Pod!T`, `Handle!T`, `StringId`, and `FrameArena.fmt()` — never `string` fields or `format()` in hot paths (enforced by `tools/lint.d`).
 - **Style:** module path matches directory; fully qualified imports; `package.d` re-exports; `engine.core.log` (`info`/`warn`/`err`/`fatal`).
+- **Dependencies:** pure-D libraries are allowed, but adding or changing external DUB dependencies requires **human review/approval** first.
 - **Scoped rules:** read the local `AGENTS.md` when editing `source/bindings/`, `source/engine/gpu/`, `source/engine/meshopt/`, or `source/engine/math/`.
 
 ## Docs & Workflow

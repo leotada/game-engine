@@ -1,6 +1,6 @@
 # Bindings Rules (`source/bindings/`)
 
-- **Manual `extern(C) nothrow @nogc` only:** never add `bindbc-sdl`, `bindbc-wgpu`, or similar DUB dependencies.
+- **Manual `extern(C) nothrow @nogc` for C libraries:** keep our own bindings for C APIs instead of `bindbc-sdl` / `bindbc-wgpu`. Pure-D libraries are not forbidden, but adding any external DUB dependency requires **human review/approval**.
 - **C99 signature accuracy:** match upstream headers exactly. Use `const(T)*` for C `const T*` — never `T const*` (enforced by `binding-const-ptr` in `tools/lint.d`). Opaque handles are `alias WGPUFoo = void*`.
 - **WGPU enum values:** enums in `bindings/wgpu.d` must match official `webgpu.h` (v29) bit-for-bit; mismatches corrupt GPU state silently.
 - **`BindingNotUsed = 0`:** `WGPUBufferBindingType`, `WGPUSamplerBindingType`, `WGPUTextureSampleType`, `WGPUStorageTextureAccess`, etc. have `BindingNotUsed = 0` before `Undefined = 1`. Default sub-structs in `WGPUBindGroupLayoutEntry` must use `BindingNotUsed` (0).
