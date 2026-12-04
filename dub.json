@@ -34,14 +34,14 @@
             "targetType": "executable",
             "targetName": "dawnforge-demo",
             "mainSourceFile": "source/demo/main.d",
-            "excludedSourceFiles": ["source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "benchmark",
             "targetType": "executable",
             "targetName": "dawnforge-benchmark",
             "mainSourceFile": "source/demo/benchmark.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"],
             "dflags-release-ldc": ["-O3", "-mcpu=native"],
             "dflags-release-gdc": ["-O3", "-march=native"]
         },
@@ -50,7 +50,7 @@
             "targetType": "executable",
             "targetName": "dawnforge-benchmark-symgc",
             "mainSourceFile": "source/demo/benchmark.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"],
             "versions": ["Symgc_cards", "Symgc_druntime_hooks"],
             "dflags-dmd": ["-preview=gcbarrier"],
             "dflags-ldc": ["-gc-card-marking"]
@@ -60,7 +60,7 @@
             "targetType": "executable",
             "targetName": "dawnforge-benchmark2",
             "mainSourceFile": "source/demo/benchmark2.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"],
             "dflags-release-ldc": ["-O3", "-mcpu=native"],
             "dflags-release-gdc": ["-O3", "-march=native"]
         },
@@ -69,14 +69,14 @@
             "targetType": "executable",
             "targetName": "crystal-collector",
             "mainSourceFile": "source/demo/game.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "showcase",
             "targetType": "executable",
             "targetName": "dawnforge-showcase",
             "mainSourceFile": "source/demo/showcase.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "editor",
@@ -189,14 +189,14 @@
             "targetType": "executable",
             "targetName": "dawnforge-pbr",
             "mainSourceFile": "source/demo/pbr.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "openworld-bench",
             "targetType": "executable",
             "targetName": "dawnforge-openworld-bench",
             "mainSourceFile": "source/demo/openworld_bench.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "outdoor",
@@ -209,7 +209,7 @@
             "targetType": "executable",
             "targetName": "dawnforge-water",
             "mainSourceFile": "source/demo/water.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "clustered-bench",
@@ -227,7 +227,8 @@
             "name": "render-check",
             "targetType": "executable",
             "targetName": "dawnforge-render-check",
-            "mainSourceFile": "source/demo/render_check.d"
+            "mainSourceFile": "source/demo/render_check.d",
+            "sourcePaths": ["source/engine", "source/bindings", "vendor/zipd", "source/demo/render_checks"]
         },
         {
             "name": "texc",
@@ -246,7 +247,7 @@
             "targetType": "executable",
             "targetName": "dawnforge-test-physics",
             "mainSourceFile": "source/demo/test_physics.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"],
             "libs": ["box3d"],
             "libs-linux": ["m"],
             "versions": ["NoSDL", "NoWGPU"]
@@ -278,7 +279,7 @@
             "mainSourceFile": "source/demo/gc_benchmark.d",
             "sourcePaths": ["source/demo"],
             "importPaths": ["source"],
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"],
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"],
             "libs": [],
             "versions": ["NoSDL", "NoWGPU"],
             "dflags-release-ldc": ["-O3", "-mcpu=native"]
@@ -288,27 +289,27 @@
             "targetType": "executable",
             "targetName": "marble-run",
             "mainSourceFile": "source/demo/marble_run.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "pong3d",
             "targetType": "executable",
             "targetName": "pong3d",
             "mainSourceFile": "source/demo/pong3d.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "golf",
             "targetType": "executable",
             "targetName": "golf",
             "mainSourceFile": "source/demo/golf.d",
-            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/main.d", "source/demo/benchmark.d", "source/demo/benchmark2.d", "source/demo/game.d", "source/demo/showcase.d", "source/demo/editor.d", "source/demo/test_physics.d", "source/demo/test_physics_box3d.d", "source/demo/gc_benchmark.d", "source/demo/marble_run.d", "source/demo/pong3d.d", "source/demo/pbr.d", "source/demo/test_asset.d", "source/demo/test_scene.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "library",
             "targetType": "library",
             "targetName": "dawnforge",
-            "excludedSourceFiles": ["source/demo/*", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*"]
+            "excludedSourceFiles": ["source/demo/*", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/outdoor.d", "source/demo/_legacy/*", "source/demo/render_checks/*"]
         },
         {
             "name": "lint",
@@ -320,7 +321,7 @@
             "excludedSourceFiles": [
                 "tools/export_main.d", "tools/df/*", "tools/spikes/*", "tools/ozz/*", "tools/meshopt-oracle/*", "tools/player/*", "tools/benchmarks/*",
                 "source/demo/*",
-                "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*",
+                "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*", "source/demo/render_checks/*",
                 "source/engine/*",
                 "source/bindings/*",
                 "source/bindings/box3d/box3d_import.c",
@@ -338,7 +339,7 @@
             "sourcePaths": ["source/engine/animation", "source/demo"],
             "importPaths": ["source"],
             "sourceFiles": ["source/engine/math/vec.d", "source/engine/math/mat.d", "source/engine/math/quat.d", "source/engine/math/bounds.d", "source/engine/ecs/store.d", "source/engine/ecs/world.d", "source/engine/core/pod.d", "source/engine/reflect/attrs.d", "source/engine/core/handle.d", "source/engine/core/strings.d", "source/engine/graphics/types.d"],
-            "excludedSourceFiles": ["source/demo/[!t]*.d", "source/demo/test_[!a]*.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/_legacy/*", "source/bindings/box3d/box3d_import.c", "source/bindings/recast/recast_import.c"],
+            "excludedSourceFiles": ["source/demo/[!t]*.d", "source/demo/test_[!a]*.d", "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/_legacy/*", "source/demo/render_checks/*", "source/bindings/box3d/box3d_import.c", "source/bindings/recast/recast_import.c"],
             "buildOptions": ["unittests"],
             "libs": [],
             "versions": ["NoSDL", "NoWGPU"]
@@ -432,7 +433,7 @@
                 "source/demo/pong3d.d",
                 "source/demo/pbr.d",
                 "source/demo/test_asset.d",
-                "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*",
+                "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*", "source/demo/render_checks/*",
                 "source/bindings/box3d/box3d_import.c",
                 "source/bindings/recast/recast_import.c"
             ],
@@ -463,7 +464,7 @@
                 "source/demo/pong3d.d",
                 "source/demo/pbr.d",
                 "source/demo/test_scene.d",
-                "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*",
+                "source/demo/golf.d", "source/demo/openworld_bench.d", "source/demo/water.d", "source/demo/clustered_bench.d", "source/demo/_legacy/*", "source/demo/render_checks/*",
                 "source/bindings/box3d/box3d_import.c",
                 "source/bindings/recast/recast_import.c"
             ],
