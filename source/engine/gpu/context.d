@@ -3,6 +3,7 @@
 module engine.gpu.context;
 
 import bindings.wgpu;
+import engine.core.pod : isPod;
 import engine.platform.window : NativeSurfaceInfo, NativeSurfaceBackend;
 import engine.core.log;
 
@@ -23,6 +24,105 @@ version (Windows) {
 
 @safe:
 
+/// POD snapshot of the active GPU adapter (zero GC, fixed buffers).
+struct AdapterInfo {
+    char[128] deviceName = 0;
+    ubyte deviceLen = 0;
+    char[64] vendorName = 0;
+    ubyte vendorLen = 0;
+    WGPUBackendType backend = WGPUBackendType.undefined;
+    WGPUAdapterType adapterType = WGPUAdapterType.unknown;
+    uint vendorId = 0;
+    uint deviceId = 0;
+
+    const(char)[] device() const return pure nothrow @nogc { return deviceName[0 .. deviceLen]; }
+    const(char)[] vendor() const return pure nothrow @nogc { return vendorName[0 .. vendorLen]; }
+
+    const(char)[] backendName() const pure nothrow @nogc {
+        final switch (backend) {
+            case WGPUBackendType.d3d12:     return "DirectX 12";
+            case WGPUBackendType.d3d11:     return "DirectX 11";
+            case WGPUBackendType.vulkan:    return "Vulkan";
+            case WGPUBackendType.openGL:    return "OpenGL";
+            case WGPUBackendType.openGLES:  return "OpenGL ES";
+            case WGPUBackendType.metal:     return "Metal";
+            case WGPUBackendType.webGPU:    return "WebGPU";
+            case WGPUBackendType.null_:     return "Null";
+            case WGPUBackendType.undefined: return "Unknown";
+        }
+    }
+
+    bool isIntegrated() const pure nothrow @nogc {
+        return adapterType == WGPUAdapterType.integratedGPU;
+    }
+
+    bool isSoftware() const pure nothrow @nogc {
+        return adapterType == WGPUAdapterType.cpu;
+    }
+
+    package void setDevice(scope const(char)[] s) pure nothrow @nogc {
+        immutable n = s.length < deviceName.length ? s.length : deviceName.length;
+        deviceName[] = 0;
+        deviceName[0 .. n] = s[0 .. n];
+        deviceLen = cast(ubyte) n;
+    }
+
+    package void setVendor(scope const(char)[] s) pure nothrow @nogc {
+        immutable n = s.length < vendorName.length ? s.length : vendorName.length;
+        vendorName[] = 0;
+        vendorName[0 .. n] = s[0 .. n];
+        vendorLen = cast(ubyte) n;
+    }
+}
+static assert(isPod!AdapterInfo);
+
+/// Build the ordered list of WGPU backends to try when requesting an adapter.
+/// On native Windows, prefers DirectX 12 -> OpenGL -> Vulkan to avoid broken
+/// pre-Skylake Intel Vulkan drivers; under Wine, prefers Vulkan first.
+size_t backendFallbackOrder(WGPUBackendType requested, bool isWindows, bool isWine,
+                            ref WGPUBackendType[4] outOrder) pure nothrow @nogc {
+    size_t n = 0;
+    void push(WGPUBackendType b) {
+        foreach (i; 0 .. n)
+            if (outOrder[i] == b) return;
+        if (n < outOrder.length)
+            outOrder[n++] = b;
+    }
+    if (requested != WGPUBackendType.undefined)
+        push(requested);
+    if (isWindows) {
+        if (isWine) {
+            push(WGPUBackendType.vulkan);
+            push(WGPUBackendType.d3d12);
+            push(WGPUBackendType.openGL);
+            push(WGPUBackendType.undefined);
+        } else {
+            push(WGPUBackendType.d3d12);
+            push(WGPUBackendType.openGL);
+            push(WGPUBackendType.vulkan);
+            push(WGPUBackendType.undefined);
+        }
+    } else {
+        push(WGPUBackendType.undefined);
+    }
+    return n;
+}
+
+private WGPUBackendType parseBackendEnv() nothrow @nogc @trusted {
+    import core.stdc.stdlib : getenv;
+    import core.stdc.string : strcmp;
+    const(char)* be = getenv("WGPU_BACKEND");
+    if (be is null || be[0] == '\0')
+        return WGPUBackendType.undefined;
+    if (strcmp(be, "vulkan") == 0 || strcmp(be, "vk") == 0)
+        return WGPUBackendType.vulkan;
+    if (strcmp(be, "dx12") == 0 || strcmp(be, "d3d12") == 0)
+        return WGPUBackendType.d3d12;
+    if (strcmp(be, "gl") == 0 || strcmp(be, "opengl") == 0)
+        return WGPUBackendType.openGL;
+    return WGPUBackendType.undefined;
+}
+
 struct GpuContext {
     private WGPUInstance  instance;
     private WGPUAdapter   adapter;
@@ -33,6 +133,7 @@ struct GpuContext {
     private WGPUPresentMode presentModeVal;
     private uint surfW, surfH;
     private bool timestamps; /// device created with timestamp-query features (GPU profiler)
+    private AdapterInfo info_;
 
     @disable this(this);
 
@@ -198,54 +299,90 @@ struct GpuContext {
         info("Headless GPU context initialized (", width, "x", height, ", format=", cast(uint) format, ")");
     }
 
-    private static void initAdapterAndDevice(ref GpuContext ctx, WGPUSurface compatibleSurface) @trusted {
-        // Adapter (synchronous via processEvents)
+    private static WGPUAdapter tryRequestAdapter(WGPUInstance inst, WGPUSurface compatibleSurface,
+                                                 WGPUBackendType backendType) @trusted {
         WGPURequestAdapterOptions adapterOpts;
         adapterOpts.compatibleSurface  = compatibleSurface;
         adapterOpts.powerPreference    = WGPUPowerPreference.highPerformance;
-        version (Windows) {
-            // wgpu-native ignores WGPU_BACKEND here; honour it and prefer Vulkan under Wine (FXC spins there).
-            import core.stdc.stdlib : getenv;
-            import core.stdc.string : strcmp;
-            if (const(char)* be = getenv("WGPU_BACKEND")) {
-                if (strcmp(be, "vulkan") == 0 || strcmp(be, "vk") == 0)
-                    adapterOpts.backendType = WGPUBackendType.vulkan;
-                else if (strcmp(be, "dx12") == 0 || strcmp(be, "d3d12") == 0)
-                    adapterOpts.backendType = WGPUBackendType.d3d12;
-                else if (strcmp(be, "gl") == 0)
-                    adapterOpts.backendType = WGPUBackendType.openGL;
-            } else {
-                import core.sys.windows.winbase : GetModuleHandleA, GetProcAddress;
-                auto nt = GetModuleHandleA("ntdll.dll");
-                if (nt !is null && GetProcAddress(nt, "wine_get_version") !is null)
-                    adapterOpts.backendType = WGPUBackendType.vulkan;
-            }
-        }
+        adapterOpts.backendType        = backendType;
 
+        WGPUAdapter result = null;
         WGPURequestAdapterCallbackInfo adapterCb;
         adapterCb.mode      = WGPUCallbackMode.allowProcessEvents;
         adapterCb.callback  = &onAdapterReady;
-        adapterCb.userdata1 = cast(void*) &ctx.adapter;
+        adapterCb.userdata1 = cast(void*) &result;
 
         version (WebAssembly) {
             AsyncRequest!WGPUAdapter adapterReq;
             adapterCb.callback  = &onWebRequest!(WGPURequestAdapterStatus, WGPUAdapter);
             adapterCb.userdata1 = cast(void*) &adapterReq;
-            wgpuInstanceRequestAdapter(ctx.instance, &adapterOpts, adapterCb);
+            wgpuInstanceRequestAdapter(inst, &adapterOpts, adapterCb);
             while (!adapterReq.done) {
                 emscripten_sleep(1);
-                wgpuInstanceProcessEvents(ctx.instance);
+                wgpuInstanceProcessEvents(inst);
             }
-            ctx.adapter = adapterReq.handle;
+            result = adapterReq.handle;
         } else {
-            wgpuInstanceRequestAdapter(ctx.instance, &adapterOpts, adapterCb);
-            wgpuInstanceProcessEvents(ctx.instance);
+            wgpuInstanceRequestAdapter(inst, &adapterOpts, adapterCb);
+            wgpuInstanceProcessEvents(inst);
+        }
+        return result;
+    }
+
+    private static AdapterInfo queryAdapterInfo(WGPUAdapter adapter) @trusted {
+        AdapterInfo res;
+        WGPUAdapterInfo raw;
+        if (wgpuAdapterGetInfo(adapter, &raw) != WGPUStatus.success)
+            return res;
+        scope (exit) wgpuAdapterInfoFreeMembers(raw);
+        static const(char)[] viewSlice(WGPUStringView sv) nothrow @nogc {
+            import core.stdc.string : strlen;
+            if (sv.data is null) return null;
+            immutable len = sv.length == WGPU_STRLEN ? strlen(sv.data) : sv.length;
+            return sv.data[0 .. len];
+        }
+        auto dev = viewSlice(raw.device);
+        if (dev.length == 0)
+            dev = viewSlice(raw.description);
+        res.setDevice(dev);
+        res.setVendor(viewSlice(raw.vendor));
+        res.backend = raw.backendType;
+        res.adapterType = raw.adapterType;
+        res.vendorId = raw.vendorID;
+        res.deviceId = raw.deviceID;
+        return res;
+    }
+
+    private static void initAdapterAndDevice(ref GpuContext ctx, WGPUSurface compatibleSurface) @trusted {
+        bool isWindows = false;
+        bool isWine = false;
+        version (Windows) {
+            isWindows = true;
+            import core.sys.windows.winbase : GetModuleHandleA, GetProcAddress;
+            auto nt = GetModuleHandleA("ntdll.dll");
+            isWine = nt !is null && GetProcAddress(nt, "wine_get_version") !is null;
+        }
+        immutable requested = parseBackendEnv();
+        WGPUBackendType[4] order;
+        immutable orderCount = backendFallbackOrder(requested, isWindows, isWine, order);
+
+        foreach (i; 0 .. orderCount) {
+            ctx.adapter = tryRequestAdapter(ctx.instance, compatibleSurface, order[i]);
+            if (ctx.adapter !is null) {
+                if (i > 0)
+                    warn("WGPU adapter fallback succeeded with backend ", cast(uint) order[i]);
+                break;
+            }
+            if (i + 1 < orderCount)
+                warn("WGPU adapter unavailable for backend ", cast(uint) order[i], ", trying fallback");
         }
 
         if (ctx.adapter is null) {
             fatal("Failed to obtain WGPU adapter");
         }
-        info("WGPU adapter obtained");
+        ctx.info_ = queryAdapterInfo(ctx.adapter);
+        info("WGPU adapter: ", ctx.info_.device(), " (", ctx.info_.backendName(),
+             ", type=", cast(uint) ctx.info_.adapterType, ")");
 
         // Device (request raised limits for OpenPBR layer maps & Clustered Forward compute)
         WGPULimits adapterLimits;
@@ -377,6 +514,7 @@ struct GpuContext {
     WGPUInstance getInstance() nothrow @nogc { return instance; }
     WGPUDevice   getDevice()  nothrow @nogc { return device; }
     WGPUQueue    getQueue()   nothrow @nogc { return queue; }
+    ref const(AdapterInfo) adapterInfo() const return nothrow @nogc { return info_; }
     bool         isHeadless() const nothrow @nogc { return surface is null; }
     /// True when GPU timestamp queries (between and inside passes) are enabled on the device.
     bool timestampsSupported() const nothrow @nogc { return timestamps; }
@@ -443,4 +581,35 @@ private extern(C) void onDeviceReady(
     if (status == WGPURequestDeviceStatus.success) {
         *cast(WGPUDevice*) userdata1 = device;
     }
+}
+
+unittest {
+    AdapterInfo ai;
+    ai.setDevice("Intel(R) HD Graphics 4400");
+    ai.setVendor("Intel");
+    ai.backend = WGPUBackendType.d3d12;
+    ai.adapterType = WGPUAdapterType.integratedGPU;
+    assert(ai.device() == "Intel(R) HD Graphics 4400");
+    assert(ai.vendor() == "Intel");
+    assert(ai.backendName() == "DirectX 12");
+    assert(ai.isIntegrated() && !ai.isSoftware());
+
+    WGPUBackendType[4] ord;
+    assert(backendFallbackOrder(WGPUBackendType.undefined, true, false, ord) == 4);
+    assert(ord[0] == WGPUBackendType.d3d12 && ord[1] == WGPUBackendType.openGL && ord[2] == WGPUBackendType.vulkan);
+    assert(backendFallbackOrder(WGPUBackendType.undefined, true, true, ord) == 4);
+    assert(ord[0] == WGPUBackendType.vulkan && ord[1] == WGPUBackendType.d3d12);
+    assert(backendFallbackOrder(WGPUBackendType.openGL, true, false, ord) == 4);
+    assert(ord[0] == WGPUBackendType.openGL && ord[1] == WGPUBackendType.d3d12);
+    assert(backendFallbackOrder(WGPUBackendType.undefined, false, false, ord) == 1);
+    assert(ord[0] == WGPUBackendType.undefined);
+}
+
+@("gpu.adapterInfoHeadless") unittest {
+    GpuContext ctx;
+    GpuContext.createHeadless(ctx, 64, 64);
+    scope (exit) ctx.destroy();
+    immutable info = ctx.adapterInfo();
+    assert(info.backend != WGPUBackendType.undefined);
+    assert(info.device().length > 0);
 }

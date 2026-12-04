@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Windows backend fallback & GPU adapter query (`bindings.wgpu`, `engine.gpu.context`).**
+  - Added `WGPUAdapterInfo` / `wgpuAdapterGetInfo` bindings and POD `AdapterInfo` (`GpuContext.adapterInfo()`).
+  - Native Windows builds now try `DirectX 12 -> OpenGL -> Vulkan -> default` automatically (Wine keeps `Vulkan -> DX12 -> OpenGL`), avoiding broken pre-Skylake Intel Vulkan drivers.
+- **Internal 3D resolution scaling (`engine.gpu.renderer`, `engine.gpu.post`, `engine.app`).**
+  - Added `App.setRenderScale` / `Renderer.setRenderScale` (`0.5 .. 1.0`), scaling 3D scene/post targets while keeping UI/HUD and presentation at native output resolution.
+- **Zero-snapshot water path (`engine.water.renderer`).**
+  - `WaterRenderer.draw` now binds internal 1x1 dummy textures when neither `WaterFeature.refraction` nor `WaterFeature.ssr` is active, skipping `Renderer.snapshotOpaque`.
+- **Runtime terrain quality controls (`engine.terrain.renderer`).**
+  - Added `TerrainQuality` and `TerrainRenderer.setQuality` to toggle shadows, anti-tiling, triplanar mapping, macro variation, LOD distance scale, max distance, and sampler anisotropy at runtime.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added

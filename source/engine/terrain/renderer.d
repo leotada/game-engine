@@ -15,6 +15,7 @@ import core.stdc.string : memcpy;
 
 import bindings.wgpu;
 import engine.core.log;
+import engine.core.pod : isPod;
 import engine.gpu.context : GpuContext;
 import engine.gpu.renderer : FrameContext, Renderer;
 import engine.gpu.shader : createShaderModule;
@@ -55,6 +56,18 @@ struct TerrainRenderSettings {
     uint decalChannels = uint.max;
 }
 
+/// Runtime terrain quality overrides (`TerrainRenderer.setQuality`).
+struct TerrainQuality {
+    bool castShadows = true;
+    bool antiTiling = true;
+    bool triplanar = true;
+    bool macroVariation = true;
+    float lodScale = 1.0f;      /// multiplies `TerrainLodSettings.lod0Distance` (clamped 0.25..2.0)
+    float maxDistance = 0.0f;   /// chunk cull distance in meters (0 = unlimited)
+    ushort maxAnisotropy = 8;   /// 1, 2, 4, 8 or 16
+}
+static assert(isPod!TerrainQuality);
+
 /// Per-frame counters.
 struct TerrainStats {
     uint visibleChunks;
@@ -92,6 +105,12 @@ struct TerrainRenderer {
     private Terrain* terrain;
     private uint shadowViewIndex;
     private TerrainStats stats_;
+    private WGPUTextureView matAlbedoView, matNormalView, matOrmView;
+    private uint matLayerCount;
+    private ushort currentAnisotropy = 8;
+    private float baseLod0Distance = 160.0f;
+    private float[8] baseTriplanar = 0.0f;
+    private float[8] baseAntiTiling = -1.0f;
 
     @disable this(this);
 
@@ -139,6 +158,12 @@ struct TerrainRenderer {
         }
         r.layerSampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.repeat, 8));
         r.clampSampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.clamp, 1));
+        r.currentAnisotropy = 8;
+        r.baseLod0Distance = terrain.chunks.lod.lod0Distance;
+        r.matAlbedoView = material.albedo.view;
+        r.matNormalView = material.normal.view;
+        r.matOrmView = material.orm.view;
+        r.matLayerCount = material.layerCount;
 
         auto idx = buildGridTemplate(terrain.chunks.chunkCells, terrain.chunks.lod.lodCount, r.ranges);
         if (idx.length & 1) idx ~= cast(ushort) 0;
@@ -241,7 +266,7 @@ struct TerrainRenderer {
 
     private void drawShadow(WGPURenderPassEncoder pass, WGPUBindGroup vpBg, uint dynOffset,
                             ref const Frustum view) nothrow @nogc @trusted {
-        if (terrain is null || shadowViewIndex >= MAX_SHADOW_VIEWS) return;
+        if (!settings.castShadows || terrain is null || shadowViewIndex >= MAX_SHADOW_VIEWS) return;
         auto ch = &terrain.chunks;
         uint[MAX_TERRAIN_LODS] first, count;
         immutable n = ch.gatherShadow(view, ch.scratch, first, count);
@@ -273,17 +298,71 @@ struct TerrainRenderer {
             params[16 + i] = m.layers[i].uvScale;
             params[24 + i] = m.layers[i].heightBlend;
             params[32 + i] = m.layers[i].triplanarSharpness;
+            baseTriplanar[i] = m.layers[i].triplanarSharpness;
         }
         params[44 .. 52] = -1.0f;
+        baseAntiTiling[] = -1.0f;
         foreach (i; 0 .. m.layerCount)
-            if (m.layers[i].antiTiling)
-                params[44 + i] = m.layers[i].antiTilingRotation < 0 ? 0 : m.layers[i].antiTilingRotation;
+            if (m.layers[i].antiTiling) {
+                immutable rot = m.layers[i].antiTilingRotation < 0 ? 0 : m.layers[i].antiTilingRotation;
+                params[44 + i] = rot;
+                baseAntiTiling[i] = rot;
+            }
         immutable bool macroOn = settings.macroSize > 0
             && (settings.macroBrightness > 0 || settings.macroSaturation > 0 || settings.macroRoughness > 0);
         params[52 .. 56] = [settings.macroBrightness, settings.macroRoughness,
                             macroOn ? 1.0f / settings.macroSize : 0.0f, settings.macroSaturation];
         params[40 .. 44] = [cast(float) m.layerCount, settings.blendDepth, settings.detileScale, settings.normalStrength];
         () @trusted { *cast(uint*) &params[56] = settings.decalChannels; }();
+    }
+
+    /// Update terrain quality at runtime (shadows, hex-tiling, triplanar, macro variation, LOD, anisotropy).
+    void setQuality(ref GpuContext gpu, TerrainQuality q) @trusted {
+        settings.castShadows = q.castShadows;
+        if (terrain !is null) {
+            immutable s = q.lodScale < 0.25f ? 0.25f : (q.lodScale > 2.0f ? 2.0f : q.lodScale);
+            terrain.chunks.lod.lod0Distance = baseLod0Distance * s;
+            terrain.chunks.lod.maxDistance = q.maxDistance > 0.0f ? q.maxDistance : 0.0f;
+            params[8] = terrain.chunks.lod.lod0Distance;
+        }
+        foreach (i; 0 .. matLayerCount) {
+            params[32 + i] = q.triplanar ? baseTriplanar[i] : 0.0f;
+            params[44 + i] = q.antiTiling ? baseAntiTiling[i] : -1.0f;
+        }
+        immutable bool macroOn = q.macroVariation && settings.macroSize > 0
+            && (settings.macroBrightness > 0 || settings.macroSaturation > 0 || settings.macroRoughness > 0);
+        params[52 .. 56] = [
+            macroOn ? settings.macroBrightness : 0.0f,
+            macroOn ? settings.macroRoughness : 0.0f,
+            macroOn ? 1.0f / settings.macroSize : 0.0f,
+            macroOn ? settings.macroSaturation : 0.0f,
+        ];
+        immutable ushort aniso = q.maxAnisotropy < 1 ? 1 : (q.maxAnisotropy > 16 ? 16 : q.maxAnisotropy);
+        if (aniso != currentAnisotropy && device !is null && mainLayout !is null) {
+            currentAnisotropy = aniso;
+            layerSampler.destroy();
+            layerSampler = Sampler.create(gpu, SamplerDesc(TextureFilter.linear, TextureWrap.repeat, aniso));
+            if (mainBg !is null) {
+                wgpuBindGroupRelease(mainBg);
+                mainBg = null;
+            }
+            WGPUBindGroupEntry[9] e;
+            e[0].binding = 0; e[0].buffer = paramBuf; e[0].size = PARAMS_SIZE;
+            e[1].binding = 1; e[1].sampler = layerSampler.sampler;
+            e[2].binding = 2; e[2].textureView = heightTex.view;
+            e[3].binding = 3; e[3].textureView = normalTex.view;
+            e[4].binding = 4; e[4].textureView = splatTex.view;
+            e[5].binding = 5; e[5].textureView = matAlbedoView;
+            e[6].binding = 6; e[6].textureView = matNormalView;
+            e[7].binding = 7; e[7].textureView = matOrmView;
+            e[8].binding = 8; e[8].sampler = clampSampler.sampler;
+            WGPUBindGroupDescriptor d;
+            d.layout = mainLayout;
+            d.entryCount = e.length;
+            d.entries = e.ptr;
+            mainBg = wgpuDeviceCreateBindGroup(device, &d);
+            if (mainBg is null) fatal("Terrain bind group recreation failed");
+        }
     }
 
     private void createPipelines(ref Scene3DTextured scene) @trusted {
@@ -468,4 +547,10 @@ private WGPUBuffer createBuffer(WGPUDevice dev, ulong size, WGPUBufferUsage usag
 private ubyte toByte(float v) pure nothrow @nogc {
     v = v < 0 ? 0 : (v > 1 ? 1 : v);
     return cast(ubyte)(v * 255.0f + 0.5f);
+}
+
+unittest {
+    TerrainQuality q;
+    assert(q.castShadows && q.antiTiling && q.triplanar && q.macroVariation);
+    assert(q.lodScale == 1.0f && q.maxDistance == 0.0f && q.maxAnisotropy == 8);
 }

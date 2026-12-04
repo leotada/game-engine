@@ -119,3 +119,96 @@ WGPURenderPipeline makeFSPipeline(
     if (pipe is null) fatal("Failed to create post pipeline");
     return pipe;
 }
+
+/// Compute scaled scene render extent (clamped `0.5..1.0`, even alignment, floor 16).
+uint scaledRenderExtent(uint extent, float scale) pure nothrow @nogc {
+    if (extent == 0) return 0;
+    if (scale >= 0.999f || extent <= 16) return extent;
+    immutable s = scale < 0.5f ? 0.5f : scale;
+    uint v = cast(uint)(extent * s + 0.5f) & ~1u;
+    if (v < 16) v = 16;
+    return v > extent ? extent : v;
+}
+
+/// Blit `src` to `dst` using `blitPipe` and `sampleBGL`.
+void blitView(WGPUDevice device, WGPUCommandEncoder encoder, WGPUBindGroupLayout sampleBGL,
+              WGPUSampler linearSampler, WGPURenderPipeline blitPipe,
+              WGPUTextureView src, WGPUTextureView dst) nothrow @nogc @trusted {
+    WGPUBindGroupEntry[2] e;
+    e[0].binding = 0; e[0].sampler = linearSampler;
+    e[1].binding = 1; e[1].textureView = src;
+    WGPUBindGroupDescriptor d;
+    d.layout = sampleBGL; d.entryCount = e.length; d.entries = e.ptr;
+    auto bg = wgpuDeviceCreateBindGroup(device, &d);
+    scope (exit) wgpuBindGroupRelease(bg);
+    drawPass(encoder, dst, blitPipe, bg, true);
+}
+
+/// Intersect `[pos, pos + size)` with `[0, target)`.
+package(engine) void clipSpan(float pos, float size, uint target, out uint start, out uint length) pure nothrow @nogc @safe {
+    immutable float lo = pos < 0 ? 0 : pos;
+    immutable float end = pos + size;
+    immutable float hi = end > target ? target : end;
+    if (!(hi > lo)) return;
+    start = cast(uint) lo;
+    length = cast(uint) hi - start;
+}
+
+package(engine) void swizzleCaptureRows(
+    const(ubyte)* src, ubyte* dst, uint w, uint h, uint stride, bool bgra
+) nothrow @nogc @trusted {
+    foreach (y; 0 .. h) {
+        foreach (x; 0 .. w) {
+            const px = src + y * stride + x * 4;
+            auto o = dst + (y * w + x) * 4;
+            o[0] = bgra ? px[2] : px[0];
+            o[1] = px[1];
+            o[2] = bgra ? px[0] : px[2];
+            o[3] = 255;
+        }
+    }
+}
+
+@("renderer: the viewport scissor stays inside the target")
+@safe pure nothrow @nogc unittest {
+    static uint[2] clip(float p, float s, uint t) {
+        uint a, b;
+        clipSpan(p, s, t, a, b);
+        return [a, b];
+    }
+    assert(clip(0, 100, 100) == [0, 100]);
+    assert(clip(-20, 100, 200) == [0, 80]);
+    assert(clip(150, 100, 200) == [150, 50]);
+    assert(clip(250, 100, 200) == [0, 0]);
+    assert(clip(-300, 100, 200) == [0, 0]);
+}
+
+@("renderer: scaledRenderExtent clamps and aligns")
+@safe pure nothrow @nogc unittest {
+    assert(scaledRenderExtent(1366, 1.0f) == 1366);
+    assert(scaledRenderExtent(1366, 0.5f) == 682);
+    assert(scaledRenderExtent(768, 0.5f) == 384);
+    assert(scaledRenderExtent(1280, 0.25f) == 640);
+    assert(scaledRenderExtent(20, 0.5f) == 16);
+    assert(scaledRenderExtent(0, 0.5f) == 0);
+}
+
+@("renderer: headless renderScale 0.5 captures at native size")
+@trusted unittest {
+    import engine.gpu.context : GpuContext;
+    import engine.gpu.renderer : Color, Renderer;
+    GpuContext ctx;
+    GpuContext.createHeadless(ctx, 128, 72);
+    scope (exit) ctx.destroy();
+    auto r = Renderer.create(ctx);
+    scope (exit) r.destroy();
+    r.setRenderScale(0.5f);
+    assert(r.sceneWidth() == 64 && r.sceneHeight() == 36);
+    assert(r.outputWidth() == 128 && r.outputHeight() == 72);
+    r.requestCapture();
+    auto f = r.beginFrame(Color(0.1, 0.2, 0.3, 1.0));
+    r.endFrame(f);
+    uint cw, ch;
+    auto px = r.readCapture(cw, ch);
+    assert(cw == 128 && ch == 72 && px.length == 128 * 72 * 4);
+}

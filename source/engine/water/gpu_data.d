@@ -162,3 +162,38 @@ unittest {
     d.clear();
     assert(d.count == 0);
 }
+
+@("water.noSnapshotWhenSimple") @trusted unittest {
+    import engine.gpu.context : GpuContext;
+    import engine.gpu.renderer : Color, Renderer;
+    import engine.math.vec : Vec3;
+    import engine.scene.camera : Camera;
+    import engine.scene.scene3d_textured : Scene3DTextured;
+    import engine.water.renderer : WaterRenderer;
+    import engine.water.water_body : WaterBody, WaterFeature;
+    GpuContext ctx;
+    GpuContext.createHeadless(ctx, 64, 64);
+    scope (exit) ctx.destroy();
+    auto r = Renderer.create(ctx);
+    scope (exit) r.destroy();
+    auto sc = Scene3DTextured.create(ctx);
+    scope (exit) sc.destroy();
+    auto wr = WaterRenderer.create(ctx, sc);
+    scope (exit) wr.destroy();
+    wr.attach(sc, r);
+    auto body_ = WaterBody.river();
+    body_.gridResolution = 8;
+    body_.features = WaterFeature.transparent;
+    assert(wr.addBody(body_) >= 0);
+
+    Camera cam;
+    cam.position = Vec3(0, 5, 10);
+    cam.target = Vec3(0, 0, 0);
+    cam.aspect = 1.0f;
+    wr.update(cam, 0.5f);
+    sc.begin(cam);
+    auto f = r.beginFrame(Color(0.2, 0.3, 0.4, 1.0));
+    sc.end(f);
+    r.endFrame(f);
+    assert(!r.hasOpaqueSnapshot(), "simple water must not trigger snapshotOpaque");
+}

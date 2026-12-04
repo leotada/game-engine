@@ -267,6 +267,7 @@ struct PostProcessor {
     private PostSceneCamera sceneCamera;
     private uint bloomLevels = 0;
     private uint width, height;
+    private uint outWidth, outHeight;
     private WGPUTextureFormat surfaceFormat;
 
     PostSettings settings;
@@ -348,11 +349,15 @@ struct PostProcessor {
             device, tonemapPL, tonemapSM, surfaceFormat, false);
     }
 
-    void resize(uint w, uint h) nothrow @nogc @trusted {
+    void resize(uint w, uint h, uint ow = 0, uint oh = 0) nothrow @nogc @trusted {
         if (w == 0 || h == 0) return;
-        if (w == width && h == height) return;
+        if (ow == 0) ow = w;
+        if (oh == 0) oh = h;
+        if (w == width && h == height && ow == outWidth && oh == outHeight) return;
         width = w;
         height = h;
+        outWidth = ow;
+        outHeight = oh;
         releaseTargets();
 
         // Bloom chain at half-res and below
@@ -818,16 +823,15 @@ struct PostProcessor {
     }
 
     bool hasActiveAfterUiPasses() const nothrow @nogc {
-        foreach (ref cp; customPasses) {
-            if (cp.id != 0 && cp.enabled && cp.stage == PostStage.afterUi)
-                return true;
-        }
+        foreach (ref cp; customPasses)
+            if (cp.id != 0 && cp.enabled && cp.stage == PostStage.afterUi) return true;
         return false;
     }
 
     WGPUTextureView ensureUiTargetView() nothrow @nogc {
-        if (uiTargetRT.view is null && width > 0 && height > 0)
-            uiTargetRT = createRT(device, width, height, surfaceFormat);
+        immutable uint uw = outWidth > 0 ? outWidth : width;
+        immutable uint uh = outHeight > 0 ? outHeight : height;
+        if (uiTargetRT.view is null && uw > 0 && uh > 0) uiTargetRT = createRT(device, uw, uh, surfaceFormat);
         return uiTargetRT.view;
     }
 
@@ -972,27 +976,29 @@ struct PostProcessor {
                        WGPUTextureView target) nothrow @nogc @trusted {
         aa.begin(AaParams(settings.fxaaSubpix, settings.sharpness, settings.fxaaEdgeThreshold));
         auto src = ldrRT.view;
+        immutable bool scaledToTarget = (width != outWidth || height != outHeight) && target !is ldrScratchRT[0].view;
         if (mode != AaMode.off) {
-            if (sharpen && mode != AaMode.cmaa2 && aaRT.view is null)
+            if ((sharpen || (scaledToTarget && mode == AaMode.smaa)) && mode != AaMode.cmaa2 && aaRT.view is null)
                 aaRT = createRT(device, width, height, WGPUTextureFormat.rgba8Unorm);
-            auto dst = mode == AaMode.cmaa2 ? src : sharpen ? aaRT.view : target;
+            immutable bool aaToLdr = sharpen || (scaledToTarget && mode == AaMode.smaa);
+            auto dst = mode == AaMode.cmaa2 ? src : aaToLdr ? aaRT.view : target;
             final switch (mode) {
                 case AaMode.legacy:
                 case AaMode.off:
                     assert(0);
                 case AaMode.fxaa:
-                    if (sharpen && fxaaLdrPipe is null)
+                    if (aaToLdr && fxaaLdrPipe is null)
                         fxaaLdrPipe = makeFSPipeline(device, samplePL, fxaaSM, WGPUTextureFormat.rgba8Unorm, false);
                     auto fxBG = makeSampleBG(sampleBGL, src);
                     scope(exit) wgpuBindGroupRelease(fxBG);
                     auto g = gpuScope!"gpu.post.fxaa"(encoder);
-                    drawPass(encoder, dst, sharpen ? fxaaLdrPipe : fxaaPipe, fxBG, true);
+                    drawPass(encoder, dst, aaToLdr ? fxaaLdrPipe : fxaaPipe, fxBG, true);
                     break;
                 case AaMode.fxaaQuality:
-                    aa.fxaaQuality(encoder, src, dst, !sharpen);
+                    aa.fxaaQuality(encoder, src, dst, !aaToLdr);
                     break;
                 case AaMode.smaa:
-                    aa.smaa(encoder, src, dst, !sharpen, width, height, settings.smaaThreshold);
+                    aa.smaa(encoder, src, dst, !aaToLdr, width, height, settings.smaaThreshold);
                     break;
                 case AaMode.cmaa2:
                     aa.cmaa2(encoder, src, width, height, settings.cmaa2Threshold);
@@ -1006,7 +1012,16 @@ struct PostProcessor {
             }
             src = dst;
         }
-        if (sharpen) aa.sharpen(encoder, src, target, true);
+        if (sharpen) {
+            if (scaledToTarget) {
+                if (aaRT.view is null) aaRT = createRT(device, width, height, WGPUTextureFormat.rgba8Unorm);
+                auto sharpDst = src is aaRT.view ? ldrRT.view : aaRT.view;
+                aa.sharpen(encoder, src, sharpDst, false);
+                blitView(device, encoder, sampleBGL, linearSampler, blitPipe, sharpDst, target);
+            } else { aa.sharpen(encoder, src, target, true); }
+        } else if (scaledToTarget && mode == AaMode.smaa) {
+            blitView(device, encoder, sampleBGL, linearSampler, blitPipe, src, target);
+        }
     }
 
     /// Run enabled `afterUi` passes reading `uiTargetRT` and writing to `surfaceView`.
@@ -1028,38 +1043,21 @@ struct PostProcessor {
         if (thresholdUBO !is null) { wgpuBufferRelease(thresholdUBO); thresholdUBO = null; }
         if (tonemapUBO !is null) { wgpuBufferRelease(tonemapUBO); tonemapUBO = null; }
 
-        void relPipe(ref WGPURenderPipeline p) {
-            if (p !is null) { wgpuRenderPipelineRelease(p); p = null; }
-        }
+        static void relPipe(ref WGPURenderPipeline p) { if (p !is null) { wgpuRenderPipelineRelease(p); p = null; } }
         relPipe(threshPipe); relPipe(downKarisPipe); relPipe(downPipe); relPipe(upPipe); relPipe(upAddPipe);
         relPipe(tonemapPipe); relPipe(fxaaPipe); relPipe(fxaaLdrPipe);
-        relPipe(blitPipe); relPipe(tonemapToSurfacePipe);
-        relPipe(gradedPipe); relPipe(gradedToSurfacePipe);
-        releaseTexture(lutTex, lutView);
-        releaseTexture(noLutTex, noLutView);
-        autoExposure.destroy();
-        destroyBuffer(unitExposure);
-        unitExposure = null;
-        aa.destroy();
+        relPipe(blitPipe); relPipe(tonemapToSurfacePipe); relPipe(gradedPipe); relPipe(gradedToSurfacePipe);
+        releaseTexture(lutTex, lutView); releaseTexture(noLutTex, noLutView);
+        autoExposure.destroy(); destroyBuffer(unitExposure); unitExposure = null; aa.destroy();
 
-        void relPL(ref WGPUPipelineLayout p) {
-            if (p !is null) { wgpuPipelineLayoutRelease(p); p = null; }
-        }
-        relPL(scenePL);
-        relPL(threshPL); relPL(samplePL); relPL(tonemapPL); relPL(gradedPL);
+        static void relPL(ref WGPUPipelineLayout p) { if (p !is null) { wgpuPipelineLayoutRelease(p); p = null; } }
+        relPL(scenePL); relPL(threshPL); relPL(samplePL); relPL(tonemapPL); relPL(gradedPL);
 
-        void relBGL(ref WGPUBindGroupLayout p) {
-            if (p !is null) { wgpuBindGroupLayoutRelease(p); p = null; }
-        }
-        relBGL(sceneBGL);
-        blackRT.release();
-        destroyBuffer(sceneUBO);
-        sceneUBO = null;
+        static void relBGL(ref WGPUBindGroupLayout p) { if (p !is null) { wgpuBindGroupLayoutRelease(p); p = null; } }
+        relBGL(sceneBGL); blackRT.release(); destroyBuffer(sceneUBO); sceneUBO = null;
         relBGL(threshBGL); relBGL(sampleBGL); relBGL(tonemapBGL); relBGL(gradedBGL);
 
-        void relSM(ref WGPUShaderModule p) {
-            if (p !is null) { wgpuShaderModuleRelease(p); p = null; }
-        }
+        static void relSM(ref WGPUShaderModule p) { if (p !is null) { wgpuShaderModuleRelease(p); p = null; } }
         relSM(threshSM); relSM(downKarisSM); relSM(downSM); relSM(upSM);
         relSM(tonemapSM); relSM(gradedSM); relSM(fxaaSM); relSM(blitSM);
     }

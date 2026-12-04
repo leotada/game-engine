@@ -134,6 +134,8 @@ struct WaterRenderer {
     private BodySlot[MAX_WATER_BODIES] slots;
     private Scene3DTextured* scene;
     private Renderer* renderer;
+    private WGPUTexture dummyColorTex, dummyDepthTex;
+    private WGPUTextureView dummyColorView, dummyDepthView;
 
     @disable this(this);
 
@@ -302,8 +304,37 @@ struct WaterRenderer {
         if (simLayout !is null) { wgpuBindGroupLayoutRelease(simLayout); simLayout = null; }
         if (surfaceLayout !is null) { wgpuBindGroupLayoutRelease(surfaceLayout); surfaceLayout = null; }
         if (sampler !is null) { wgpuSamplerRelease(sampler); sampler = null; }
+        if (dummyColorView !is null) { wgpuTextureViewRelease(dummyColorView); dummyColorView = null; }
+        if (dummyColorTex !is null) { wgpuTextureRelease(dummyColorTex); dummyColorTex = null; }
+        if (dummyDepthView !is null) { wgpuTextureViewRelease(dummyDepthView); dummyDepthView = null; }
+        if (dummyDepthTex !is null) { wgpuTextureRelease(dummyDepthTex); dummyDepthTex = null; }
         scene = null;
         renderer = null;
+    }
+
+    private void ensureDummySnapshot() nothrow @nogc @trusted {
+        static void make(WGPUDevice dev, WGPUTextureFormat fmt, WGPUTextureAspect asp,
+                         ref WGPUTexture tex, ref WGPUTextureView view) nothrow @nogc {
+            if (view !is null) return;
+            WGPUTextureDescriptor td;
+            td.usage = WGPUTextureUsage.textureBinding | WGPUTextureUsage.renderAttachment;
+            td.dimension = WGPUTextureDimension.dim2D;
+            td.size = WGPUExtent3D(1, 1, 1);
+            td.format = fmt;
+            td.mipLevelCount = 1;
+            td.sampleCount = 1;
+            tex = wgpuDeviceCreateTexture(dev, &td);
+            if (tex is null) fatal("Water dummy texture creation failed");
+            WGPUTextureViewDescriptor vd;
+            vd.format = fmt;
+            vd.dimension = WGPUTextureViewDimension.dim2D;
+            vd.aspect = asp;
+            vd.mipLevelCount = 1;
+            vd.arrayLayerCount = 1;
+            view = wgpuTextureCreateView(tex, &vd);
+        }
+        make(device, Renderer.sceneFormat(), WGPUTextureAspect.all, dummyColorTex, dummyColorView);
+        make(device, WGPUTextureFormat.depth32Float, WGPUTextureAspect.depthOnly, dummyDepthTex, dummyDepthView);
     }
 
     private bool valid(int id) const nothrow @nogc {
@@ -323,9 +354,17 @@ struct WaterRenderer {
         }
         if (!any) return;
         // Water samples level 0 of the color copy only: skip the mip pyramid.
-        if (needSnapshot) renderer.snapshotOpaque(frame, SnapshotParts.colorAndDepth);
-        auto colorView = renderer.opaqueColorView();
-        auto depthView = renderer.opaqueDepthView();
+        WGPUTextureView colorView;
+        WGPUTextureView depthView;
+        if (needSnapshot) {
+            renderer.snapshotOpaque(frame, SnapshotParts.colorAndDepth);
+            colorView = renderer.opaqueColorView();
+            depthView = renderer.opaqueDepthView();
+        } else {
+            ensureDummySnapshot();
+            colorView = dummyColorView;
+            depthView = dummyDepthView;
+        }
         if (colorView is null || depthView is null) return;
 
         frame.setPipeline(surfacePipe);

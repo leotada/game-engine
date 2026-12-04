@@ -214,6 +214,15 @@ struct App {
         return ok;
     }
 
+    /// Set internal 3D resolution scale (`0.5 .. 1.0`), keeping UI/present at native size.
+    void setRenderScale(float scale) nothrow @nogc {
+        renderer.setRenderScale(scale);
+    }
+
+    float renderScale() const nothrow @nogc {
+        return renderer.renderScale();
+    }
+
     FrameContext beginFrame(Color clearColor) nothrow @nogc {
         _frameStartTime = MonoTime.currTime;
         auto z = profileZone!"app.beginFrame"();

@@ -7,6 +7,7 @@ import engine.gpu.gtao : AoSettings, GtaoPass;
 import engine.gpu.volumetric : VolumetricPass, VolumetricSettings;
 import engine.scene.camera : Camera;
 import engine.gpu.post : PostPassDesc, PostProcessor, PostSceneCamera, PostSettings, PostStage, SCENE_COLOR_FORMAT;
+import engine.gpu.post_util : clipSpan, scaledRenderExtent, swizzleCaptureRows;
 import engine.gpu.shader : createShaderModule;
 import engine.gpu.shaders : depthCopyShaderSource, bloomDownsampleShaderSource;
 import engine.graphics.texture : mipCount;
@@ -48,7 +49,9 @@ struct Renderer {
     private WGPUTextureView depthView;
     private WGPUTexture  hdrTexture;
     private WGPUTextureView hdrView;
+    private uint outW, outH;
     private uint rtW, rtH;
+    private float renderScale_ = 1.0f;
     private PostProcessor post;
     private GtaoPass gtao;
     private VolumetricSettings volSettings;
@@ -222,15 +225,17 @@ struct Renderer {
 
     private void createSceneTargets(uint w, uint h) nothrow @nogc @trusted {
         releaseSceneTargets();
-        rtW = w;
-        rtH = h;
+        outW = w;
+        outH = h;
+        rtW = scaledRenderExtent(w, renderScale_);
+        rtH = scaledRenderExtent(h, renderScale_);
 
         // Depth
         {
             WGPUTextureDescriptor desc;
             desc.usage     = WGPUTextureUsage.renderAttachment | WGPUTextureUsage.textureBinding;
             desc.dimension = WGPUTextureDimension.dim2D;
-            desc.size      = WGPUExtent3D(w, h, 1);
+            desc.size      = WGPUExtent3D(rtW, rtH, 1);
             desc.format    = WGPUTextureFormat.depth24Plus;
             depthTexture = wgpuDeviceCreateTexture(device, &desc);
             WGPUTextureViewDescriptor viewDesc;
@@ -245,7 +250,7 @@ struct Renderer {
             WGPUTextureDescriptor desc;
             desc.usage     = WGPUTextureUsage.renderAttachment | WGPUTextureUsage.textureBinding | WGPUTextureUsage.copySrc;
             desc.dimension = WGPUTextureDimension.dim2D;
-            desc.size      = WGPUExtent3D(w, h, 1);
+            desc.size      = WGPUExtent3D(rtW, rtH, 1);
             desc.format    = SCENE_COLOR_FORMAT;
             hdrTexture = wgpuDeviceCreateTexture(device, &desc);
             if (hdrTexture is null) fatal("HDR scene texture creation failed");
@@ -256,11 +261,11 @@ struct Renderer {
         }
 
         // Headless offscreen presentation target (when no WGPUSurface is attached)
-        if (surface is null && w > 0 && h > 0) {
+        if (surface is null && outW > 0 && outH > 0) {
             WGPUTextureDescriptor desc;
             desc.usage     = WGPUTextureUsage.renderAttachment | WGPUTextureUsage.copySrc;
             desc.dimension = WGPUTextureDimension.dim2D;
-            desc.size      = WGPUExtent3D(w, h, 1);
+            desc.size      = WGPUExtent3D(outW, outH, 1);
             desc.format    = surfaceFormat;
             headlessTarget = wgpuDeviceCreateTexture(device, &desc);
             if (headlessTarget is null) fatal("Headless render target texture creation failed");
@@ -271,12 +276,12 @@ struct Renderer {
         }
 
         if (snapshotActive) {
-            createSnapshotTargets(w, h);
+            createSnapshotTargets(rtW, rtH);
         }
 
         gtao.releaseTargets();
         volumetric.releaseTargets();
-        post.resize(w, h);
+        post.resize(rtW, rtH, outW, outH);
     }
 
     private void createSnapshotTargets(uint w, uint h) nothrow @nogc @trusted {
@@ -555,6 +560,10 @@ struct Renderer {
         return opaqueDepthView_;
     }
 
+    bool hasOpaqueSnapshot() const nothrow @nogc {
+        return snapshotActive;
+    }
+
     private void releaseSceneTargets() nothrow @nogc @trusted {
         releaseSnapshotTargets();
         if (headlessTargetView !is null) { wgpuTextureViewRelease(headlessTargetView); headlessTargetView = null; }
@@ -744,10 +753,10 @@ struct Renderer {
     /// Asks for the next presented frame to be copied into a readback buffer. Fetch it with
     /// `readCapture` after `endFrame`. Not for the frame path (allocates a GPU buffer).
     void requestCapture() nothrow @nogc @trusted {
-        if (captureBuf !is null || rtW == 0 || rtH == 0) return;
+        if (captureBuf !is null || outW == 0 || outH == 0) return;
         captureFilled = false;
-        captureW = rtW;
-        captureH = rtH;
+        captureW = outW;
+        captureH = outH;
         captureStride = (captureW * 4 + 255) & ~255u; // bytesPerRow must be a multiple of 256
         WGPUBufferDescriptor bd;
         bd.usage = WGPUBufferUsage.copyDst | WGPUBufferUsage.mapRead;
@@ -761,7 +770,7 @@ struct Renderer {
 
     private void encodeCapture(ref FrameContext frame) nothrow @nogc @trusted {
         if (captureFilled) return; // not read yet
-        if (captureW != rtW || captureH != rtH) { // resized since the request
+        if (captureW != outW || captureH != outH) { // resized since the request
             wgpuBufferRelease(captureBuf);
             captureBuf = null;
             requestCapture();
@@ -828,21 +837,6 @@ struct Renderer {
         return true;
     }
 
-    private static void swizzleCaptureRows(
-        const(ubyte)* src, ubyte* dst, uint w, uint h, uint stride, bool bgra
-    ) nothrow @nogc @trusted {
-        foreach (y; 0 .. h) {
-            foreach (x; 0 .. w) {
-                const px = src + y * stride + x * 4;
-                auto o = dst + (y * w + x) * 4;
-                o[0] = bgra ? px[2] : px[0];
-                o[1] = px[1];
-                o[2] = bgra ? px[0] : px[2];
-                o[3] = 255;
-            }
-        }
-    }
-
     ubyte[] readCapture(out uint width, out uint height) @trusted {
         if (!captureReady()) return null;
         scope(exit) { captureFilled = false; wgpuBufferRelease(captureBuf); captureBuf = null; }
@@ -889,6 +883,24 @@ struct Renderer {
     void resize(uint w, uint h) nothrow @nogc {
         createSceneTargets(w, h);
     }
+
+    /// Set internal 3D scene resolution scale (`0.5 .. 1.0`) while keeping UI/present at native size.
+    void setRenderScale(float scale) nothrow @nogc {
+        immutable clamped = scale < 0.5f ? 0.5f : (scale > 1.0f ? 1.0f : scale);
+        renderScale_ = clamped;
+        if (outW > 0 && outH > 0) {
+            immutable nw = scaledRenderExtent(outW, clamped);
+            immutable nh = scaledRenderExtent(outH, clamped);
+            if (nw != rtW || nh != rtH)
+                createSceneTargets(outW, outH);
+        }
+    }
+
+    float renderScale() const nothrow @nogc { return renderScale_; }
+    uint sceneWidth() const nothrow @nogc { return rtW; }
+    uint sceneHeight() const nothrow @nogc { return rtH; }
+    uint outputWidth() const nothrow @nogc { return outW; }
+    uint outputHeight() const nothrow @nogc { return outH; }
 
     void destroy() nothrow @nogc @trusted {
         gpuProfilerDestroy();
@@ -1023,28 +1035,4 @@ struct FrameContext {
                      int baseVertex = 0, uint firstInstance = 0) nothrow @nogc @trusted {
         wgpuRenderPassEncoderDrawIndexed(pass, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
-}
-
-/// Intersect the viewport span `[pos, pos + size)` with `[0, target)`: a scissor rect must lie inside the target.
-private void clipSpan(float pos, float size, uint target, out uint start, out uint length) pure nothrow @nogc @safe {
-    immutable float lo = pos < 0 ? 0 : pos;
-    immutable float end = pos + size;
-    immutable float hi = end > target ? target : end;
-    if (!(hi > lo)) return; // fully outside: empty
-    start = cast(uint) lo;
-    length = cast(uint) hi - start;
-}
-
-@("renderer: the viewport scissor stays inside the target")
-@safe pure nothrow @nogc unittest {
-    static uint[2] clip(float p, float s, uint t) {
-        uint a, b;
-        clipSpan(p, s, t, a, b);
-        return [a, b];
-    }
-    assert(clip(0, 100, 100) == [0, 100]);
-    assert(clip(-20, 100, 200) == [0, 80]);
-    assert(clip(150, 100, 200) == [150, 50]);
-    assert(clip(250, 100, 200) == [0, 0]);
-    assert(clip(-300, 100, 200) == [0, 0]);
 }

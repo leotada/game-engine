@@ -130,6 +130,13 @@ enum WGPUFeatureLevel : uint {
     core          = 0x0000_0002,
 }
 
+enum WGPUAdapterType : uint {
+    discreteGPU   = 0x0000_0001,
+    integratedGPU = 0x0000_0002,
+    cpu           = 0x0000_0003,
+    unknown       = 0x0000_0004,
+}
+
 enum WGPUPresentMode : uint {
     undefined   = 0x0000_0000,
     fifo        = 0x0000_0001,
@@ -1133,6 +1140,22 @@ void wgpuInstanceAddRef(WGPUInstance instance);
 void wgpuInstanceRelease(WGPUInstance instance);
 
 // Adapter
+struct WGPUAdapterInfo {
+    WGPUChainedStruct* nextInChain;
+    WGPUStringView vendor;
+    WGPUStringView architecture;
+    WGPUStringView device;
+    WGPUStringView description;
+    WGPUBackendType backendType = WGPUBackendType.undefined;
+    WGPUAdapterType adapterType = WGPUAdapterType.unknown;
+    uint vendorID = 0;
+    uint deviceID = 0;
+    uint subgroupMinSize = 0;
+    uint subgroupMaxSize = 0;
+}
+
+WGPUStatus wgpuAdapterGetInfo(WGPUAdapter adapter, WGPUAdapterInfo* info);
+void wgpuAdapterInfoFreeMembers(WGPUAdapterInfo adapterInfo);
 WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits* limits);
 WGPUFuture wgpuAdapterRequestDevice(WGPUAdapter adapter, const(WGPUDeviceDescriptor)* descriptor, WGPURequestDeviceCallbackInfo callbackInfo);
 void wgpuAdapterAddRef(WGPUAdapter adapter);
