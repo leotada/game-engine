@@ -27,13 +27,13 @@ import engine.runtime.components :
     ReflectionProbe, SourceOrigin, Visual;
 import engine.runtime.lighting : SceneLightSettings;
 import engine.runtime.physics_sim : PhysicsSimSession, makeAssetResolver;
-import engine.runtime.scene_load : loadSceneGravity, loadSceneIntoWorld;
+import engine.runtime.scene_load : SceneLoadOptions, loadSceneGravity, loadSceneIntoWorld;
 import engine.runtime.scene_renderer : SceneRenderer, findCurrentCamera, sceneCameraToGpu;
 import engine.scene.camera : Camera;
 import engine.scene.graph : Transform;
 import engine.scene.light : Light;
 import engine.scene.prefab : PrefabInstance;
-import engine.scene.scene_file : loadSceneFile, validateScene;
+import engine.scene.scene_file : loadSceneFileWithSpans, validateScene;
 import engine.scene.streamer : WorldStreamer;
 import engine.water.component : WaterSurface;
 
@@ -188,8 +188,17 @@ struct GameApp {
             sim.stopSimulate(world);
         }
 
-        auto sf = loadSceneFile(path);
-        loadSceneIntoWorld(world, sf, lights);
+        auto parsed = loadSceneFileWithSpans(path);
+        if (!parsed.ok) {
+            import std.conv : to;
+            auto first = parsed.parseErrors[0];
+            immutable loc = first.span.valid()
+                ? (first.span.line.to!string ~ ":" ~ first.span.col.to!string ~ ": ")
+                : "";
+            throw new Exception(path ~ ":" ~ loc ~ first.message);
+        }
+        auto sf = parsed.scene;
+        loadSceneIntoWorld(world, sf, lights, SceneLoadOptions.init, &parsed.spans);
         gravity = loadSceneGravity(sf);
         setScenePath(path);
 
@@ -267,13 +276,9 @@ struct GameApp {
         if (!_running || !_gpuInitialized)
             return;
 
-        immutable uint winW = app.gpu.isHeadless()
-            ? (app.gpu.width() > 0 ? app.gpu.width() : 1280)
-            : (app.window.width > 0 ? app.window.width : 1280);
-        immutable uint winH = app.gpu.isHeadless()
-            ? (app.gpu.height() > 0 ? app.gpu.height() : 720)
-            : (app.window.height > 0 ? app.window.height : 720);
-        immutable Camera viewCam = resolveActiveCamera(winW, winH);
+        immutable uint winW = viewportWidth();
+        immutable uint winH = viewportHeight();
+        immutable Camera viewCam = activeCamera(winW, winH);
         _lastCameraPos = viewCam.position;
 
         auto frame = app.beginFrame(clearColor);
@@ -374,7 +379,24 @@ struct GameApp {
         _knownPhysicsCount = store !is null ? store.count : 0;
     }
 
-    private Camera resolveActiveCamera(uint winW, uint winH) {
+    /// Active viewport width (headless target or window drawable width; 1280 fallback).
+    uint viewportWidth() const nothrow @nogc {
+        if (!_gpuInitialized) return 1280;
+        return app.gpu.isHeadless()
+            ? (app.gpu.width() > 0 ? app.gpu.width() : 1280)
+            : (app.window.width > 0 ? app.window.width : 1280);
+    }
+
+    /// Active viewport height (headless target or window drawable height; 720 fallback).
+    uint viewportHeight() const nothrow @nogc {
+        if (!_gpuInitialized) return 720;
+        return app.gpu.isHeadless()
+            ? (app.gpu.height() > 0 ? app.gpu.height() : 720)
+            : (app.window.height > 0 ? app.window.height : 720);
+    }
+
+    /// Resolve the active scene `Camera3D`, or the default fallback overview camera.
+    Camera activeCamera(uint winW, uint winH) {
         immutable EntityId camEntity = findCurrentCamera(world);
         if (camEntity != noEntity)
             return sceneCameraToGpu(world, camEntity, cast(float) winW, cast(float) winH);
@@ -383,6 +405,32 @@ struct GameApp {
         auto cam = Camera.create(0.9f, aspect, 0.1f, 1000.0f);
         cam.lookAt(Vec3(0.0f, 4.0f, 9.0f), Vec3(0.0f, 0.5f, 0.0f));
         return cam;
+    }
+
+    /// Render a single frame from an explicit camera (used by `SimHarness` multi-view capture).
+    bool renderView(ref const Camera viewCam, uint winW, uint winH) @trusted {
+        if (_destroyed || !_gpuInitialized)
+            return false;
+        ensureWaterAttached();
+        auto frame = app.beginFrame(clearColor);
+        if (!frame.valid)
+            return false;
+
+        frame.setViewport(0.0f, 0.0f, cast(float) winW, cast(float) winH, winW, winH);
+        renderer.render(app.gpu, world, frame, viewCam, lights, cast(float) winH);
+
+        app.resolvePost(frame);
+        if (!frame.valid) {
+            if (frame.acquireNeedsRecover())
+                app.recoverSurface();
+            return false;
+        }
+        app.endFrame(frame);
+        return true;
+    }
+
+    private Camera resolveActiveCamera(uint winW, uint winH) {
+        return activeCamera(winW, winH);
     }
 
     private void setScenePath(scope const(char)[] path) nothrow @nogc {
@@ -411,8 +459,13 @@ struct GameApp {
         }
         bool stopped = false;
         try {
-            auto sf = loadSceneFile(pathStr);
-            auto check = validateScene(sf);
+            auto parsed = loadSceneFileWithSpans(pathStr);
+            if (!parsed.ok) {
+                err("GameApp: scene reload failed (keeping running scene): ", parsed.parseErrors[0].message);
+                return;
+            }
+            auto sf = parsed.scene;
+            auto check = validateScene(sf, true, &parsed.spans);
             if (!check.ok) {
                 err("GameApp: scene reload failed (keeping running scene): ", check.errors[0].message);
                 return;
@@ -421,7 +474,7 @@ struct GameApp {
                 sim.stopSimulate(world);
                 stopped = true;
             }
-            loadSceneIntoWorld(world, sf, lights);
+            loadSceneIntoWorld(world, sf, lights, SceneLoadOptions.init, &parsed.spans);
             gravity = loadSceneGravity(sf);
             if (_physicsInitialized && physics.valid()) {
                 physics.setGravity(Vec3(gravity[0], gravity[1], gravity[2]));

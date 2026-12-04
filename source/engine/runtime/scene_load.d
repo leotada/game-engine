@@ -11,8 +11,8 @@ import engine.core.strings : StringId, StringTable;
 import engine.ecs.store : EntityId;
 import engine.runtime.components :
     MaterialOverride, Name, Parent, PhysicsBody, PhysicsMotion,
-    PhysicsShapeKind, RuntimeWorld, Visual, VisualKind, defaultHalfExtents, noParent,
-    validatePhysicsBody, PhysicsValidation;
+    PhysicsShapeKind, RuntimeWorld, SourceOrigin, Visual, VisualKind,
+    defaultHalfExtents, noParent, validatePhysicsBody, PhysicsValidation;
 import engine.runtime.lighting : IblPreset, SceneLightSettings;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
@@ -22,6 +22,7 @@ import engine.scene.scene_file :
     SceneEntityData, SceneFile, SceneLightData, SceneMaterialData, SceneMeta,
     ScenePhysicsData, SceneValidationResult, SceneVisualData,
     clampShadowBudget, sceneNoParent, validateScene;
+import engine.scene.scene_kdl : SceneSourceMap;
 
 @safe:
 
@@ -68,7 +69,8 @@ SceneLoadResult loadSceneAdditive(W)(
     ref W world,
     ref SceneFile scene,
     Vec3 rootOffset = Vec3(0, 0, 0),
-    SceneLoadOptions opts = SceneLoadOptions.init
+    SceneLoadOptions opts = SceneLoadOptions.init,
+    scope const(SceneSourceMap)* spans = null
 ) {
     SceneLoadResult result;
     if (opts.validate || opts.clampShadows) {
@@ -163,6 +165,16 @@ SceneLoadResult loadSceneAdditive(W)(
             world.set(id, lightFromData(e.light));
         }
 
+        static if (__traits(compiles, world.set(id, SourceOrigin.init))) {
+            if (spans !is null && spans.path.length > 0) {
+                if (auto esp = e.id in spans.entities) {
+                    if (esp.entity.line > 0) {
+                        world.set(id, SourceOrigin(world.strings.intern(spans.path), esp.entity.line));
+                    }
+                }
+            }
+        }
+
         static if (__traits(hasMember, W, "types") && __traits(hasMember, W, "rawAdd")) {
             import engine.reflect.serialize : deserializeComponent;
             import engine.reflect.descriptor : invalidComponentTypeId;
@@ -214,7 +226,8 @@ SceneLoadResult loadSceneIntoWorld(W)(
     ref W world,
     ref SceneFile scene,
     ref SceneLightSettings lightSettings,
-    SceneLoadOptions opts = SceneLoadOptions.init
+    SceneLoadOptions opts = SceneLoadOptions.init,
+    scope const(SceneSourceMap)* spans = null
 ) {
     auto validation = validateScene(scene, opts.checkAssetFiles);
     uint clamped = 0;
@@ -250,7 +263,7 @@ SceneLoadResult loadSceneIntoWorld(W)(
     SceneLoadOptions innerOpts = opts;
     innerOpts.validate = false;
     innerOpts.clampShadows = false;
-    auto result = loadSceneAdditive(world, scene, Vec3(0, 0, 0), innerOpts);
+    auto result = loadSceneAdditive(world, scene, Vec3(0, 0, 0), innerOpts, spans);
     result.validation = validation;
     result.shadowsClamped = clamped;
     return result;

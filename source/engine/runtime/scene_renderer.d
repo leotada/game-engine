@@ -29,6 +29,7 @@ import std.math : PI;
 
 import engine.assets.asset_file : AssetKind, loadAssetFile;
 import engine.core.log;
+import engine.core.strings : StringId;
 import engine.runtime.components :
     Camera3D, MaterialOverride, MAX_REFLECTION_PROBES, ReflectionProbe,
     Visual, VisualKind, worldMatrix, worldPosition;
@@ -134,6 +135,13 @@ struct SceneRenderer {
 
     /// Number of `*.asset.json` models loaded so far.
     size_t loadedAssetCount() const nothrow @nogc { return assets.length; }
+
+    /// True when `path` failed to import and fell back to a placeholder cube.
+    bool isAssetFailed(StringId path) const nothrow @nogc {
+        if (path.isNull || path.id >= assetSlot.length)
+            return false;
+        return assetSlot[path.id] == ASSET_FAILED;
+    }
 
     /// Unload a cached `GltfAsset` slot by interned path `StringId.id` so streamed chunks
     /// can release GPU memory when unloaded. Returns true if an asset was destroyed.
