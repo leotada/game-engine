@@ -11,7 +11,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 
 | To… | Read | Code |
 |:---|:---|:---|
-| Start a game, game loop, `App` options | [game-development-guide.md](game-development-guide.md) §1–2 | `source/engine/app.d` |
+| Start a game, game loop, `App` options | [game-development-guide.md](game-development-guide.md) §1–2, [examples/golden/](../examples/golden/) | `source/engine/app.d`, `source/engine/runtime/` |
 | Render 3D: meshes, OpenPBR materials, lights, shadows | [graphics.md](graphics.md) (topic map), [materials-openpbr.md](graphics/materials-openpbr.md), [shadows-and-lights.md](graphics/shadows-and-lights.md) | `engine/gpu/`, `engine/graphics/`, `engine/scene/scene3d_textured.d` |
 | Write or change a WGSL shader, surface shaders | [multiplatform-and-shaders.md](multiplatform-and-shaders.md), [surface-shaders.md](graphics/surface-shaders.md) | `assets/shaders/`, `engine/gpu/shader.d`, `engine/gpu/shaders.d` |
 | Post-processing, AA, GTAO, volumetrics, exposure | [post-processing.md](graphics/post-processing.md), guide §4 | `engine/gpu/post*.d`, `gtao.d`, `volumetric.d`, `auto_exposure.d` |
@@ -133,7 +133,7 @@ Plans follow the [conventions](#plan-conventions). Done plans are history: read 
 | Doc | ~tok | Status | Scope |
 |:---|---:|:---|:---|
 | [roadmap.md](roadmap.md) | 3k | Active | Backlog, priorities, implementation order |
-| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-6` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, presets & arch shapes, guardrails (#15) |
+| [plan-ai-native.md](plan-ai-native.md) | 13k | In progress (`AI-0`..`AI-7` done) | Code-first, agentic-first engine architecture: `df` CLI, `dmd -X` API index, `engine.runtime`, KDL `.dfscene`, headless GPU, `df sim` World Oracle, presets & arch shapes, guardrails, god-file splits & Golden Examples (#15) |
 | [plan-split-screen.md](plan-split-screen.md) | 8k | Pending | Split-screen co-op: multi-viewport rendering + gamepads (#11) |
 | [plan-parallel-ecs.md](plan-parallel-ecs.md) | 1k | Pending | Parallel system scheduler (#9) |
 | [plan-networking.md](plan-networking.md) | 2k | Pending | Multiplayer primitives, platform connectors (#10) |

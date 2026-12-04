@@ -1,6 +1,6 @@
 # Plan: AI-Native, Code-First Engine Architecture
 
-> **Status:** in progress (AI-0, AI-1, AI-2, AI-3, AI-4, AI-5, AI-6 done) · Priority: high · See [roadmap.md](roadmap.md)
+> **Status:** in progress (AI-0, AI-1, AI-2, AI-3, AI-4, AI-5, AI-6, AI-7 done) · Priority: high · See [roadmap.md](roadmap.md)
 
 ## Objective
 
@@ -556,13 +556,13 @@ warnings: none
 
 **Commands supported (`df live <cmd>`):**
 
-- `df live inspect [--json]` — returns `WorldOracle` text report for the current frame.
+- `df live inspect [--kdl]` — returns `WorldOracle` text report for the current frame.
 - `df live shot <out.png> [--size=512x288]` — requests capture on next frame and blocks until PNG is written.
 - `df live profile [frames=60]` — returns top CPU/GPU profiler zones + `wgpuCallStats` counts.
 - `df live pause | resume | step [N=1]` — pauses fixed-step simulation or advances exactly `N` fixed steps.
 - `df live set <entity> <component.field> <value>` — updates reflected field via `engine.reflect` or tunable key via `TunableRegistry`.
 
-**Protocol:** Single-line JSON request → single-line JSON/text response terminated by `\n` over Unix stream socket. No persistent schema registration, no background threads required (polled via `MSG_DONTWAIT` / `poll(fd, 0)` on the main loop).
+**Protocol:** Single-line KDL request → single-line KDL/text response terminated by `\n` over Unix stream socket. No persistent schema registration, no background threads required (polled via `MSG_DONTWAIT` / `poll(fd, 0)` on the main loop).
 
 **Verification:**
 

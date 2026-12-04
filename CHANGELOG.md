@@ -9,6 +9,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **God-file decomposition, scoped `AGENTS.md` & Golden Examples (`AI-7`).**
+  - Decomposed `source/engine/scene/scene_file.d` (`1,091` lines) into `engine.scene.file.*`
+    (`types`, `validate_fields`, `validate`, `parse`, `write`, `tests`), `scene3d_textured.d`
+    (`3,891` lines) into `engine.scene.textured.*` (`types`, `state`, `lifecycle`, `lights`,
+    `pipelines`, `culling`, `shadows`, `batching`, `draw`, `tests`), and `source/demo/render_check.d`
+    (`5,182` lines) into `demo.render_checks.*` (`13` focused modules), keeping thin public
+    re-export facades and removing `scene_file.d` / `scene3d_textured.d` from `LEGACY_LINE_LIMITS`
+    in `tools/lint.d`.
+  - Split `docs/graphics.md` (~30k tokens) into 7 focused guides under `docs/graphics/`
+    (`architecture.md`, `materials-openpbr.md`, `surface-shaders.md`, `shadows-and-lights.md`,
+    `post-processing.md`, `open-world-and-outdoor.md`, `decals.md`) with `docs/graphics.md`
+    retained as a ~500-token topic map; updated `docs/README.md` and guide links.
+  - Trimmed root `AGENTS.md` to `<900` tokens (`2,820` bytes) and added scoped `AGENTS.md` files
+    for `source/bindings/`, `source/engine/gpu/`, `source/engine/meshopt/`, and `source/engine/math/`.
+  - Added 5 Golden Examples (`examples/golden/01_minimal_3d.d`, `02_ecs_physics.d`,
+    `03_surface_shader.d`, `04_headless_sim_test.d`, `05_scene.dfscene`, each `<=80` lines) and
+    integrated `golden-check` into `df check --all` (and `--golden-only`).
+
 - **Automated guardrails (`tools/lint.d` expansion, `AI-6`).**
   - Refactored `tools/lint.d` into a structured 9-rule static guardrail runner emitting
     `path:line: [rule-id] message` diagnostics with `--rule=<id>`, `--list-rules`, `--quiet`/`-q`,

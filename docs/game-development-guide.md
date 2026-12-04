@@ -12,8 +12,8 @@ A single `import engine;` re-exports the core runtime (`core`, `ecs`, `math`, `p
 |:---|:---|:---|
 | **Code-First Runtime & Builder** | `engine.runtime` (`GameApp`, `worldBuilder`, `SceneRenderer`) | [plan-ai-native.md](plan-ai-native.md) |
 | **App, Window & Loop** | `engine.app`, `engine.platform.*` | [multiplatform-and-shaders.md](multiplatform-and-shaders.md) |
-| **3D, OpenPBR, IBL, Shadows & Post** | `engine.scene.*`, `engine.graphics.*`, `engine.gpu.*` | [graphics.md](graphics.md) · [plan-openpbr.md](plan-openpbr.md) · [plan-post-processing.md](plan-post-processing.md) |
-| **Outdoor: Terrain, Sky, Weather, Decals** | `engine.terrain`, `engine.scene.time_of_day`, `engine.scene.atmosphere`, `engine.gpu.ibl_dynamic`, `engine.graphics.decals` | [terrain-guide.md](terrain-guide.md) · [graphics.md](graphics.md#outdoor-rendering-ow-3) |
+| **3D, OpenPBR, IBL, Shadows & Post** | `engine.scene.*`, `engine.graphics.*`, `engine.gpu.*` | [graphics.md](graphics.md) · [materials-openpbr.md](graphics/materials-openpbr.md) · [shadows-and-lights.md](graphics/shadows-and-lights.md) · [post-processing.md](graphics/post-processing.md) |
+| **Outdoor: Terrain, Sky, Weather, Decals** | `engine.terrain`, `engine.scene.time_of_day`, `engine.scene.atmosphere`, `engine.gpu.ibl_dynamic`, `engine.graphics.decals` | [terrain-guide.md](terrain-guide.md) · [open-world-and-outdoor.md](graphics/open-world-and-outdoor.md) · [decals.md](graphics/decals.md) |
 | **Water (waves, surface, buoyancy)** | `engine.water` (opt-in) | [water-guide.md](water-guide.md) |
 | **2D Sprites & Cameras** | `engine.graphics.sprite` | [graphics.md](graphics.md) |
 | **2D UI & Fonts (`SDL3_ttf`)** | `engine.ui` (opt-in), `engine.gpu.text` | [editor-guide.md](editor-guide.md) · [export-guide.md](export-guide.md) |
@@ -867,7 +867,7 @@ dub test --config=library            # Engine unit test suite
 
 ### 14.2 External DUB Dependency
 
-Consume `dawnforge` from a separate game repository (see [examples/external-game/dub.json](../examples/external-game/dub.json)):
+Consume `dawnforge` from a separate game repository (see [examples/external-game/dub.json](../examples/external-game/dub.json)) or copy one of the 5 canonical [Golden Examples](../examples/golden/) (`01_minimal_3d.d`..`05_scene.dfscene`, verified by `./df check --all`):
 
 ```json
 {
