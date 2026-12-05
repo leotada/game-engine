@@ -1042,7 +1042,7 @@ private string jsonEscape(scope const(char)[] s) pure @safe {
         b.spawn("NanEnt").at(float.nan, 0.0f, 0.0f).cube();
         b.spawn("ZeroEnt").at(0.0f, 0.0f, 100.0f).scale(0.0f, 1.0f, 1.0f).cube();
         b.spawn("Fallen").at(0.0f, -80.0f, 0.0f).cube().dynamicBox();
-        b.spawn("MissingMesh").at(0.0f, 0.0f, 100.0f).mesh("assets/models/does_not_exist.asset.json");
+        b.spawn("MissingMesh").at(0.0f, 0.0f, 100.0f).mesh("assets/models/does_not_exist.asset.kdl");
 
         OracleOptions opts;
         opts.assertNoGc = true;

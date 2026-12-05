@@ -1,0 +1,17 @@
+scene "ow8_test_level"
+assetLink "f37216329b8c5f1bac3c5d938a1f5f25" "assets/world/ow8_test_level/ow8_test_level.splines.kdl" kind=splines
+chunks loadRadius=384 unloadRadius=512 {
+    chunk 0 0 min=(0, -4, 0) max=(256, 13, 256) scene="assets/world/ow8_test_level/chunks/chunk_0_0.dfscene"
+    chunk 0 1 min=(0, -3, 256) max=(256, 12, 512) scene="assets/world/ow8_test_level/chunks/chunk_0_1.dfscene"
+    chunk 0 2 min=(0, -3, 512) max=(256, 3, 768) scene="assets/world/ow8_test_level/chunks/chunk_0_2.dfscene"
+    chunk 1 0 min=(256, -4, 0) max=(512, 13, 256) scene="assets/world/ow8_test_level/chunks/chunk_1_0.dfscene"
+    chunk 1 1 min=(256, -3, 256) max=(512, 3, 512) scene="assets/world/ow8_test_level/chunks/chunk_1_1.dfscene"
+    chunk 1 2 min=(256, -3, 512) max=(512, 3, 768) scene="assets/world/ow8_test_level/chunks/chunk_1_2.dfscene"
+    chunk 2 0 min=(512, -5, 0) max=(768, 5, 256) scene="assets/world/ow8_test_level/chunks/chunk_2_0.dfscene"
+    chunk 2 1 min=(512, -5, 256) max=(768, 6, 512) scene="assets/world/ow8_test_level/chunks/chunk_2_1.dfscene"
+    chunk 2 2 min=(512, -3, 512) max=(768, 3, 768) scene="assets/world/ow8_test_level/chunks/chunk_2_2.dfscene"
+}
+
+entity "Sun" quat=(0.408218, 0.23457, -0.109382, 0.875426) {
+    light directional intensity=3 shadows=true
+}

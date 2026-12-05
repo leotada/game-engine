@@ -3,19 +3,20 @@ module engine.project.asset_db;
 
 import std.file : exists, readText, write, rename, remove, dirEntries, SpanMode, isFile;
 import std.path : buildPath, extension, baseName, dirName;
-import std.json : JSONValue, parseJSON, JSONType;
 import engine.project.asset_ref : AssetGuid;
 import engine.core.log : info, warn, err;
 import engine.animation.offline.gltf_import : gltfHasAnimations;
 import engine.animation.offline.ozz_cache : gltfAnimationSettings, ozzCacheStale, refreshOzzCache;
-import engine.animation.offline.settings : AnimImportSettings, settingsToJson;
+import engine.animation.offline.settings : AnimImportSettings, settingsToKdlNode;
+import engine.scene.kdl : KdlDocument, KdlNode, formatKdl, parseKdl;
+import engine.scene.kdl_utils : addProp, dupNode, findChild, findDocNode, makeKdlNode, tryPropStr;
 
 @safe:
 
 struct AssetMeta {
     AssetGuid guid;
     string importer = "binary";
-    JSONValue settings;
+    KdlNode settings = KdlNode("settings");
 }
 
 struct AssetDatabase {
@@ -146,16 +147,15 @@ struct AssetDatabase {
             // Load existing .meta
             try {
                 string text = readText(metaPath);
-                JSONValue root = parseJSON(text);
-                if ("guid" in root && root["guid"].type == JSONType.string) {
-                    meta.guid = AssetGuid.fromString(root["guid"].str);
-                }
-                if ("importer" in root && root["importer"].type == JSONType.string) {
-                    meta.importer = root["importer"].str;
-                }
-                if ("settings" in root) {
-                    meta.settings = root["settings"];
-                }
+                auto doc = parseKdl(text);
+                auto root = findDocNode(doc, "meta");
+                if (root is null) throw new Exception("missing meta node");
+                string g;
+                if (tryPropStr(*root, "guid", g))
+                    meta.guid = AssetGuid.fromString(g);
+                tryPropStr(*root, "importer", meta.importer);
+                if (auto s = findChild(*root, "settings"))
+                    meta.settings = dupNode(*s);
             } catch (Exception e) {
                 warn("AssetDatabase: corrupt meta for %s, regenerating", assetPath);
                 meta.guid = AssetGuid.generate();
@@ -166,10 +166,10 @@ struct AssetDatabase {
             // Create new .meta sidecar
             meta.guid = AssetGuid.generate();
             meta.importer = detectImporter(assetPath);
-            meta.settings = JSONValue(string[string].init);
+            meta.settings = makeKdlNode("settings");
             if (meta.importer == "gltf" && gltfHasAnimations(assetPath)) {
                 import std.path : stripExtension;
-                meta.settings["animation"] = settingsToJson(AnimImportSettings.forStem(baseName(stripExtension(assetPath))));
+                meta.settings.children ~= settingsToKdlNode(AnimImportSettings.forStem(baseName(stripExtension(assetPath))));
             }
             writeMeta(metaPath, meta);
         }
@@ -181,12 +181,18 @@ struct AssetDatabase {
     }
 
     private static void writeMeta(string metaPath, const ref AssetMeta meta) @trusted {
-        JSONValue root = JSONValue(string[string].init);
-        root["guid"] = JSONValue(meta.guid.toString());
-        root["importer"] = JSONValue(meta.importer);
-        root["settings"] = meta.settings.type != JSONType.null_ ? meta.settings : JSONValue(string[string].init);
+        KdlNode root = makeKdlNode("meta");
+        addProp(root, "guid", meta.guid.toString());
+        addProp(root, "importer", meta.importer);
+        if (meta.settings.props.length > 0 || meta.settings.children.length > 0) {
+            KdlNode s = dupNode(meta.settings);
+            s.name = "settings";
+            root.children ~= s;
+        }
+        KdlDocument doc;
+        doc.nodes = [root];
         try {
-            write(metaPath, root.toPrettyString());
+            write(metaPath, formatKdl(doc));
         } catch (Exception e) {
             err("AssetDatabase: failed to write meta %s: %s", metaPath, e.msg);
         }
@@ -194,9 +200,11 @@ struct AssetDatabase {
 
     static string detectImporter(string path) pure nothrow {
         if (path.length >= 8 && path[$ - 8 .. $] == ".dfscene") return "scene";
-        if (path.length >= 11 && path[$ - 11 .. $] == ".scene.json") return "scene";
-        if (path.length >= 12 && path[$ - 12 .. $] == ".prefab.json") return "prefab";
-        if (path.length >= 14 && path[$ - 14 .. $] == ".material.json") return "material";
+        if (path.length >= 11 && path[$ - 11 .. $] == ".prefab.kdl") return "prefab";
+        if (path.length >= 13 && path[$ - 13 .. $] == ".material.kdl") return "material";
+        if (path.length >= 10 && path[$ - 10 .. $] == ".asset.kdl") return "model";
+        if (path.length >= 12 && path[$ - 12 .. $] == ".splines.kdl") return "splines";
+        if (path.length >= 9 && path[$ - 9 .. $] == ".tune.kdl") return "tunables";
 
         string ext = extension(path);
         switch (ext) {
@@ -289,7 +297,14 @@ unittest {
     immutable clip = buildPath(dir, "rigged_simple_animation_0.ozz");
     assert(exists(skel) && exists(clip));
     assert(db.getGuid(skel) != AssetGuid.init && db.getGuid(clip) != AssetGuid.init);
-    assert(readText(buildPath(dir, "rigged_simple.gltf.meta")).parseJSON["settings"]["animation"]["optimize"].boolean);
+    auto metaDoc = parseKdl(readText(buildPath(dir, "rigged_simple.gltf.meta")));
+    auto metaRoot = findDocNode(metaDoc, "meta");
+    assert(metaRoot !is null);
+    auto metaSettings = findChild(*metaRoot, "settings");
+    auto metaAnim = metaSettings !is null ? findChild(*metaSettings, "animation") : null;
+    assert(metaAnim !is null);
+    import engine.scene.kdl_utils : propBoolOr;
+    assert(propBoolOr(*metaAnim, "optimize"));
     assert(!db.animationsStale(buildPath(dir, "rigged_simple.gltf")));
 
     // Rescanning keeps the up-to-date outputs untouched.

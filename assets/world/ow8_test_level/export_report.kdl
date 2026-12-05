@@ -1,0 +1,15 @@
+report name="ow8_test_level" rootScene="assets/world/ow8_test_level.dfscene" cellSize=256 rootEntities=1 meshes=7 splines=3 splinesPath="assets/world/ow8_test_level/ow8_test_level.splines.kdl" {
+    chunk coord=(0, 0) entities=23 scenePath="assets/world/ow8_test_level/chunks/chunk_0_0.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_0_0.dfscene"
+    chunk coord=(0, 1) entities=5 scenePath="assets/world/ow8_test_level/chunks/chunk_0_1.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_0_1.dfscene"
+    chunk coord=(0, 2) entities=7 scenePath="assets/world/ow8_test_level/chunks/chunk_0_2.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_0_2.dfscene"
+    chunk coord=(1, 0) entities=23 scenePath="assets/world/ow8_test_level/chunks/chunk_1_0.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_1_0.dfscene"
+    chunk coord=(1, 1) entities=1 scenePath="assets/world/ow8_test_level/chunks/chunk_1_1.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_1_1.dfscene"
+    chunk coord=(1, 2) entities=7 scenePath="assets/world/ow8_test_level/chunks/chunk_1_2.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_1_2.dfscene"
+    chunk coord=(2, 0) entities=6 scenePath="assets/world/ow8_test_level/chunks/chunk_2_0.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_2_0.dfscene"
+    chunk coord=(2, 1) entities=16 scenePath="assets/world/ow8_test_level/chunks/chunk_2_1.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_2_1.dfscene"
+    chunk coord=(2, 2) entities=12 scenePath="assets/world/ow8_test_level/chunks/chunk_2_2.dfscene" sourcePath="assets/world/ow8_test_level/chunks/chunk_2_2.dfscene"
+    biome "default" count=1
+    biome "desert" count=26
+    biome "forest" count=52
+    biome "snow" count=22
+}

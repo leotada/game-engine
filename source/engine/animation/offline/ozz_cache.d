@@ -8,7 +8,7 @@
 module engine.animation.offline.ozz_cache;
 
 import engine.animation.offline.gltf_import : gltfHasAnimations, importGltfAnimations;
-import engine.animation.offline.settings : AnimImportSettings, settingsFromJson;
+import engine.animation.offline.settings : AnimImportSettings, settingsFromKdlNode;
 
 @safe:
 
@@ -22,17 +22,17 @@ string ozzStemPath(string gltfPath) pure {
 /// the defaults. Outputs follow `AnimImportSettings.forStem`. Throws on a malformed `.meta`.
 AnimImportSettings gltfAnimationSettings(string gltfPath) @trusted {
     import std.file : exists, readText;
-    import std.json : JSONType, parseJSON;
     import std.path : baseName, stripExtension;
+    import engine.scene.kdl : parseKdl;
+    import engine.scene.kdl_utils : findChild, findDocNode;
     immutable stem = baseName(stripExtension(gltfPath));
     immutable meta = gltfPath ~ ".meta";
     if (exists(meta)) {
-        auto root = parseJSON(readText(meta));
-        if (root.type == JSONType.object) {
-            if (auto s = "settings" in root.object) {
-                if (s.type == JSONType.object) {
-                    if (auto a = "animation" in s.object) return settingsFromJson(*a, stem);
-                }
+        auto doc = parseKdl(readText(meta));
+        if (auto root = findDocNode(doc, "meta")) {
+            if (auto s = findChild(*root, "settings")) {
+                if (auto a = findChild(*s, "animation"))
+                    return settingsFromKdlNode(*a, stem);
             }
         }
     }
@@ -202,7 +202,7 @@ unittest {
     assert(!ozzCacheStale(gltf));
 
     // A newer .meta with new settings is picked up (clip filter matching nothing: no clip file).
-    write(gltf ~ ".meta", `{"guid":"","importer":"gltf","settings":{"animation":{"clip":"nothing"}}}`);
+    write(gltf ~ ".meta", "meta guid=\"\" importer=\"gltf\" {\n    settings {\n        animation clip=\"nothing\"\n    }\n}\n");
     () @trusted {
         immutable t = timeLastModified(skel);
         setTimes(gltf ~ ".meta", t + 5.seconds, t + 5.seconds);

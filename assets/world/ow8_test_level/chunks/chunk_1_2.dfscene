@@ -1,0 +1,39 @@
+scene "ow8_test_level_chunk_1_2"
+cellBounds min=(256, -3, 512) max=(512, 3, 768)
+assetLink "528c6106cf0552149a9226aaf144ff73" "assets/world/ow8_test_level/meshes/cactus.asset.kdl"
+assetLink "7defd9daf7d55f9a84774c8ebacf0717" "assets/world/ow8_test_level/meshes/dune_block.asset.kdl"
+
+entity "cactus_04" pos=(300.955414, 0, 680.579102) {
+    mesh "assets/world/ow8_test_level/meshes/cactus.asset.kdl" guid="528c6106cf0552149a9226aaf144ff73" halfExtents=(0.3, 2, 0.3)
+    physics static triangleMesh
+}
+
+entity "cactus_09" pos=(357.018219, 0, 729.803772) {
+    mesh "assets/world/ow8_test_level/meshes/cactus.asset.kdl" guid="528c6106cf0552149a9226aaf144ff73" halfExtents=(0.3, 2, 0.3)
+    physics static triangleMesh
+}
+
+entity "cactus_15" pos=(500.231628, 0, 614.237427) {
+    mesh "assets/world/ow8_test_level/meshes/cactus.asset.kdl" guid="528c6106cf0552149a9226aaf144ff73" halfExtents=(0.3, 2, 0.3)
+    physics static triangleMesh
+}
+
+entity "cactus_19" pos=(278.118561, 0, 605.161987) {
+    mesh "assets/world/ow8_test_level/meshes/cactus.asset.kdl" guid="528c6106cf0552149a9226aaf144ff73" halfExtents=(0.3, 2, 0.3)
+    physics static triangleMesh
+}
+
+entity "dune_00" pos=(394.037842, 0, 562.798828) quat=(0, 0.905507, 0, 0.424332) {
+    mesh "assets/world/ow8_test_level/meshes/dune_block.asset.kdl" guid="7defd9daf7d55f9a84774c8ebacf0717" halfExtents=(7, 1.25, 4.5)
+    physics static triangleMesh
+}
+
+entity "dune_01" pos=(273.632629, 0, 571.947571) quat=(0, 0.389617, 0, 0.920977) {
+    mesh "assets/world/ow8_test_level/meshes/dune_block.asset.kdl" guid="7defd9daf7d55f9a84774c8ebacf0717" halfExtents=(7, 1.25, 4.5)
+    physics static triangleMesh
+}
+
+entity "dune_02" pos=(302.504639, 0, 626.245056) quat=(0, 0.941838, 0, 0.336067) {
+    mesh "assets/world/ow8_test_level/meshes/dune_block.asset.kdl" guid="7defd9daf7d55f9a84774c8ebacf0717" halfExtents=(7, 1.25, 4.5)
+    physics static triangleMesh
+}

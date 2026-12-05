@@ -968,7 +968,7 @@ private string toStringy(uint v) {
         world.set(id, Name(world.strings.intern("Crate")));
         Visual vis;
         vis.kind = VisualKind.mesh;
-        vis.assetPath = world.strings.intern("assets/models/crate.asset.json");
+        vis.assetPath = world.strings.intern("assets/models/crate.asset.kdl");
         world.set(id, vis);
         PhysicsBody pb;
         pb.enabled = 1;
@@ -1008,7 +1008,7 @@ private string toStringy(uint v) {
             lightE = e;
     }
     assert(meshE.hasVisual && meshE.visual.hasAsset);
-    assert(scene.strings[meshE.visual.asset] == "assets/models/crate.asset.json");
+    assert(scene.strings[meshE.visual.asset] == "assets/models/crate.asset.kdl");
     assert(meshE.hasPhysics && meshE.physics.shape == "triangleMesh");
     assert(meshE.transform.rot[1] == 0.5f);
     assert(lightE.hasLight && lightE.light.castShadows);
@@ -1032,13 +1032,13 @@ private string toStringy(uint v) {
             foundMesh = true;
             immutable vis = world2.get!Visual(id);
             assert(vis.kind == VisualKind.mesh);
-            assert(world2.strings.get(vis.assetPath) == "assets/models/crate.asset.json");
+            assert(world2.strings.get(vis.assetPath) == "assets/models/crate.asset.kdl");
             immutable t = world2.get!Transform(id);
             assert(t.rotation.y == 0.5f);
             assert(world2.has!PhysicsBody(id));
             assert(world2.get!PhysicsBody(id).shape == PhysicsShapeKind.triangleMesh);
             assert(world2.strings.get(world2.get!PhysicsBody(id).assetPath)
-                == "assets/models/crate.asset.json");
+                == "assets/models/crate.asset.kdl");
         }
         if (world2.has!Light(id)) {
             foundLight = true;

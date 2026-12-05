@@ -25,7 +25,7 @@
 /// the second needs the destination world.
 module engine.scene.chunk_components;
 
-import std.json : JSONValue;
+import engine.scene.kdl_utils : parseKdlNode, propIntOr, propStrOr;
 
 import engine.core.strings : StringId, StringTable;
 import engine.ecs.scene_world : SceneWorld;
@@ -602,7 +602,6 @@ bool gescMaterializeJson(ref GescChunk chunk, out string err) {
 
 version (unittest) {
     import std.conv : to;
-    import std.json : parseJSON, toJSON;
     import engine.math.vec : Vec3;
     import engine.reflect.attrs : entityRef, formerlyNamed;
 
@@ -617,11 +616,11 @@ version (unittest) {
             e.transform.rot = [0, 0, 0, 1];
             e.transform.scale = [1, 1, 1];
             if (i % 2 == 0)
-                e.customComponents ~= SceneComponentData("Door", parseJSON(
-                    `{"angle":` ~ (i % 4 == 0 ? "0.25" : "1.5") ~ `,"kind":` ~ (i % 3 == 0 ? "7" : "2")
-                    ~ `,"label":"door_` ~ (i % 3 == 0 ? "a" : "b") ~ `","target":` ~ (i + 101).to!string ~ `,"pos":[1,2,3]}`));
+                e.customComponents ~= SceneComponentData("Door", parseKdlNode(
+                    `component angle=` ~ (i % 4 == 0 ? "0.25" : "1.5") ~ ` kind=` ~ (i % 3 == 0 ? "7" : "2")
+                    ~ ` label="door_` ~ (i % 3 == 0 ? "a" : "b") ~ `" target=` ~ (i + 101).to!string ~ ` pos=(1, 2, 3)`));
             if (i % 5 == 0)
-                e.customComponents ~= SceneComponentData("Unknown.Thing", parseJSON(`{"x":1}`));
+                e.customComponents ~= SceneComponentData("Unknown.Thing", parseKdlNode(`component x=1`));
             s.entities ~= e;
         }
         return s;
@@ -695,9 +694,9 @@ version (unittest) {
         foreach (ref cc; c.scene.entities[i].customComponents)
             if (cc.typeName == "Door") {
                 seen = true;
-                assert(cc.data["kind"].integer == (i % 3 == 0 ? 7 : 2));
-                assert(cc.data["label"].str == (i % 3 == 0 ? "door_a" : "door_b"));
-                assert(cc.data["target"].integer == i + 101);
+                assert(propIntOr(cc.data, "kind") == (i % 3 == 0 ? 7 : 2));
+                assert(propStrOr(cc.data, "label") == (i % 3 == 0 ? "door_a" : "door_b"));
+                assert(propIntOr(cc.data, "target") == i + 101);
             }
         assert(seen);
     }
@@ -748,8 +747,8 @@ version (unittest) {
         SceneEntityData e;
         e.id = cast(uint)(i + 1);
         e.parent = sceneNoParent;
-        e.customComponents ~= SceneComponentData("Door", parseJSON(
-            `{"angle":` ~ (i * 0.5).to!string ~ `,"kind":` ~ i.to!string ~ `,"removed":77,"label":"L` ~ i.to!string ~ `"}`));
+        e.customComponents ~= SceneComponentData("Door", parseKdlNode(
+            `component angle=` ~ (i * 0.5).to!string ~ ` kind=` ~ i.to!string ~ ` removed=77 label="L` ~ i.to!string ~ `"`));
         scene.entities ~= e;
     }
     auto bytes = encodeChunkWithComponents(scene, writer.types, writer.strings);
@@ -879,7 +878,7 @@ version (unittest) {
     auto scene = componentScene(10);                 // "Door" and "Unknown.Thing"
     foreach (i, ref e; scene.entities)
         if (i % 3 == 0)
-            e.customComponents ~= SceneComponentData("Lamp", parseJSON(`{"power":4}`));
+            e.customComponents ~= SceneComponentData("Lamp", parseKdlNode(`component power=4`));
     SceneWorld writer;
     writer.ensureRegistered!Door();                  // only Door is cooked; Lamp stays JSON
     auto bytes = encodeChunkWithComponents(scene, writer.types, writer.strings);
@@ -917,7 +916,7 @@ version (unittest) {
         SceneEntityData e;
         e.id = cast(uint)(i + 1);
         e.parent = sceneNoParent;
-        e.customComponents ~= SceneComponentData("Door", parseJSON(i == 0 ? `{"angle":2,"pos":[1,2,3]}` : `{"pos":["a","b","c"]}`));
+        e.customComponents ~= SceneComponentData("Door", parseKdlNode(i == 0 ? `component angle=2 pos=(1, 2, 3)` : `component { pos { item "a"; item "b"; item "c"; } }`));
         s.entities ~= e;
     }
     GescChunk c;
@@ -943,8 +942,8 @@ version (unittest) {
     e.transform.rot = [0, 0, 0, 1];
     e.transform.scale = [1, 1, 1];
     e.customComponents ~= SceneComponentData("Bag",
-        parseJSON(`{"slots":[{"item":"sword","count":2},{"item":"key"}],"extra":{"item":"map","count":9}}`));
-    e.customComponents ~= SceneComponentData("Crate", parseJSON(`{"p":{"a":4,"b":[5,6]}}`));
+        parseKdlNode(`component { slots { item item="sword" count=2; item item="key"; }; extra item="map" count=9; }`));
+    e.customComponents ~= SceneComponentData("Crate", parseKdlNode(`component { p a=4 { b { item 5; item 6; }; }; }`));
     s.entities ~= e;
     GescChunk c;
     string err;

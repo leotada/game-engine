@@ -55,10 +55,10 @@ enum AssetChangeKind : ubyte {
 
 /// Classify `path` by suffix (case-insensitive extension).
 AssetChangeKind classifyAssetPath(scope const(char)[] path) {
-    if (path.endsWith(".prefab.json")) return AssetChangeKind.prefab;
-    if (path.endsWith(".dfscene") || path.endsWith(".scene.json")) return AssetChangeKind.scene;
+    if (path.endsWith(".prefab.kdl")) return AssetChangeKind.prefab;
+    if (path.endsWith(".dfscene")) return AssetChangeKind.scene;
     if (isTunablePath(path)) return AssetChangeKind.tunable;
-    if (path.endsWith(".asset.json")) return AssetChangeKind.model;
+    if (path.endsWith(".asset.kdl")) return AssetChangeKind.model;
     switch (extension(path).toLower) {
         case ".gltf", ".glb", ".bin", ".meta":
             return AssetChangeKind.model;
@@ -141,7 +141,7 @@ struct AssetHotReloader {
         foreach (root; roots) {
             if (!exists(root) || !isDir(root)) continue;
             try {
-                foreach (entry; dirEntries(root, "*.prefab.json", SpanMode.depth))
+                foreach (entry; dirEntries(root, "*.prefab.kdl", SpanMode.depth))
                     if (!entry.isDir) trackPrefab(entry.name);
             } catch (Exception e) {
                 warn("AssetHotReloader: prefab scan failed in ", root, ": ", e.msg);
@@ -361,13 +361,17 @@ AssetGuid guidForAsset(string path, const(AssetDatabase)* db) @trusted {
         if (!g.isNull) return g;
     }
     import std.file : exists, readText;
-    import std.json : JSONType, parseJSON;
+    import engine.scene.kdl : parseKdl;
+    import engine.scene.kdl_utils : findDocNode, tryPropStr;
     immutable meta = path ~ ".meta";
     if (!exists(meta)) return AssetGuid.init;
     try {
-        auto root = parseJSON(readText(meta));
-        if (root.type == JSONType.object && "guid" in root && root["guid"].type == JSONType.string)
-            return AssetGuid.fromString(root["guid"].str);
+        auto doc = parseKdl(readText(meta));
+        if (auto root = findDocNode(doc, "meta")) {
+            string g;
+            if (tryPropStr(*root, "guid", g))
+                return AssetGuid.fromString(g);
+        }
     } catch (Exception) {}
     return AssetGuid.init;
 }
@@ -377,17 +381,17 @@ AssetGuid guidForAsset(string path, const(AssetDatabase)* db) @trusted {
 // ---------------------------------------------------------------------------
 
 @("assetReload.classify") unittest {
-    assert(classifyAssetPath("assets/a/car.prefab.json") == AssetChangeKind.prefab);
-    assert(classifyAssetPath("assets/scenes/x.scene.json") == AssetChangeKind.scene);
-    assert(classifyAssetPath("assets/data/car.tune.json") == AssetChangeKind.tunable);
-    assert(classifyAssetPath("assets/models/crate.asset.json") == AssetChangeKind.model);
+    assert(classifyAssetPath("assets/a/car.prefab.kdl") == AssetChangeKind.prefab);
+    assert(classifyAssetPath("assets/scenes/x.dfscene") == AssetChangeKind.scene);
+    assert(classifyAssetPath("assets/data/car.tune.kdl") == AssetChangeKind.tunable);
+    assert(classifyAssetPath("assets/models/crate.asset.kdl") == AssetChangeKind.model);
     assert(classifyAssetPath("assets/models/rock.GLB") == AssetChangeKind.model);
     assert(classifyAssetPath("assets/models/rock.gltf.meta") == AssetChangeKind.model);
     assert(classifyAssetPath("assets/tex/road.PNG") == AssetChangeKind.texture);
     assert(classifyAssetPath("assets/shaders/x.wgsl") == AssetChangeKind.shader);
     assert(classifyAssetPath("assets/readme.md") == AssetChangeKind.other);
-    assert(batchContains(["assets/scenes/a.scene.json"], "./assets/scenes/a.scene.json"));
-    assert(!batchContains(["assets/scenes/a.scene.json"], "assets/scenes/b.scene.json"));
+    assert(batchContains(["assets/scenes/a.dfscene"], "./assets/scenes/a.dfscene"));
+    assert(!batchContains(["assets/scenes/a.dfscene"], "assets/scenes/b.dfscene"));
 }
 
 version (unittest) private string assetReloadTestDir() @trusted {
@@ -412,7 +416,7 @@ version (unittest) private string assetReloadTestDir() @trusted {
 
     // Prefab v1 on disk with a GUID sidecar.
     immutable guid = AssetGuid.generate();
-    immutable pfPath = dir ~ "/crate.prefab.json";
+    immutable pfPath = dir ~ "/crate.prefab.kdl";
     SceneFile v1;
     v1.meta.name = "Crate";
     SceneEntityData root;
@@ -423,9 +427,9 @@ version (unittest) private string assetReloadTestDir() @trusted {
     lid.transform.pos = [0, 1, 0];
     v1.entities = [root, lid];
     savePrefabFile(pfPath, v1);
-    write(pfPath ~ ".meta", `{"guid":"` ~ guid.toString() ~ `","importer":"prefab"}`);
-    immutable tunePath = dir ~ "/crate.tune.json";
-    write(tunePath, `{"crate": {"mass": 10}}`);
+    write(pfPath ~ ".meta", `meta guid="` ~ guid.toString() ~ `" importer="prefab"` ~ "\n");
+    immutable tunePath = dir ~ "/crate.tune.kdl";
+    write(tunePath, "crate mass=10\n");
 
     SceneWorld world;
     TunableRegistry tunables;
@@ -445,9 +449,9 @@ version (unittest) private string assetReloadTestDir() @trusted {
     v2.entities = v1.entities.dup;
     v2.entities[1].transform.pos = [0, 4, 0];
     savePrefabFile(pfPath, v2);
-    write(tunePath, `{"crate": {"mass": 25}}`);
-    immutable scenePath = dir ~ "/level.scene.json";
-    write(scenePath, "{}");
+    write(tunePath, "crate mass=25\n");
+    immutable scenePath = dir ~ "/level.dfscene";
+    write(scenePath, "scene \"level\"\n");
 
     HotReloadTargets t;
     t.world = &world;
@@ -479,8 +483,8 @@ version (unittest) private string assetReloadTestDir() @trusted {
 
     immutable dir = assetReloadTestDir();
     scope (exit) rmdirRecurse(dir);
-    immutable tunePath = dir ~ "/speed.tune.json";
-    write(tunePath, `{"player": {"speed": 4}}`);
+    immutable tunePath = dir ~ "/speed.tune.kdl";
+    write(tunePath, "player speed=4\n");
 
     TunableRegistry tunables;
     assert(tunables.addFile(tunePath));
@@ -491,7 +495,7 @@ version (unittest) private string assetReloadTestDir() @trusted {
     t.tunables = &tunables;
     assert(hr.poll(0.016f, t) == 0);
 
-    write(tunePath, `{"player": {"speed": 9}}`);
+    write(tunePath, "player speed=9\n");
     immutable future = Clock.currTime() + 5.seconds; // coarse-mtime filesystems
     setTimes(tunePath, future, future);
 

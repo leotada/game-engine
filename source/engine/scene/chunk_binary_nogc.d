@@ -12,15 +12,15 @@
 /// there. The GC decoder (`decodeChunk`) is untouched and produces an equivalent result; `toGescChunk`
 /// converts between the two for tools and tests.
 ///
-/// What stays on the GC side: `customJson` blocks (custom components as JSON text) are validated structurally
-/// by the worker but parsed on the main thread at apply time, since `std.json` needs the GC; `*.scene.json`
+/// What stays on the GC side: `customKdl` blocks (custom components as KDL text) are validated structurally
+/// by the worker but parsed on the main thread at apply time, since KDL parsing needs the GC; `*.dfscene`
 /// chunks have no GC-free path at all and keep being parsed on the main thread.
 module engine.scene.chunk_binary_nogc;
 
 import core.atomic : atomicFetchAdd, atomicFetchSub, atomicLoad, MemoryOrder;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy, memset;
-import std.json : JSONValue, parseJSON;
+import engine.scene.kdl_utils : parseKdlNode;
 
 import engine.assets.zstd : zstdContentSize, zstdDecompress;
 import engine.runtime.scene_load : SceneLoadOptions, SceneLoadResult, loadSceneAdditive;
@@ -68,7 +68,7 @@ struct GescChunkNoGc {
     GescUserBlock[] user;
     const(ubyte)[] typesBlock;
     const(ubyte)[][] componentBlocks;
-    /// Raw, structurally validated `customJson` payload when it holds entries, else empty.
+    /// Raw, structurally validated `customKdl` payload when it holds entries, else empty.
     const(ubyte)[] customBlock;
 
     private Node* head_;
@@ -381,7 +381,7 @@ private bool readChunkInto(const(ubyte)[] bytes, ref GescChunkNoGc chunk, out st
             case GescBlockKind.physics: phy = raw; break;
             case GescBlockKind.light: lig = raw; break;
             case GescBlockKind.assetLinks: links = raw; break;
-            case GescBlockKind.customJson: custom = raw; break;
+            case GescBlockKind.customKdl: custom = raw; break;
             case GescBlockKind.user: {
                 auto r = Reader(raw);
                 immutable name = viewStr(r);
@@ -495,23 +495,23 @@ private bool readChunkInto(const(ubyte)[] bytes, ref GescChunkNoGc chunk, out st
 // Bridge to the GC world
 // ---------------------------------------------------------------------------
 
-/// Parse the (already structurally validated) `customJson` payload into `entities[i].customComponents`.
-/// `entities` must be GC memory. Returns false with `err` on malformed JSON.
-private bool attachCustomJson(SceneEntityData[] entities, const(ubyte)[] block, out string err) {
+/// Parse the (already structurally validated) `customKdl` payload into `entities[i].customComponents`.
+/// `entities` must be GC memory. Returns false with `err` on malformed KDL.
+private bool attachCustomKdl(SceneEntityData[] entities, const(ubyte)[] block, out string err) {
     auto r = Reader(block);
     immutable n = r.count(12);
     foreach (_; 0 .. n) {
         immutable idx = r.u32();
         auto type = r.str();
-        auto json = r.str();
+        auto kdl = r.str();
         if (r.bad || idx >= entities.length) {
             err = "bad custom component block";
             return false;
         }
         try {
-            entities[idx].customComponents ~= SceneComponentData(type, parseJSON(json));
+            entities[idx].customComponents ~= SceneComponentData(type, parseKdlNode(kdl.idup));
         } catch (Exception) {
-            err = "bad custom component json";
+            err = "bad custom component kdl";
             return false;
         }
     }
@@ -521,8 +521,6 @@ private bool attachCustomJson(SceneEntityData[] entities, const(ubyte)[] block, 
 private T deepCopy(T)(ref T src) {
     static if (is(T == string)) {
         return src.idup;
-    } else static if (is(T == JSONValue)) {
-        return src;
     } else static if (is(T == E[N], E, size_t N)) {
         T r;
         foreach (i, ref e; src)
@@ -553,7 +551,7 @@ bool toGescChunk(ref GescChunkNoGc c, out GescChunk g, out string err) {
     foreach (b; c.componentBlocks)
         g.componentBlocks ~= b.dup;
     if (c.customBlock.length)
-        return attachCustomJson(g.scene.entities, c.customBlock, err);
+        return attachCustomKdl(g.scene.entities, c.customBlock, err);
     return true;
 }
 
@@ -572,7 +570,7 @@ SceneLoadResult applyChunkNoGc(ref SceneWorld world, ref GescChunkNoGc chunk, Ve
     if (chunk.customBlock.length) {
         view.scene.entities = chunk.scene.entities.dup;
         string err;
-        enforce(attachCustomJson(view.scene.entities, chunk.customBlock, err), "GESC: " ~ err);
+        enforce(attachCustomKdl(view.scene.entities, chunk.customBlock, err), "GESC: " ~ err);
     }
     return applyChunk(world, view, rootOffset, opts, comps);
 }
@@ -634,7 +632,7 @@ version (unittest) {
             }
             if (custom && i % 2 == 0)
                 e.customComponents ~= SceneComponentData("viatura.tree",
-                    parseJSON(`{"species":"mangueira","variant":` ~ (i % 3 == 0 ? "1" : "2") ~ `,"scale":1.25}`));
+                    parseKdlNode(`component species="mangueira" variant=` ~ (i % 3 == 0 ? "1" : "2") ~ ` scale=1.25`));
             s.entities ~= e;
         }
         return s;
@@ -662,9 +660,9 @@ version (unittest) {
         auto scene = nogcSample(60, false);
         foreach (i, ref e; scene.entities)
             if (i % 2 == 0)
-                e.customComponents ~= SceneComponentData("NgDoor", parseJSON(
-                    `{"angle":0.25,"kind":` ~ (i % 3 == 0 ? "7" : "2") ~ `,"label":"door_a","target":` ~ (i + 2).to!string
-                    ~ `,"pos":[1,2,3]}`));
+                e.customComponents ~= SceneComponentData("NgDoor", parseKdlNode(
+                    `component angle=0.25 kind=` ~ (i % 3 == 0 ? "7" : "2") ~ ` label="door_a" target=` ~ (i + 2).to!string
+                    ~ ` pos=(1, 2, 3)`));
         f["binary"] = encodeChunkWithComponents(scene, writer.types, writer.strings,
                 [GescUserBlock("viatura.plants", [9, 9, 9])]);
         return f;
@@ -871,7 +869,7 @@ version (unittest) {
                 ++withCustom;
                 t0 = MonoTime.currTime();
                 auto dup = ng.scene.entities.dup;
-                attachCustomJson(dup, ng.customBlock, err);
+                attachCustomKdl(dup, ng.customBlock, err);
                 customParse += (MonoTime.currTime() - t0).total!"usecs";
             }
             {

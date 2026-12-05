@@ -1,0 +1,20 @@
+asset format="game-engine.asset" version=2 kind="model" {
+    meta name="crate"
+    render source="assets/models/pbr_cube.gltf"
+    materials {
+        material baseColor=(1, 1, 1) baseMetalness=0 specularRoughness=0.5 albedo="assets/models/pbr_cube_albedo.bmp"
+    }
+    collision {
+        triangleMesh source="render"
+        convexHull maxVertexCount=64 {
+            point (-0.5, -0.5, -0.5)
+            point (0.5, -0.5, -0.5)
+            point (0.5, 0.5, -0.5)
+            point (-0.5, 0.5, -0.5)
+            point (-0.5, -0.5, 0.5)
+            point (0.5, -0.5, 0.5)
+            point (0.5, 0.5, 0.5)
+            point (-0.5, 0.5, 0.5)
+        }
+    }
+}

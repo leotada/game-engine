@@ -1,0 +1,17 @@
+asset format="game-engine.asset" version=2 kind="model" {
+    meta name="dune_block"
+    render source="assets/world/ow8_test_level/meshes/dune_block.glb"
+    collision {
+        triangleMesh source="render"
+        convexHull maxVertexCount=64 {
+            point (-7, -1.25, 4.5)
+            point (-7, 1.25, 4.5)
+            point (-7, -1.25, -4.5)
+            point (-7, 1.25, -4.5)
+            point (7, -1.25, 4.5)
+            point (7, 1.25, 4.5)
+            point (7, -1.25, -4.5)
+            point (7, 1.25, -4.5)
+        }
+    }
+}

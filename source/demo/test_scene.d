@@ -18,7 +18,7 @@ void main() {
     assert(disk.meta.name == "arena_01");
     assert(disk.entities.length == 4);
     assert(disk.entities[0].hasVisual && disk.entities[0].visual.hasAsset);
-    assert(disk.strings[disk.entities[0].visual.asset] == "assets/models/crate.asset.json");
+    assert(disk.strings[disk.entities[0].visual.asset] == "assets/models/crate.asset.kdl");
     assert(disk.entities[0].hasPhysics);
     assert(disk.entities[0].physics.shape == "triangleMesh");
     assert(disk.entities[3].hasLight && disk.entities[3].light.castShadows);

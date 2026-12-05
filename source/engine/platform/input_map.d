@@ -336,58 +336,62 @@ struct InputMap {
         return Vec2(x, y);
     }
 
-    /// Serialize all action bindings to JSON string.
-    string toJson() const {
-        import std.format : format; // lint:allow(no-format-in-hotpath): save-time JSON action map serialization
-        import std.json : JSONValue;
-        string outStr = "{\n  \"actions\": {\n";
+    /// Serialize all action bindings to a KDL string.
+    string toKdl() const {
+        import engine.scene.kdl : KdlDocument, KdlNode, formatKdl;
+        import engine.scene.kdl_utils : addArg, addProp, makeKdlNode;
+        KdlNode root = makeKdlNode("actions");
         foreach (uint i; 0 .. actionCount) {
             const s = &slots[i];
-            outStr ~= format("    %s: [", JSONValue(s.name().idup).toString());
+            KdlNode an = makeKdlNode("action");
+            addArg(an, s.name().idup);
             foreach (uint j; 0 .. s.bindingCount) {
                 immutable b = s.bindings[j];
-                if (j > 0) outStr ~= ", ";
-                outStr ~= format(
-                    `{"kind": %d, "code": %d, "scale": %.4f, "deadzone": %.4f}`,
-                    cast(uint) b.kind, b.code, b.scale, b.deadzone
-                );
+                KdlNode bn = makeKdlNode("bind");
+                addProp(bn, "kind", cast(long) b.kind);
+                addProp(bn, "code", cast(long) b.code);
+                addProp(bn, "scale", cast(double) b.scale);
+                addProp(bn, "deadzone", cast(double) b.deadzone);
+                an.children ~= bn;
             }
-            outStr ~= (i + 1 < actionCount) ? "],\n" : "]\n";
+            root.children ~= an;
         }
-        outStr ~= "  }\n}\n";
-        return outStr;
+        KdlDocument doc;
+        doc.nodes = [root];
+        return formatKdl(doc);
     }
 
-    /// Deserialize action bindings from JSON text produced by `toJson`.
-    bool fromJson(scope const(char)[] jsonText) {
-        import std.json;
+    /// Deserialize action bindings from KDL text produced by `toKdl`.
+    bool fromKdl(scope const(char)[] kdlText) {
+        import engine.scene.kdl : KdlValueKind, parseKdl;
+        import engine.scene.kdl_utils : findDocNode, tryPropFloat, tryPropInt;
         try {
-            auto root = parseJSON(jsonText);
-            if (root.type != JSONType.object || "actions" !in root) return false;
-            auto acts = root["actions"];
-            if (acts.type != JSONType.object) return false;
+            auto doc = parseKdl(kdlText.idup);
+            auto acts = findDocNode(doc, "actions");
+            if (acts is null) return false;
 
             clearAll();
-            auto actsObj = () @trusted { return acts.object; }();
-            foreach (string name, JSONValue arr; actsObj) {
-                if (arr.type != JSONType.array) continue;
-                auto arrItems = () @trusted { return arr.array; }();
-                foreach (item; arrItems) {
-                    if (item.type != JSONType.object) continue;
+            foreach (ref const an; acts.children) {
+                if (an.name != "action" || an.args.length < 1) continue;
+                immutable actName = an.args[0].value.strVal;
+                foreach (ref const bn; an.children) {
+                    if (bn.name != "bind") continue;
                     InputBinding b;
-                    if ("kind" in item) {
-                        immutable k = item["kind"].get!long();
+                    long k;
+                    if (tryPropInt(bn, "kind", k)) {
                         if (k < InputBindingKind.min || k > InputBindingKind.max) continue;
                         b.kind = cast(InputBindingKind) k;
                     }
-                    if ("code" in item) {
-                        immutable c = item["code"].get!long();
+                    long c;
+                    if (tryPropInt(bn, "code", c)) {
                         if (c < 0 || c > uint.max) continue;
                         b.code = cast(uint) c;
                     }
-                    if ("scale" in item) b.scale = cast(float) jsonFloat(item["scale"]);
-                    if ("deadzone" in item) b.deadzone = cast(float) jsonFloat(item["deadzone"]);
-                    bind(name, b);
+                    float sc;
+                    if (tryPropFloat(bn, "scale", sc)) b.scale = sc;
+                    float dz;
+                    if (tryPropFloat(bn, "deadzone", dz)) b.deadzone = dz;
+                    bind(actName, b);
                 }
             }
             return true;
@@ -399,7 +403,7 @@ struct InputMap {
     bool saveToFile(scope const(char)[] path) const {
         import std.file : write;
         try {
-            () @trusted { write(path, toJson()); }();
+            () @trusted { write(path, toKdl()); }();
             return true;
         } catch (Exception) {
             return false;
@@ -411,18 +415,10 @@ struct InputMap {
         if (!exists(path)) return false;
         try {
             auto txt = () @trusted { return readText(path); }();
-            return fromJson(txt);
+            return fromKdl(txt);
         } catch (Exception) {
             return false;
         }
-    }
-
-    private static double jsonFloat(T)(T v) {
-        import std.json : JSONType;
-        if (v.type == JSONType.float_) return v.floating;
-        if (v.type == JSONType.integer) return cast(double) v.integer;
-        if (v.type == JSONType.uinteger) return cast(double) v.uinteger;
-        return 0.0;
     }
 
     private static bool axisDown(const(GamepadState)* gp, InputBinding b, bool previous) nothrow @nogc pure {
@@ -481,10 +477,10 @@ unittest {
     assert(move.x > 0.7f && move.x < 0.72f);
     assert(move.y > 0.7f && move.y < 0.72f);
 
-    // JSON round-trip
-    string json = input.actions.toJson();
+    // KDL round-trip
+    string kdl = input.actions.toKdl();
     InputMap restored;
-    assert(restored.fromJson(json));
+    assert(restored.fromKdl(kdl));
     assert(restored.isDown("jump", input));
     assert(restored.isDown("move_right", input));
 }
@@ -541,14 +537,13 @@ unittest {
     assert(!m.bind("bad", InputBinding(InputBindingKind.mouseButton, 0)));
     assert(!m.bind("bad", InputBinding(cast(InputBindingKind) 9, 0)));
     InputState st;
-    assert(m.fromJson(`{"actions": {"a": [{"kind": 77, "code": 1}, {"kind": 0, "code": 9999}, {"kind": 0, "code": -1},
-        {"kind": 0, "code": 44}]}}`));
+    assert(m.fromKdl("actions {\n    action \"a\" {\n        bind kind=77 code=1\n        bind kind=0 code=9999\n        bind kind=0 code=-1\n        bind kind=0 code=44\n    }\n}\n"));
     assert(m.bindingCount("a") == 1 && !m.isDown("a", st));
 
     InputMap q;
     q.bindKey(`say "hi"`, Key.h);
     InputMap q2;
-    assert(q2.fromJson(q.toJson()) && q2.bindingCount(`say "hi"`) == 1);
+    assert(q2.fromKdl(q.toKdl()) && q2.bindingCount(`say "hi"`) == 1);
 
     // `bindingAt` leaves the output untouched on failure.
     auto keep = InputBinding.fromKey(Key.z);

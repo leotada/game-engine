@@ -960,8 +960,8 @@ struct ExportPipeline {
                 copy(entry.name, dest);
             }
         }
-        if (exists("project.json")) {
-            copy("project.json", buildPath(rootDestDir, "project.json"));
+        if (exists("project.kdl")) {
+            copy("project.kdl", buildPath(rootDestDir, "project.kdl"));
         }
         writeThirdPartyLicenses(rootDestDir);
     }
@@ -1127,8 +1127,8 @@ struct ExportPipeline {
         if (isWeb) {
             BuildExportOptions webOpts = cloneOpts(opts);
             if (webOpts.binaryName.length == 0) webOpts.binaryName = baseName(projRoot);
-            if (exists(buildPath(projRoot, "project.json"))) {
-                copy(buildPath(projRoot, "project.json"), buildPath(assetRoot, "project.json"));
+            if (exists(buildPath(projRoot, "project.kdl"))) {
+                copy(buildPath(projRoot, "project.kdl"), buildPath(assetRoot, "project.kdl"));
             }
             immutable srcRoot = buildPath(projRoot, opts.sourceDir);
             string[] gameSources;

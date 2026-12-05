@@ -1,0 +1,8 @@
+scene "ow8_test_level_chunk_1_1"
+cellBounds min=(256, -3, 256) max=(512, 3, 512)
+assetLink "fd9ac44d335054f6abdc169665fb5496" "assets/world/ow8_test_level/meshes/boulder.asset.kdl"
+
+entity "forest_rock_02" pos=(316.304962, 0, 287.545105) quat=(0, -0.630436, 0, 0.776242) scale=(0.936662, 0.936662, 0.936662) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}

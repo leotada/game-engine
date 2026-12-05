@@ -2,7 +2,7 @@
 scene "arena_01"
 
 entity "Sun" pos=(3.5, 3.75, -1.5) rot=(48.5904, -40.8935, 130.893) {
-    mesh "assets/models/crate.asset.json"
+    mesh "assets/models/crate.asset.kdl"
     physics static triangleMesh restitution=0.1
 }
 

@@ -1,7 +1,7 @@
 /// Hot-reload coordinator: watching, compiling, snapshotting, schema migration, and lifecycle ticking.
 module engine.hotreload.reload;
 
-import std.json;
+import engine.scene.kdl : KdlNode;
 import engine.hotreload.watcher : FileWatcher;
 import engine.hotreload.build_runner : BuildRunner, BuildResult, Diagnostic;
 import engine.hotreload.loader : ScriptModule;
@@ -21,7 +21,7 @@ struct EntityScriptSnapshot {
     EntityId entity;
     uint generation; /// Of `entity` when the snapshot was taken: its id may be recycled before the state is restored.
     StringId typeName;
-    JSONValue json;
+    KdlNode data;
 }
 
 struct HotReloadManager {
@@ -137,8 +137,8 @@ struct HotReloadManager {
                 auto bytes = world.rawGet(comp.typeId, entityId);
                 if (bytes.length == 0) continue;
 
-                auto json = serializeComponent(types, comp.typeId, bytes, strings);
-                snapshots ~= EntityScriptSnapshot(entityId, world.generation(entityId), comp.qualifiedName, json);
+                auto data = serializeComponent(types, comp.typeId, bytes, strings);
+                snapshots ~= EntityScriptSnapshot(entityId, world.generation(entityId), comp.qualifiedName, data);
             }
         }
         return snapshots;
@@ -157,7 +157,7 @@ struct HotReloadManager {
 
             auto desc = types.getType(tid);
             ubyte[] buf = new ubyte[desc.size];
-            deserializeComponent(types, tid, snap.json, buf, strings);
+            deserializeComponent(types, tid, snap.data, buf, strings);
             world.rawAdd(tid, snap.entity, buf);
         }
     }

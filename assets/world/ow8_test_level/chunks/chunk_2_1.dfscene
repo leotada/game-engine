@@ -1,0 +1,84 @@
+scene "ow8_test_level_chunk_2_1"
+cellBounds min=(512, -5, 256) max=(768, 6, 512)
+assetLink "e4e1b7ea5f4a5dcb83f28359cd7de535" "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl"
+assetLink "5038512a74f95f1e8bd1a672a9f6b716" "assets/world/ow8_test_level/meshes/cabin.asset.kdl"
+assetLink "69ad79c5f0315c45abb034f18957535e" "assets/world/ow8_test_level/meshes/crate.asset.kdl"
+
+entity "snow_rock_00" pos=(719.767822, 0, 272.954651) quat=(0, 0.855249, 0, 0.518216) scale=(1.305521, 1.305521, 1.305521) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_02" pos=(759.39209, 0, 447.685486) quat=(0, 0.404593, 0, 0.914497) scale=(0.861472, 0.861472, 0.861472) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_04" pos=(734.113892, 0, 285.213562) quat=(0, -0.937152, 0, 0.348921) scale=(0.931867, 0.931867, 0.931867) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_05" pos=(745.397705, 0, 281.822021) quat=(0, -0.320646, 0, 0.947199) scale=(1.338155, 1.338155, 1.338155) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_06" pos=(689.187195, 0, 472.181549) quat=(0, 0.999444, 0, 0.033356) scale=(0.893238, 0.893238, 0.893238) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_07" pos=(724.120605, 0, 258.155182) quat=(0, 0.824709, 0, 0.565558) scale=(1.144103, 1.144103, 1.144103) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_09" pos=(753.460571, 0, 260.820831) quat=(0, -0.198576, 0, 0.980085) scale=(0.831312, 0.831312, 0.831312) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_10" pos=(580.023621, 0, 257.457916) quat=(0, -0.669903, 0, 0.742449) scale=(1.259898, 1.259898, 1.259898) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_12" pos=(615.441711, 0, 454.032013) quat=(0, 0.886497, 0, 0.462733) scale=(1.159154, 1.159154, 1.159154) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "snow_rock_14" pos=(572.470459, 0, 282.560944) quat=(0, 0.389462, 0, 0.921043) scale=(1.371571, 1.371571, 1.371571) {
+    mesh "assets/world/ow8_test_level/meshes/snow_rock.asset.kdl" guid="e4e1b7ea5f4a5dcb83f28359cd7de535" halfExtents=(2.282539, 2.4, 2.4)
+    physics static triangleMesh friction=0.3
+}
+
+entity "cabin" pos=(640, 0, 300) quat=(0, 0.198669, 0, 0.980067) {
+    mesh "assets/world/ow8_test_level/meshes/cabin.asset.kdl" guid="5038512a74f95f1e8bd1a672a9f6b716" halfExtents=(4, 2, 3)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "crate_0" pos=(650, 0.5, 310) {
+    mesh "assets/world/ow8_test_level/meshes/crate.asset.kdl" guid="69ad79c5f0315c45abb034f18957535e"
+    physics dynamic convexHull friction=0.6 restitution=0.1 mass=20
+}
+
+entity "crate_1" pos=(651.5, 0.5, 310) {
+    mesh "assets/world/ow8_test_level/meshes/crate.asset.kdl" guid="69ad79c5f0315c45abb034f18957535e"
+    physics dynamic convexHull friction=0.6 restitution=0.1 mass=20
+}
+
+entity "crate_2" pos=(653, 0.5, 310) {
+    mesh "assets/world/ow8_test_level/meshes/crate.asset.kdl" guid="69ad79c5f0315c45abb034f18957535e"
+    physics dynamic convexHull friction=0.6 restitution=0.1 mass=20
+}
+
+entity "crate_3" pos=(654.5, 0.5, 310) {
+    mesh "assets/world/ow8_test_level/meshes/crate.asset.kdl" guid="69ad79c5f0315c45abb034f18957535e"
+    physics dynamic convexHull friction=0.6 restitution=0.1 mass=20
+}
+
+entity "cabin_lamp" pos=(640, 5, 300) {
+    light point intensity=8 range=56.568542 shadows=true
+}

@@ -1,0 +1,29 @@
+scene "ow8_test_level_chunk_0_1"
+cellBounds min=(0, -3, 256) max=(256, 12, 512)
+assetLink "323e826b39aa5b2aba5f3be12c09ce5e" "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl"
+assetLink "fd9ac44d335054f6abdc169665fb5496" "assets/world/ow8_test_level/meshes/boulder.asset.kdl"
+
+entity "pine_00" pos=(121.085869, 0, 289.065552) quat=(0, 0.386357, 0, 0.922349) scale=(1.152408, 1.152408, 1.152408) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_11" pos=(184.781403, 0, 264.642181) quat=(0, 0.411249, 0, 0.911523) scale=(1.182148, 1.182148, 1.182148) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_29" pos=(97.12104, 0, 291.261932) quat=(0, 0.983044, 0, 0.183368) scale=(0.841677, 0.841677, 0.841677) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_36" pos=(55.734482, 0, 290.657806) quat=(0, -0.695353, 0, 0.718668) scale=(1.051291, 1.051291, 1.051291) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "forest_rock_01" pos=(190.934341, 0, 283.012665) quat=(0, -0.453847, 0, 0.89108) scale=(1.113019, 1.113019, 1.113019) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}

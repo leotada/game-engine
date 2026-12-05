@@ -1125,14 +1125,14 @@ private void freeDecodedBuffers(ref DecodedChunkJob job) nothrow @nogc @trusted 
 @("streamer.refCountedSharedAssets") @safe unittest {
     WorldStreamer streamer;
     auto g = AssetGuid.generate();
-    auto r1 = streamer.acquireGltf(g, "assets/models/shared_tree.asset.json");
-    auto r2 = streamer.acquireGltf(g, "assets/models/shared_tree.asset.json");
+    auto r1 = streamer.acquireGltf(g, "assets/models/shared_tree.asset.kdl");
+    auto r2 = streamer.acquireGltf(g, "assets/models/shared_tree.asset.kdl");
     assert(r1.slotIndex == r2.slotIndex);
     assert(streamer.assetRefCount(r1) == 2);
     assert(streamer.isAssetLoaded(r1));
 
     auto t1 = streamer.acquireTexture(AssetGuid.init, "assets/tex/road.png");
-    auto m1 = streamer.acquireCookedMesh(AssetGuid.init, "assets/models/road.asset.json");
+    auto m1 = streamer.acquireCookedMesh(AssetGuid.init, "assets/models/road.asset.kdl");
     auto n1 = streamer.acquireNavTile(AssetGuid.init, "assets/nav/0_0.navmesh", ChunkCoord(0, 0));
     assert(streamer.isAssetLoaded(t1));
     assert(streamer.isAssetLoaded(m1));
@@ -1178,11 +1178,11 @@ private void freeDecodedBuffers(ref DecodedChunkJob job) nothrow @nogc @trusted 
 
     foreach (cz; 0 .. 12) {
         foreach (cx; 0 .. 12) {
-            immutable path = format("%s/chunk_%d_%d.scene.json", tmpDir, cx, cz);
+            immutable path = format("%s/chunk_%d_%d.dfscene", tmpDir, cx, cz);
             SceneFile cf;
             cf.schemaVersion = 2;
             cf.meta.name = format("chunk_%d_%d", cx, cz);
-            cf.strings = ["assets/models/crate.asset.json"];
+            cf.strings = ["assets/models/crate.asset.kdl"];
             cf.assetLinks ~= SceneAssetLink("0123456789abcdef0123456789abcdef", 0, "model");
             foreach (k; 0 .. 4) {
                 SceneEntityData e;
@@ -1296,7 +1296,7 @@ version (unittest) {
                 write(path, encodeChunk(cf, [GescUserBlock("test.plants", new ubyte[100])]));
             } else {
                 import engine.scene.scene_file : saveSceneFile;
-                path = format("%s/chunk_%d_%d.scene.json", tmpDir, cx, cz);
+                path = format("%s/chunk_%d_%d.dfscene", tmpDir, cx, cz);
                 saveSceneFile(path, cf);
             }
             SceneChunkDescriptor desc;

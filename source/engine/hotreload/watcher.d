@@ -357,9 +357,9 @@ version (linux) @("watcher.inotifyChangedPathsAndNewSubdirs") @trusted unittest 
     mkdirRecurse(dir ~ "/nested");
     assert(pollUntil(w));
     assert(w.watchedDirectoryCount == 2);
-    write(dir ~ "/nested/x.prefab.json", "{}");
+    write(dir ~ "/nested/x.prefab.kdl", "scene \"x\"\n");
     assert(pollUntil(w));
-    assert(containsPath(w.changedPaths, dir ~ "/nested/x.prefab.json"));
+    assert(containsPath(w.changedPaths, dir ~ "/nested/x.prefab.kdl"));
     w.shutdown();
 }
 

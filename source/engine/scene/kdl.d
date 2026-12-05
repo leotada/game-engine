@@ -691,7 +691,7 @@ private void writeCompactDouble(ref Appender!string app, double d) {
 scene "arena_01" ibl="procedural_default"
 
 entity "Crate" pos=(3.5, 3.75, -1.5) rot=(-15, 130, 0) {
-    mesh "assets/models/crate.asset.json"
+    mesh "assets/models/crate.asset.kdl"
     physics static triangleMesh
 }
 

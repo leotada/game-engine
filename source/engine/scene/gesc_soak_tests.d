@@ -17,7 +17,7 @@ version (unittest):
 
 import std.file : exists, mkdirRecurse, read, rmdirRecurse, write;
 import std.format : format;
-import std.json : parseJSON;
+import engine.scene.kdl_utils : parseKdlNode;
 
 import engine.assets.pak : buildAssetPak, mountAssetPak, PakInput, unmountAssetPak;
 import engine.ecs.scene_world : SceneWorld;
@@ -56,14 +56,14 @@ private SceneFile makeChunk(int cx, int cz) {
         e.visual.hasKind = true;
         e.visual.kind = "cube";
         if (k % 2 == 0)
-            e.customComponents ~= SceneComponentData("SoakTag", parseJSON(
-                format(`{"tag":%d,"weight":0.5}`, cx * 1000 + cz * 10 + k)));
+            e.customComponents ~= SceneComponentData("SoakTag", parseKdlNode(
+                format(`component tag=%d weight=0.5`, cx * 1000 + cz * 10 + k)));
         cf.entities ~= e;
     }
     return cf;
 }
 
-private string chunkExt(Flavour f) { return f == Flavour.json ? "scene.json" : "gesc"; }
+private string chunkExt(Flavour f) { return f == Flavour.json ? "dfscene" : "gesc"; }
 
 /// Encode one chunk in the requested flavour. `gescBinary` chunks with an odd `cx + cz` fall back to plain GESC so
 /// the grid mixes version 1 and version 2 files.
@@ -282,7 +282,7 @@ private void cleanup(string dir) @trusted {
     root.meta.name = "root";
     root.hasChunkManifest = true;
     root.chunkManifest = w.manifest;
-    immutable rootPath = soakRoot ~ "_root/root.scene.json";
+    immutable rootPath = soakRoot ~ "_root/root.dfscene";
     saveSceneFile(rootPath, root);
     auto loaded = loadSceneFile(rootPath);
     assert(loaded.hasChunkManifest && loaded.chunkManifest.chunks.length == 9);

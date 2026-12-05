@@ -10,6 +10,7 @@ import std.array : appender, Appender;
 import std.conv : to;
 import std.format : formattedWrite;
 import std.json : JSONType, JSONValue, toJSON;
+import engine.scene.kdl : KdlNode;
 import std.math : isFinite, isNaN;
 import engine.core.strings : StringTable;
 import engine.math.quat : Quat;
@@ -312,34 +313,27 @@ bool validateChoice(const ref FieldSchema f, string val, out string reason) {
     return true;
 }
 
-/// Validate a custom component's JSON object against its reflected `ComponentSchema`.
-SchemaValidationIssue[] validateCustomComponentJson(const ref ComponentSchema schema, ref const JSONValue obj) @trusted {
+/// Validate a custom component's KDL node against its reflected `ComponentSchema`.
+SchemaValidationIssue[] validateCustomComponentKdl(const ref ComponentSchema schema, ref const KdlNode node) @trusted {
+    import engine.scene.kdl : KdlValueKind;
     SchemaValidationIssue[] issues;
-    if (obj.type != JSONType.object) {
-        issues ~= SchemaValidationIssue("", schema.name ~ " must be an object");
-        return issues;
-    }
-    foreach (key, val; obj.object) {
+    foreach (ref const p; node.props) {
         const(FieldSchema)* fs = null;
         foreach (ref f; schema.fields) {
-            if (f.name == key) {
+            if (f.name == p.key) {
                 fs = &f;
                 break;
             }
         }
         if (fs is null) {
-            issues ~= SchemaValidationIssue(key, "unknown field '" ~ key ~ "' on " ~ schema.name);
+            issues ~= SchemaValidationIssue(p.key, "unknown field '" ~ p.key ~ "' on " ~ schema.name);
             continue;
         }
-        if (fs.hasRange) {
-            if (val.type == JSONType.float_ || val.type == JSONType.integer || val.type == JSONType.uinteger) {
-                float fv = val.type == JSONType.float_
-                    ? cast(float) val.floating
-                    : (val.type == JSONType.integer ? cast(float) val.integer : cast(float) val.uinteger);
-                string reason;
-                if (!validateFloatRange(*fs, fv, reason))
-                    issues ~= SchemaValidationIssue(key, key ~ "=" ~ formatCompactNum(fv) ~ ": " ~ reason);
-            }
+        if (fs.hasRange && p.value.isNumber()) {
+            float fv = p.value.asFloat();
+            string reason;
+            if (!validateFloatRange(*fs, fv, reason))
+                issues ~= SchemaValidationIssue(p.key, p.key ~ "=" ~ formatCompactNum(fv) ~ ": " ~ reason);
         }
     }
     return issues;

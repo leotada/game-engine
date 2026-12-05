@@ -3,7 +3,8 @@
 /// `gltf2ozz` with no config file.
 module engine.animation.offline.settings;
 
-import std.json;
+import engine.scene.kdl;
+import engine.scene.kdl_utils;
 
 @safe:
 
@@ -79,109 +80,110 @@ struct AnimImportSettings {
     }
 }
 
-/// The settings as the `"animation"` object of a glTF's `.meta` sidecar. Output file names are
+/// The settings as the `animation` node of a glTF's `.meta` sidecar. Output file names are
 /// not stored: the engine always uses `AnimImportSettings.forStem`.
-JSONValue settingsToJson(const AnimImportSettings s) @trusted {
-    JSONValue j = JSONValue(string[string].init);
-    j["clip"] = s.clip;
-    j["samplingRate"] = s.samplingRate;
-    j["iframeInterval"] = s.iframeInterval;
-    j["optimize"] = s.optimize;
-    j["tolerance"] = s.tolerance;
-    j["distance"] = s.distance;
-    JSONValue[] ov;
-    foreach (ref o; s.overrides) {
-        JSONValue e = JSONValue(string[string].init);
-        e["name"] = o.name;
-        e["tolerance"] = o.tolerance;
-        e["distance"] = o.distance;
-        ov ~= e;
+KdlNode settingsToKdlNode(const AnimImportSettings s) @trusted {
+    KdlNode j = makeKdlNode("animation");
+    addProp(j, "clip", s.clip);
+    addProp(j, "samplingRate", cast(double) s.samplingRate);
+    addProp(j, "iframeInterval", cast(double) s.iframeInterval);
+    addProp(j, "optimize", s.optimize);
+    addProp(j, "tolerance", cast(double) s.tolerance);
+    addProp(j, "distance", cast(double) s.distance);
+    if (s.overrides.length > 0) {
+        KdlNode ov = makeKdlNode("overrides");
+        foreach (ref o; s.overrides) {
+            KdlNode e = makeKdlNode("override");
+            addProp(e, "name", o.name);
+            addProp(e, "tolerance", cast(double) o.tolerance);
+            addProp(e, "distance", cast(double) o.distance);
+            ov.children ~= e;
+        }
+        j.children ~= ov;
     }
-    j["overrides"] = JSONValue(ov);
-    j["additive"] = s.additive;
-    j["additiveReference"] = s.additiveReference == AdditiveReference.skeleton ? "skeleton" : "animation";
-    JSONValue m = JSONValue(string[string].init);
-    m["enable"] = s.motion.enable;
-    m["jointName"] = s.motion.jointName;
-    m["position"] = componentToJson(s.motion.position);
-    m["rotation"] = componentToJson(s.motion.rotation);
-    j["motion"] = m;
+    addProp(j, "additive", s.additive);
+    addProp(j, "additiveReference", s.additiveReference == AdditiveReference.skeleton ? "skeleton" : "animation");
+    KdlNode m = makeKdlNode("motion");
+    addProp(m, "enable", s.motion.enable);
+    addProp(m, "jointName", s.motion.jointName);
+    m.children ~= componentToKdlNode("position", s.motion.position);
+    m.children ~= componentToKdlNode("rotation", s.motion.rotation);
+    j.children ~= m;
     return j;
 }
 
-/// Reads settings written by `settingsToJson`; missing keys keep their defaults, and output names
+/// Reads settings written by `settingsToKdlNode`; missing keys keep their defaults, and output names
 /// follow `AnimImportSettings.forStem(stem)`. Throws on a malformed value.
-AnimImportSettings settingsFromJson(const JSONValue j, string stem) @trusted {
+AnimImportSettings settingsFromKdlNode(const KdlNode j, string stem) @trusted {
     auto s = AnimImportSettings.forStem(stem);
-    if (j.type != JSONType.object) return s;
-    if (auto v = "clip" in j) s.clip = v.str;
-    if (auto v = "samplingRate" in j) s.samplingRate = num(*v);
-    if (auto v = "iframeInterval" in j) s.iframeInterval = num(*v);
-    if (auto v = "optimize" in j) s.optimize = v.boolean;
-    if (auto v = "tolerance" in j) s.tolerance = num(*v);
-    if (auto v = "distance" in j) s.distance = num(*v);
-    if (auto v = "overrides" in j) {
-        foreach (ref e; v.array) {
+    string sv;
+    bool bv;
+    if (tryPropStr(j, "clip", sv)) s.clip = sv;
+    if (auto p = findProp(j, "samplingRate")) s.samplingRate = num(p.value);
+    if (auto p = findProp(j, "iframeInterval")) s.iframeInterval = num(p.value);
+    if (tryPropBool(j, "optimize", bv)) s.optimize = bv;
+    if (auto p = findProp(j, "tolerance")) s.tolerance = num(p.value);
+    if (auto p = findProp(j, "distance")) s.distance = num(p.value);
+    if (auto ov = findChild(j, "overrides")) {
+        foreach (ref const e; ov.children) {
             JointOptimizationOverride o;
-            if (auto n = "name" in e) o.name = n.str;
-            if (auto n = "tolerance" in e) o.tolerance = num(*n);
-            if (auto n = "distance" in e) o.distance = num(*n);
+            if (tryPropStr(e, "name", sv)) o.name = sv;
+            if (auto p = findProp(e, "tolerance")) o.tolerance = num(p.value);
+            if (auto p = findProp(e, "distance")) o.distance = num(p.value);
             s.overrides ~= o;
         }
     }
-    if (auto v = "additive" in j) s.additive = v.boolean;
-    if (auto v = "additiveReference" in j) {
-        if (v.str == "skeleton") s.additiveReference = AdditiveReference.skeleton;
-        else if (v.str == "animation") s.additiveReference = AdditiveReference.animation;
-        else throw new Exception("animation settings: unknown additiveReference '" ~ v.str ~ "'");
+    if (tryPropBool(j, "additive", bv)) s.additive = bv;
+    if (tryPropStr(j, "additiveReference", sv)) {
+        if (sv == "skeleton") s.additiveReference = AdditiveReference.skeleton;
+        else if (sv == "animation") s.additiveReference = AdditiveReference.animation;
+        else throw new Exception("animation settings: unknown additiveReference '" ~ sv ~ "'");
     }
-    if (auto m = "motion" in j) {
-        if (auto v = "enable" in *m) s.motion.enable = v.boolean;
-        if (auto v = "jointName" in *m) s.motion.jointName = v.str;
-        if (auto v = "position" in *m) componentFromJson(*v, s.motion.position);
-        if (auto v = "rotation" in *m) componentFromJson(*v, s.motion.rotation);
+    if (auto m = findChild(j, "motion")) {
+        if (tryPropBool(*m, "enable", bv)) s.motion.enable = bv;
+        if (tryPropStr(*m, "jointName", sv)) s.motion.jointName = sv;
+        if (auto pos = findChild(*m, "position")) componentFromKdlNode(*pos, s.motion.position);
+        if (auto rot = findChild(*m, "rotation")) componentFromKdlNode(*rot, s.motion.rotation);
     }
     return s;
 }
 
-private float num(const JSONValue v) @trusted {
-    switch (v.type) {
-        case JSONType.float_: return cast(float) v.floating;
-        case JSONType.integer: return cast(float) v.integer;
-        case JSONType.uinteger: return cast(float) v.uinteger;
-        default: throw new Exception("animation settings: number expected");
-    }
+private float num(ref const KdlValue v) @trusted {
+    if (v.isNumber()) return v.asFloat();
+    throw new Exception("animation settings: number expected");
 }
 
 private immutable string[3] motionReferenceNames = ["absolute", "skeleton", "animation"];
 
-private JSONValue componentToJson(const MotionComponentSettings c) @trusted {
-    JSONValue j = JSONValue(string[string].init);
-    j["components"] = c.components;
-    j["reference"] = motionReferenceNames[c.reference];
-    j["bake"] = c.bake;
-    j["loop"] = c.loop;
-    j["optimize"] = c.optimize;
-    j["tolerance"] = c.tolerance;
+private KdlNode componentToKdlNode(string name, const MotionComponentSettings c) @trusted {
+    KdlNode j = makeKdlNode(name);
+    addProp(j, "components", c.components);
+    addProp(j, "reference", motionReferenceNames[c.reference]);
+    addProp(j, "bake", c.bake);
+    addProp(j, "loop", c.loop);
+    addProp(j, "optimize", c.optimize);
+    addProp(j, "tolerance", cast(double) c.tolerance);
     return j;
 }
 
-private void componentFromJson(const JSONValue j, ref MotionComponentSettings c) @trusted {
-    if (auto v = "components" in j) c.components = v.str;
-    if (auto v = "reference" in j) {
+private void componentFromKdlNode(const ref KdlNode j, ref MotionComponentSettings c) @trusted {
+    string sv;
+    bool bv;
+    if (tryPropStr(j, "components", sv)) c.components = sv;
+    if (tryPropStr(j, "reference", sv)) {
         bool found;
         foreach (i, n; motionReferenceNames) {
-            if (n == v.str) {
+            if (n == sv) {
                 c.reference = cast(MotionReference) i;
                 found = true;
             }
         }
-        if (!found) throw new Exception("animation settings: unknown motion reference '" ~ v.str ~ "'");
+        if (!found) throw new Exception("animation settings: unknown motion reference '" ~ sv ~ "'");
     }
-    if (auto v = "bake" in j) c.bake = v.boolean;
-    if (auto v = "loop" in j) c.loop = v.boolean;
-    if (auto v = "optimize" in j) c.optimize = v.boolean;
-    if (auto v = "tolerance" in j) c.tolerance = num(*v);
+    if (tryPropBool(j, "bake", bv)) c.bake = bv;
+    if (tryPropBool(j, "loop", bv)) c.loop = bv;
+    if (tryPropBool(j, "optimize", bv)) c.optimize = bv;
+    if (auto p = findProp(j, "tolerance")) c.tolerance = num(p.value);
 }
 
 unittest {
@@ -193,11 +195,10 @@ unittest {
     s.additiveReference = AdditiveReference.skeleton;
     s.motion.enable = true;
     s.motion.rotation.reference = MotionReference.animation;
-    auto back = settingsFromJson(parseJSON(settingsToJson(s).toString()), "hero");
+    auto back = settingsFromKdlNode(parseKdlNode(formatKdlNode(settingsToKdlNode(s))), "hero");
     assert(back == s);
-    // Missing keys keep the defaults; partial objects are fine.
-    assert(settingsFromJson(parseJSON(`{"optimize":false}`), "x").optimize == false);
-    assert(settingsFromJson(parseJSON(`{}`), "x") == AnimImportSettings.forStem("x"));
+    assert(settingsFromKdlNode(parseKdlNode(`animation optimize=false`), "x").optimize == false);
+    assert(settingsFromKdlNode(parseKdlNode(`animation`), "x") == AnimImportSettings.forStem("x"));
 }
 
 /// Upstream `strmatch`: `?` matches one character, `*` any run (possibly empty).

@@ -1,130 +1,154 @@
-/// Reflection-guided serialization of component POD data to/from JSON.
+/// Reflection-guided serialization of component POD data to/from KDL.
 module engine.reflect.serialize;
 
-import std.json;
+import std.algorithm : sort;
 import engine.core.strings : StringId, StringTable;
 import engine.math.vec : Vec2, Vec3, Vec4;
 import engine.math.quat : Quat;
 import engine.graphics.types : Color4;
 import engine.reflect.attrs;
 import engine.reflect.descriptor;
+import engine.scene.kdl;
+import engine.scene.kdl_utils;
 
 @safe:
 
 /// Maps an entity id stored in an `@entityRef` field while (de)serializing.
 alias EntityIdMap = uint delegate(uint id) @safe;
 
-/// Serializes component binary data to a JSON object using its registered TypeDescriptor.
+/// Serializes component binary data to a `KdlNode` using its registered TypeDescriptor.
 /// `mapEntity` translates `@entityRef` values (scene files store file-local ids); null writes them as they are.
-JSONValue serializeComponent(
+KdlNode serializeComponent(
     ref const TypeRegistry reg,
     ComponentTypeId typeId,
     const(ubyte)[] data,
     ref const StringTable strings,
     scope EntityIdMap mapEntity = null
 ) {
-    return serializeFields(reg, reg.getFields(typeId), data, strings, mapEntity);
+    return serializeFields(reg, reg.getFields(typeId), data, strings, mapEntity, "component");
 }
 
-private JSONValue serializeFields(
+private KdlNode serializeFields(
     ref const TypeRegistry reg,
     scope const(FieldDescriptor)[] fields,
     const(ubyte)[] data,
     ref const StringTable strings,
-    scope EntityIdMap mapEntity
+    scope EntityIdMap mapEntity,
+    string nodeName
 ) @trusted {
-    JSONValue root = JSONValue(string[string].init);
+    KdlNode node = makeKdlNode(nodeName);
     foreach (ref const f; fields) {
         if (cast(size_t) f.offset + f.size > data.length) continue;
-        JSONValue v;
-        if (serializeValue(reg, f, f.kind, data[f.offset .. f.offset + f.size], strings, mapEntity, v))
-            root[strings.get(f.name).idup] = v;
+        immutable fname = strings.get(f.name).idup;
+        serializeFieldIntoNode(reg, f, fname, data[f.offset .. f.offset + f.size], strings, mapEntity, node);
     }
-    return root;
+    return node;
 }
 
-/// Serializes one value of `kind` (the field itself, or one element of a fixed array). Returns false when the kind
-/// has no JSON form (unknown, or a struct without a nested description, as in runtime-registered types).
-private bool serializeValue(
+private void serializeFieldIntoNode(
     ref const TypeRegistry reg,
     ref const FieldDescriptor f,
+    string fname,
+    const(ubyte)[] bytes,
+    ref const StringTable strings,
+    scope EntityIdMap mapEntity,
+    ref KdlNode parent
+) @trusted {
+    KdlValue val;
+    if (serializeScalarOrTuple(f.kind, bytes, strings, mapEntity, val)) {
+        parent.props ~= KdlProp(fname, val);
+        return;
+    }
+    if (f.kind == FieldKind.fixedArray) {
+        if (f.elemSize == 0) return;
+        KdlNode arrNode = makeKdlNode(fname);
+        for (size_t o = 0; o + f.elemSize <= bytes.length; o += f.elemSize) {
+            KdlNode item = makeKdlNode("item");
+            const elemSlice = bytes[o .. o + f.elemSize];
+            KdlValue ev;
+            if (serializeScalarOrTuple(f.elemKind, elemSlice, strings, mapEntity, ev)) {
+                item.args ~= KdlArg(ev);
+                arrNode.children ~= item;
+            } else if (f.elemKind == FieldKind.struct_ && f.typeIndex != 0) {
+                auto nested = serializeFields(reg, reg.getNestedFields(f.typeIndex), elemSlice, strings, mapEntity, "item");
+                arrNode.children ~= nested;
+            } else {
+                return;
+            }
+        }
+        parent.children ~= arrNode;
+    } else if (f.kind == FieldKind.struct_) {
+        if (f.typeIndex == 0) return;
+        parent.children ~= serializeFields(reg, reg.getNestedFields(f.typeIndex), bytes, strings, mapEntity, fname);
+    }
+}
+
+private bool serializeScalarOrTuple(
     FieldKind kind,
     const(ubyte)[] bytes,
     ref const StringTable strings,
     scope EntityIdMap mapEntity,
-    out JSONValue result
+    out KdlValue result
 ) @trusted {
     const(ubyte)* ptr = bytes.ptr;
 
-    static JSONValue floats(const(ubyte)* p, size_t n) {
+    static KdlValue floats(const(ubyte)* p, size_t n) {
         auto v = cast(const(float)*) p;
-        JSONValue[] arr;
-        foreach (i; 0 .. n) arr ~= JSONValue(v[i]);
-        return JSONValue(arr);
+        double[] ds;
+        ds.reserve(n);
+        foreach (i; 0 .. n) ds ~= cast(double) v[i];
+        return KdlValue.fromTuple(ds);
     }
 
-    final switch (kind) {
-        case FieldKind.unknown: return false;
-        case FieldKind.f32: result = JSONValue(cast(double) *cast(const(float)*) ptr); return true;
-        case FieldKind.f64: result = JSONValue(*cast(const(double)*) ptr); return true;
-        case FieldKind.i8: result = JSONValue(cast(long) *cast(const(byte)*) ptr); return true;
-        case FieldKind.i16: result = JSONValue(cast(long) *cast(const(short)*) ptr); return true;
-        case FieldKind.i32: result = JSONValue(cast(long) *cast(const(int)*) ptr); return true;
-        case FieldKind.i64: result = JSONValue(*cast(const(long)*) ptr); return true;
-        case FieldKind.u8: result = JSONValue(cast(long) *ptr); return true;
-        case FieldKind.u16: result = JSONValue(cast(long) *cast(const(ushort)*) ptr); return true;
-        case FieldKind.u32: result = JSONValue(cast(long) *cast(const(uint)*) ptr); return true;
-        case FieldKind.u64: result = JSONValue(cast(long) *cast(const(ulong)*) ptr); return true;
-        case FieldKind.bool_: result = JSONValue(*cast(const(bool)*) ptr); return true;
+    switch (kind) {
+        case FieldKind.f32: result = KdlValue.fromFloat(cast(double) *cast(const(float)*) ptr); return true;
+        case FieldKind.f64: result = KdlValue.fromFloat(*cast(const(double)*) ptr); return true;
+        case FieldKind.i8: result = KdlValue.fromInt(cast(long) *cast(const(byte)*) ptr); return true;
+        case FieldKind.i16: result = KdlValue.fromInt(cast(long) *cast(const(short)*) ptr); return true;
+        case FieldKind.i32: result = KdlValue.fromInt(cast(long) *cast(const(int)*) ptr); return true;
+        case FieldKind.i64: result = KdlValue.fromInt(*cast(const(long)*) ptr); return true;
+        case FieldKind.u8: result = KdlValue.fromInt(cast(long) *ptr); return true;
+        case FieldKind.u16: result = KdlValue.fromInt(cast(long) *cast(const(ushort)*) ptr); return true;
+        case FieldKind.u32: result = KdlValue.fromInt(cast(long) *cast(const(uint)*) ptr); return true;
+        case FieldKind.u64: result = KdlValue.fromInt(cast(long) *cast(const(ulong)*) ptr); return true;
+        case FieldKind.bool_: result = KdlValue.fromBool(*cast(const(bool)*) ptr); return true;
         case FieldKind.vec2: result = floats(ptr, 2); return true;
         case FieldKind.vec3: result = floats(ptr, 3); return true;
-        case FieldKind.vec4: result = floats(ptr, 4); return true;
+        case FieldKind.vec4:
         case FieldKind.color: result = floats(ptr, 4); return true;
         case FieldKind.quat:
             auto q = cast(const(Quat)*) ptr;
-            result = JSONValue([JSONValue(q.x), JSONValue(q.y), JSONValue(q.z), JSONValue(q.w)]);
+            result = KdlValue.fromTuple([cast(double) q.x, cast(double) q.y, cast(double) q.z, cast(double) q.w]);
             return true;
         case FieldKind.stringId:
-            result = JSONValue(strings.get(*cast(const(StringId)*) ptr).idup);
+            result = KdlValue.fromString(strings.get(*cast(const(StringId)*) ptr).idup);
             return true;
         case FieldKind.enum_:
-            // The base type decides the size; 1 and 2 byte enums are read unsigned.
             switch (bytes.length) {
-                case 1: result = JSONValue(cast(long) *ptr); return true;
-                case 2: result = JSONValue(cast(long) *cast(const(ushort)*) ptr); return true;
-                case 4: result = JSONValue(cast(long) *cast(const(int)*) ptr); return true;
-                case 8: result = JSONValue(*cast(const(long)*) ptr); return true;
+                case 1: result = KdlValue.fromInt(cast(long) *ptr); return true;
+                case 2: result = KdlValue.fromInt(cast(long) *cast(const(ushort)*) ptr); return true;
+                case 4: result = KdlValue.fromInt(cast(long) *cast(const(int)*) ptr); return true;
+                case 8: result = KdlValue.fromInt(*cast(const(long)*) ptr); return true;
                 default: return false;
             }
         case FieldKind.entityRef:
             immutable id = *cast(const(uint)*) ptr;
-            result = JSONValue(cast(long)(mapEntity is null ? id : mapEntity(id)));
+            result = KdlValue.fromInt(cast(long)(mapEntity is null ? id : mapEntity(id)));
             return true;
-        case FieldKind.assetRef: result = JSONValue(cast(long) *cast(const(uint)*) ptr); return true;
-        case FieldKind.fixedArray:
-            if (f.elemSize == 0) return false;
-            JSONValue[] arr;
-            for (size_t o = 0; o + f.elemSize <= bytes.length; o += f.elemSize) {
-                JSONValue e;
-                if (!serializeValue(reg, f, f.elemKind, bytes[o .. o + f.elemSize], strings, mapEntity, e))
-                    return false;
-                arr ~= e;
-            }
-            result = JSONValue(arr);
+        case FieldKind.assetRef:
+            result = KdlValue.fromInt(cast(long) *cast(const(uint)*) ptr);
             return true;
-        case FieldKind.struct_:
-            if (f.typeIndex == 0) return false;
-            result = serializeFields(reg, reg.getNestedFields(f.typeIndex), bytes, strings, mapEntity);
-            return true;
+        default:
+            return false;
     }
 }
 
-/// Deserializes JSON data into a component memory buffer, falling back to defaults for missing fields.
+/// Deserializes KDL node data into a component memory buffer, falling back to defaults for missing fields.
 /// `mapEntity` translates `@entityRef` values (file-local to live ids); null stores them as they are.
 void deserializeComponent(
     ref const TypeRegistry reg,
     ComponentTypeId typeId,
-    ref const(JSONValue) json,
+    ref const(KdlNode) node,
     ubyte[] outData,
     ref StringTable strings,
     scope EntityIdMap mapEntity = null
@@ -132,146 +156,145 @@ void deserializeComponent(
     auto defs = reg.getDefaults(typeId);
     if (defs.length > 0 && outData.length >= defs.length)
         outData[0 .. defs.length] = defs[];
-    deserializeFields(reg, reg.getFields(typeId), json, outData, strings, mapEntity);
+    deserializeFields(reg, reg.getFields(typeId), node, outData, strings, mapEntity);
+}
+
+private const(FieldDescriptor)* findTargetField(
+    return scope const(FieldDescriptor)[] fields,
+    string key,
+    ref const StringTable strings
+) @safe {
+    foreach (ref const f; fields) {
+        if (strings.get(f.name) == key)
+            return &f;
+        if (!f.attrs.formerlyNamed.isNull() && strings.get(f.attrs.formerlyNamed) == key)
+            return &f;
+    }
+    return null;
 }
 
 private void deserializeFields(
     ref const TypeRegistry reg,
     scope const(FieldDescriptor)[] fields,
-    ref const(JSONValue) json,
+    ref const(KdlNode) node,
     ubyte[] outData,
     ref StringTable strings,
     scope EntityIdMap mapEntity
 ) @trusted {
-    if (json.type != JSONType.object) return;
+    foreach (ref const p; node.props) {
+        auto tf = findTargetField(fields, p.key, strings);
+        if (tf is null) continue;
+        immutable size_t start = tf.offset;
+        if (start + tf.size > outData.length) continue;
+        deserializeValue(tf.kind, p.value, outData[start .. start + tf.size], strings, mapEntity);
+    }
 
-    foreach (key, ref const val; json.object) {
-        const(FieldDescriptor)* targetField = null;
-        foreach (ref const f; fields) {
-            if (strings.get(f.name) == key) {
-                targetField = &f;
-                break;
-            }
-            if (!f.attrs.formerlyNamed.isNull() && strings.get(f.attrs.formerlyNamed) == key) {
-                targetField = &f;
-                break;
-            }
-        }
-
-        if (targetField is null) continue;
-        immutable size_t start = targetField.offset;
-        if (start + targetField.size > outData.length) continue;
-        deserializeValue(reg, *targetField, targetField.kind, val, outData[start .. start + targetField.size],
-            strings, mapEntity);
+    foreach (ref const child; node.children) {
+        auto tf = findTargetField(fields, child.name, strings);
+        if (tf is null) continue;
+        immutable size_t start = tf.offset;
+        if (start + tf.size > outData.length) continue;
+        deserializeChildField(reg, *tf, child, outData[start .. start + tf.size], strings, mapEntity);
     }
 }
 
-private bool isNumber(ref const(JSONValue) v) @safe {
-    return v.type == JSONType.float_ || v.type == JSONType.integer || v.type == JSONType.uinteger;
-}
-
-/// Malformed vector data is an error (chunk writers keep such components as JSON).
-private void enforceNumber(ref const(JSONValue) v) @safe {
-    if (!isNumber(v))
-        throw new JSONException("expected a number in a vector field");
-}
-
-private double toDouble(ref const(JSONValue) v) @trusted {
-    if (v.type == JSONType.float_) return v.floating;
-    return v.type == JSONType.uinteger ? cast(double) v.uinteger : cast(double) v.integer;
-}
-
-/// True (and the value) for a JSON integer, including the unsigned range above `long.max`.
-private bool toInteger(ref const(JSONValue) v, out long result) @trusted {
-    if (v.type == JSONType.integer) { result = v.integer; return true; }
-    if (v.type == JSONType.uinteger) { result = cast(long) v.uinteger; return true; }
-    return false;
+private void deserializeChildField(
+    ref const TypeRegistry reg,
+    ref const FieldDescriptor f,
+    ref const(KdlNode) child,
+    ubyte[] dst,
+    ref StringTable strings,
+    scope EntityIdMap mapEntity
+) @trusted {
+    if (child.args.length == 1 && child.props.length == 0 && child.children.length == 0) {
+        deserializeValue(f.kind, child.args[0].value, dst, strings, mapEntity);
+        return;
+    }
+    if (f.kind == FieldKind.vec2 || f.kind == FieldKind.vec3 || f.kind == FieldKind.vec4
+        || f.kind == FieldKind.color || f.kind == FieldKind.quat) {
+        throw new Exception("expected numeric tuple for vector field");
+    } else if (f.kind == FieldKind.fixedArray && f.elemSize > 0) {
+        size_t o = 0;
+        foreach (ref const item; child.children) {
+            if (item.name != "item") continue;
+            if (o + f.elemSize > dst.length) break;
+            if (f.elemKind == FieldKind.struct_) {
+                deserializeFields(reg, reg.getNestedFields(f.typeIndex), item, dst[o .. o + f.elemSize], strings, mapEntity);
+            } else if (item.args.length >= 1) {
+                deserializeValue(f.elemKind, item.args[0].value, dst[o .. o + f.elemSize], strings, mapEntity);
+            }
+            o += f.elemSize;
+        }
+    } else if (f.kind == FieldKind.struct_) {
+        deserializeFields(reg, reg.getNestedFields(f.typeIndex), child, dst, strings, mapEntity);
+    }
 }
 
 private void deserializeValue(
-    ref const TypeRegistry reg,
-    ref const FieldDescriptor f,
     FieldKind kind,
-    ref const(JSONValue) val,
+    ref const(KdlValue) val,
     ubyte[] dst,
     ref StringTable strings,
     scope EntityIdMap mapEntity
 ) @trusted {
     ubyte* ptr = dst.ptr;
-    long n;
 
-    static void floats(ref const(JSONValue) v, ubyte* p, size_t count) {
-        if (v.type != JSONType.array || v.array.length < count) return;
+    static void floats(ref const KdlValue v, ubyte* p, size_t count) {
+        if (v.kind != KdlValueKind.tuple || v.tupleVals.length < count)
+            throw new Exception("expected numeric tuple for vector field");
         foreach (i; 0 .. count)
-            enforceNumber(v.array[i]);
-        foreach (i; 0 .. count)
-            (cast(float*) p)[i] = cast(float) toDouble(v.array[i]);
+            (cast(float*) p)[i] = cast(float) v.tupleVals[i];
     }
 
-    final switch (kind) {
-        case FieldKind.unknown: break;
-        case FieldKind.f32: if (isNumber(val)) *cast(float*) ptr = cast(float) toDouble(val); break;
-        case FieldKind.f64: if (isNumber(val)) *cast(double*) ptr = toDouble(val); break;
+    switch (kind) {
+        case FieldKind.f32: if (val.isNumber()) *cast(float*) ptr = val.asFloat(); break;
+        case FieldKind.f64: if (val.isNumber()) *cast(double*) ptr = val.asDouble(); break;
         case FieldKind.i8:
-        case FieldKind.u8: if (toInteger(val, n)) *ptr = cast(ubyte) n; break;
+        case FieldKind.u8: if (val.kind == KdlValueKind.int_) *ptr = cast(ubyte) val.intVal; break;
         case FieldKind.i16:
-        case FieldKind.u16: if (toInteger(val, n)) *cast(ushort*) ptr = cast(ushort) n; break;
+        case FieldKind.u16: if (val.kind == KdlValueKind.int_) *cast(ushort*) ptr = cast(ushort) val.intVal; break;
         case FieldKind.i32:
-        case FieldKind.u32: if (toInteger(val, n)) *cast(uint*) ptr = cast(uint) n; break;
+        case FieldKind.u32: if (val.kind == KdlValueKind.int_) *cast(uint*) ptr = cast(uint) val.intVal; break;
         case FieldKind.i64:
-        case FieldKind.u64: if (toInteger(val, n)) *cast(long*) ptr = n; break;
+        case FieldKind.u64: if (val.kind == KdlValueKind.int_) *cast(long*) ptr = val.intVal; break;
         case FieldKind.bool_:
-            if (val.type == JSONType.true_) *cast(bool*) ptr = true;
-            else if (val.type == JSONType.false_) *cast(bool*) ptr = false;
+            if (val.kind == KdlValueKind.bool_) *cast(bool*) ptr = val.boolVal;
             break;
         case FieldKind.vec2: floats(val, ptr, 2); break;
         case FieldKind.vec3: floats(val, ptr, 3); break;
         case FieldKind.vec4:
         case FieldKind.color: floats(val, ptr, 4); break;
         case FieldKind.quat:
-            if (val.type == JSONType.array && val.array.length >= 4) {
-                foreach (i; 0 .. 4)
-                    enforceNumber(val.array[i]);
-                auto q = cast(Quat*) ptr;
-                q.x = cast(float) toDouble(val.array[0]);
-                q.y = cast(float) toDouble(val.array[1]);
-                q.z = cast(float) toDouble(val.array[2]);
-                q.w = cast(float) toDouble(val.array[3]);
-            }
+            if (val.kind != KdlValueKind.tuple || val.tupleVals.length < 4)
+                throw new Exception("expected numeric tuple for quat field");
+            auto q = cast(Quat*) ptr;
+            q.x = cast(float) val.tupleVals[0];
+            q.y = cast(float) val.tupleVals[1];
+            q.z = cast(float) val.tupleVals[2];
+            q.w = cast(float) val.tupleVals[3];
             break;
         case FieldKind.stringId:
-            if (val.type == JSONType.string)
-                *cast(StringId*) ptr = strings.intern(val.str);
+            if (val.kind == KdlValueKind.string_ || val.kind == KdlValueKind.ident)
+                *cast(StringId*) ptr = strings.intern(val.strVal);
             break;
         case FieldKind.enum_:
-            if (!toInteger(val, n)) break;
+            if (val.kind != KdlValueKind.int_) break;
             switch (dst.length) {
-                case 1: *ptr = cast(ubyte) n; break;
-                case 2: *cast(ushort*) ptr = cast(ushort) n; break;
-                case 4: *cast(uint*) ptr = cast(uint) n; break;
-                case 8: *cast(long*) ptr = n; break;
+                case 1: *ptr = cast(ubyte) val.intVal; break;
+                case 2: *cast(ushort*) ptr = cast(ushort) val.intVal; break;
+                case 4: *cast(uint*) ptr = cast(uint) val.intVal; break;
+                case 8: *cast(long*) ptr = val.intVal; break;
                 default: break;
             }
             break;
         case FieldKind.entityRef:
-            if (toInteger(val, n))
-                *cast(uint*) ptr = mapEntity is null ? cast(uint) n : mapEntity(cast(uint) n);
+            if (val.kind == KdlValueKind.int_)
+                *cast(uint*) ptr = mapEntity is null ? cast(uint) val.intVal : mapEntity(cast(uint) val.intVal);
             break;
         case FieldKind.assetRef:
-            if (toInteger(val, n)) *cast(uint*) ptr = cast(uint) n;
+            if (val.kind == KdlValueKind.int_) *cast(uint*) ptr = cast(uint) val.intVal;
             break;
-        case FieldKind.fixedArray:
-            if (val.type != JSONType.array || f.elemSize == 0) break;
-            size_t o = 0;
-            foreach (ref const e; val.array) {
-                if (o + f.elemSize > dst.length) break;
-                deserializeValue(reg, f, f.elemKind, e, dst[o .. o + f.elemSize], strings, mapEntity);
-                o += f.elemSize;
-            }
-            break;
-        case FieldKind.struct_:
-            deserializeFields(reg, reg.getNestedFields(f.typeIndex), val, dst, strings, mapEntity);
-            break;
+        default: break;
     }
 }
 
@@ -298,22 +321,20 @@ private void deserializeValue(
         return p[0 .. T.sizeof];
     }
 
-    auto json = serializeComponent(reg, typeId, asBytes(cfg), strings);
-    assert(json["speed"].floating == 42.5);
-    assert(json["enabled"].type == JSONType.false_);
-    assert(json["direction"].array[0].floating == 1.0);
-    assert(json["tag"].str == "hero");
+    auto kdlNode = serializeComponent(reg, typeId, asBytes(cfg), strings);
+    assert(propFloatOr(kdlNode, "speed") == 42.5f);
+    assert(propBoolOr(kdlNode, "enabled", true) == false);
+    float[3] dir;
+    assert(tryPropTuple!3(kdlNode, "direction", dir) && dir == [1.0f, 2.0f, 3.0f]);
+    assert(propStrOr(kdlNode, "tag") == "hero");
 
-    // Test deserialize with migration of formerlyNamed
-    string jsonText = `{"speed": 99.0, "oldTag": "migrated", "direction": [4.0, 5.0, 6.0]}`;
-    auto parsed = parseJSON(jsonText);
-
+    auto parsed = parseKdlNode(`component speed=99.0 oldTag="migrated" direction=(4.0, 5.0, 6.0)`);
     Config restored;
     deserializeComponent(reg, typeId, parsed, asBytes(restored), strings);
     assert(restored.speed == 99.0f);
     assert(restored.direction == Vec3(4, 5, 6));
-    assert(restored.enabled == true); // kept default!
-    assert(strings.get(restored.tag) == "migrated"); // successfully migrated from oldTag!
+    assert(restored.enabled == true);
+    assert(strings.get(restored.tag) == "migrated");
 }
 
 version (unittest) {
@@ -351,24 +372,23 @@ version (unittest) {
     o.big = ulong.max;
     o.target = 41;
 
-    auto json = serializeComponent(reg, tid, raw(o), strings);
-    assert(json["kind"].integer == 2);
-    auto text = parseJSON(json.toString());
+    auto kdlNode = serializeComponent(reg, tid, raw(o), strings);
+    assert(propIntOr(kdlNode, "kind") == 2);
+    auto text = parseKdlNode(formatKdlNode(kdlNode));
     SerOuter back;
     deserializeComponent(reg, tid, text, raw(back), strings);
     assert(back.kind == SmallKind.c && back.n1 == 11 && back.n2 == 22 && back.n3 == 33);
     assert(back.wide == WideKind.y && back.inner == o.inner && back.arr == o.arr && back.pair == o.pair);
     assert(back.big == ulong.max && back.target == 41);
 
-    // A partial object must not touch the neighbours of the enum.
-    auto partial = parseJSON(`{"kind": 1, "arr": [100], "inner": {"a": 3}}`);
+    auto partial = parseKdlNode("component kind=1 {\n    arr { item 100 }\n    inner a=3\n}");
     SerOuter p;
     deserializeComponent(reg, tid, partial, raw(p), strings);
     assert(p.kind == SmallKind.b && p.n1 == 11 && p.n2 == 22 && p.n3 == 33);
     assert(p.arr == [100, 2, 3, 4] && p.inner.a == 3 && p.inner.kinds == SerInner.init.kinds);
 
     auto mapped = serializeComponent(reg, tid, raw(o), strings, (uint id) => id == 41 ? 2 : 0);
-    assert(mapped["target"].integer == 2 && mapped["lastRef"].integer == 0);
+    assert(propIntOr(mapped, "target") == 2 && propIntOr(mapped, "lastRef") == 0);
     SerOuter live;
     deserializeComponent(reg, tid, mapped, raw(live), strings, (uint id) => id == 2 ? 900 : uint.max);
     assert(live.target == 900 && live.lastRef == uint.max);

@@ -1,21 +1,21 @@
 /**
- * `*.splines.json` — road, traffic and river paths for a world.
+ * `*.splines.kdl` — road, traffic and river paths for a world.
  *
  * ---
- * {"format":"game-engine.splines","version":1,
- *  "splines":[
- *    {"name":"main_road","role":"road","kind":"catmullRom","closed":false,"alpha":0.5,
- *     "width":8,"lanes":2,"speedLimit":13.9,
- *     "points":[[0,0,0],[120,2,40],[260,4,40]]},
- *    {"name":"bus_loop","role":"traffic","kind":"bezier","closed":true,
- *     "points":[[0,0,0],[10,0,0],[20,0,10], ...]}]}
+ * splines format="game-engine.splines" version=1 {
+ *     spline "main_road" role="road" kind="catmullRom" closed=false alpha=0.5 width=8 lanes=2 speedLimit=13.9 {
+ *         point (0, 0, 0)
+ *         point (120, 2, 40)
+ *         point (260, 4, 40)
+ *     }
+ * }
  * ---
  *
  * `kind` is `catmullRom` (default) or `bezier` (control points
  * `P0, C0, C1, P1, ...`); see `engine.math.spline`. `role` is free-form
  * (`road`, `traffic`, `river`, `rail`, ...). Unknown keys are rejected so typos
- * surface early. A root `*.scene.json` references the file through an
- * `assetLinks` entry with `"kind":"splines"`; `tools/blender_export_scene.py`
+ * surface early. A root `*.dfscene` references the file through an
+ * `assetLinks` entry with `kind="splines"`; `tools/blender_export_scene.py`
  * writes both.
  *
  * Load time only (allocates). Every curve is baked (`Spline3.rebuild`) on
@@ -23,11 +23,13 @@
  */
 module engine.scene.splines;
 
+import std.algorithm : canFind;
 import std.exception : enforce;
-import std.json : JSONType, JSONValue, parseJSON;
 import engine.math.spline : Spline3, SplineHit, SplineKind;
 import engine.core.strings : StringId, StringTable;
 import engine.math.vec : Vec3;
+import engine.scene.kdl;
+import engine.scene.kdl_utils;
 import engine.scene.scene_file : SceneFile;
 
 @safe:
@@ -37,28 +39,21 @@ enum splineSetVersion = 1;
 /// `SceneAssetLink.kind` naming a spline set.
 enum splineAssetLinkKind = "splines";
 
-/// One named path with its gameplay attributes. `name` / `role` are
-/// interned in the owning `SplineSet.strings`.
 struct SplinePath {
     StringId name;
     StringId role;
-    /// Full road / river width in metres.
     float width = 8.0f;
     uint lanes = 2;
-    /// Metres per second; 0 = unspecified.
     float speedLimit = 0;
     Spline3 curve;
 }
 
 struct SplineSet {
     SplinePath[] paths;
-    /// Names and roles of `paths`.
     StringTable strings;
 
-    /// Text of a path's `name` / `role`.
     const(char)[] text(StringId id) const nothrow @nogc { return strings.get(id); }
 
-    /// Path called `name`, or null.
     inout(SplinePath)* find(scope const(char)[] name) inout return @trusted {
         immutable id = strings.lookup(name);
         if (id.isNull) return null;
@@ -66,7 +61,6 @@ struct SplineSet {
         return null;
     }
 
-    /// Number of paths with `role`.
     size_t countRole(scope const(char)[] role) const {
         immutable id = strings.lookup(role);
         if (id.isNull) return 0;
@@ -75,10 +69,6 @@ struct SplineSet {
         return n;
     }
 
-    /**
-     * Closest point over every path with `role` (any role when null),
-     * `@nogc`. Returns the path index (or -1) and fills `hit`.
-     */
     ptrdiff_t closest(Vec3 pos, out SplineHit hit, StringId role = StringId.init) const nothrow @nogc {
         ptrdiff_t best = -1;
         foreach (i, ref p; paths) {
@@ -92,7 +82,6 @@ struct SplineSet {
         return best;
     }
 
-    /// ditto, by role name (looks the role up; not `@nogc`).
     ptrdiff_t closest(Vec3 pos, out SplineHit hit, scope const(char)[] role) const {
         if (role.length == 0) return closest(pos, hit);
         immutable id = strings.lookup(role);
@@ -101,71 +90,102 @@ struct SplineSet {
     }
 }
 
-/// Read and parse a `*.splines.json` file from the mounted GEPK pak or disk.
+/// Read and parse a `*.splines.kdl` file from the mounted GEPK pak or disk.
 SplineSet loadSplineSetFile(string path) @trusted {
     version (NoAssetPak) {
         import std.file : readText;
-        return parseSplineSetJson(readText(path));
+        return parseSplineSetKdl(readText(path));
     } else {
         import engine.assets.pak : readAssetBytes;
         ubyte[] bytes;
         enforce(readAssetBytes(path, bytes), "splines: file not found: " ~ path);
-        return parseSplineSetJson(cast(string) bytes);
+        return parseSplineSetKdl(cast(string) bytes);
     }
 }
 
-/// Parse spline-set JSON text and bake every curve.
-SplineSet parseSplineSetJson(string text, uint samplesPerSegment = 32) @trusted {
-    auto root = parseJSON(text);
-    enforce(root.type == JSONType.object, "splines: root must be an object");
-    onlyKeys(root, ["format", "version", "splines"], "splines root");
-    enforce("format" in root && root["format"].type == JSONType.string
-        && root["format"].str == splineSetFormatId,
+/// Parse spline-set KDL text and bake every curve.
+SplineSet parseSplineSetKdl(string text, uint samplesPerSegment = 32) @trusted {
+    auto doc = parseKdl(text);
+    enforce(doc.nodes.length == 1 && doc.nodes[0].name == "splines",
+        "splines: root must be a single 'splines' node");
+    const root = &doc.nodes[0];
+    foreach (ref const p; root.props)
+        enforce(["format", "version"].canFind(p.key), "splines root: unknown key '" ~ p.key ~ "'");
+
+    string fmt;
+    enforce(tryPropStr(*root, "format", fmt) && fmt == splineSetFormatId,
         "splines: format must be '" ~ splineSetFormatId ~ "'");
-    enforce("version" in root && root["version"].type == JSONType.integer
-        && root["version"].integer >= 1 && root["version"].integer <= splineSetVersion,
+    long ver;
+    enforce(tryPropInt(*root, "version", ver) && ver >= 1 && ver <= splineSetVersion,
         "splines: unsupported version");
-    enforce("splines" in root && root["splines"].type == JSONType.array, "splines: 'splines' must be an array");
 
     SplineSet set;
-    foreach (i, ref item; root["splines"].array) {
-        enforce(item.type == JSONType.object, "splines[]: entry must be an object");
-        onlyKeys(item, ["name", "role", "kind", "closed", "alpha", "width", "lanes", "speedLimit", "points"],
-            "splines[]");
+    foreach (ref const item; root.children) {
+        enforce(item.name == "spline", "splines: unknown child node '" ~ item.name ~ "'");
+        foreach (ref const p; item.props)
+            enforce(["name", "role", "kind", "closed", "alpha", "width", "lanes", "speedLimit"].canFind(p.key),
+                "splines[]: unknown key '" ~ p.key ~ "'");
+
         SplinePath p;
-        enforce("name" in item && item["name"].type == JSONType.string, "splines[]: 'name' must be a string");
-        immutable pathName = item["name"].str;
+        string pathName;
+        if (item.args.length >= 1 && (item.args[0].value.kind == KdlValueKind.string_
+                || item.args[0].value.kind == KdlValueKind.ident)) {
+            pathName = item.args[0].value.strVal;
+        } else {
+            enforce(tryPropStr(item, "name", pathName), "splines[]: 'name' must be a string");
+        }
         p.name = set.strings.intern(pathName);
+
         string role = "road";
-        if ("role" in item) {
-            enforce(item["role"].type == JSONType.string, "splines[].role must be a string");
-            role = item["role"].str;
+        if (auto rp = findProp(item, "role")) {
+            enforce(rp.value.kind == KdlValueKind.string_ || rp.value.kind == KdlValueKind.ident,
+                "splines[].role must be a string");
+            role = rp.value.strVal;
         }
         p.role = set.strings.intern(role);
-        if ("kind" in item) {
-            enforce(item["kind"].type == JSONType.string, "splines[].kind must be a string");
-            immutable k = item["kind"].str;
+
+        if (auto kp = findProp(item, "kind")) {
+            enforce(kp.value.kind == KdlValueKind.string_ || kp.value.kind == KdlValueKind.ident,
+                "splines[].kind must be a string");
+            immutable k = kp.value.strVal;
             if (k == "catmullRom") p.curve.kind = SplineKind.catmullRom;
             else if (k == "bezier") p.curve.kind = SplineKind.bezier;
             else enforce(false, "splines[].kind must be 'catmullRom' or 'bezier', got '" ~ k ~ "'");
         }
-        if ("closed" in item) {
-            enforce(item["closed"].type == JSONType.true_ || item["closed"].type == JSONType.false_,
-                "splines[].closed must be a boolean");
-            p.curve.closed = item["closed"].type == JSONType.true_;
+        if (auto cp = findProp(item, "closed")) {
+            enforce(cp.value.kind == KdlValueKind.bool_, "splines[].closed must be a boolean");
+            p.curve.closed = cp.value.boolVal;
         }
-        if ("alpha" in item) p.curve.alpha = num(item["alpha"], "splines[].alpha");
-        if ("width" in item) p.width = num(item["width"], "splines[].width");
-        if ("lanes" in item) {
-            immutable l = num(item["lanes"], "splines[].lanes");
-            enforce(l >= 0 && l == cast(uint) l, "splines[].lanes must be a non-negative integer");
-            p.lanes = cast(uint) l;
+        if (auto ap = findProp(item, "alpha")) {
+            enforce(ap.value.isNumber(), "splines[].alpha must be a number");
+            p.curve.alpha = ap.value.asFloat();
         }
-        if ("speedLimit" in item) p.speedLimit = num(item["speedLimit"], "splines[].speedLimit");
-        enforce("points" in item && item["points"].type == JSONType.array, "splines[].points must be an array");
-        foreach (ref pt; item["points"].array) {
-            enforce(pt.type == JSONType.array && pt.array.length == 3, "splines[].points[] must be [x,y,z]");
-            p.curve.points ~= Vec3(num(pt[0], "x"), num(pt[1], "y"), num(pt[2], "z"));
+        if (auto wp = findProp(item, "width")) {
+            enforce(wp.value.isNumber(), "splines[].width must be a number");
+            p.width = wp.value.asFloat();
+        }
+        if (auto lp = findProp(item, "lanes")) {
+            enforce(lp.value.kind == KdlValueKind.int_ && lp.value.intVal >= 0,
+                "splines[].lanes must be a non-negative integer");
+            p.lanes = cast(uint) lp.value.intVal;
+        }
+        if (auto sp = findProp(item, "speedLimit")) {
+            enforce(sp.value.isNumber(), "splines[].speedLimit must be a number");
+            p.speedLimit = sp.value.asFloat();
+        }
+
+        foreach (ref const ch; item.children) {
+            enforce(ch.name == "point", "splines[]: unknown child '" ~ ch.name ~ "'");
+            if (ch.args.length == 1 && ch.args[0].value.kind == KdlValueKind.tuple
+                    && ch.args[0].value.tupleVals.length == 3) {
+                auto tv = ch.args[0].value.tupleVals;
+                p.curve.points ~= Vec3(cast(float) tv[0], cast(float) tv[1], cast(float) tv[2]);
+            } else if (ch.args.length == 3 && ch.args[0].value.isNumber()
+                    && ch.args[1].value.isNumber() && ch.args[2].value.isNumber()) {
+                p.curve.points ~= Vec3(ch.args[0].value.asFloat(), ch.args[1].value.asFloat(), ch.args[2].value.asFloat());
+            } else {
+                enforce(false, "splines[].point must be (x, y, z)");
+            }
         }
         enforce(p.curve.segmentCount > 0,
             "splines[]: '" ~ pathName ~ "' has too few points for its kind");
@@ -175,29 +195,33 @@ SplineSet parseSplineSetJson(string text, uint samplesPerSegment = 32) @trusted 
     return set;
 }
 
-/// Serialize `set` (stable key order; inverse of `parseSplineSetJson`).
-string splineSetToJson(ref const SplineSet set) @trusted {
-    JSONValue[] items;
+/// Serialize `set` to canonical KDL (inverse of `parseSplineSetKdl`).
+string splineSetToKdl(ref const SplineSet set) @trusted {
+    KdlNode root = makeKdlNode("splines");
+    addProp(root, "format", splineSetFormatId);
+    addProp(root, "version", cast(long) splineSetVersion);
+
     foreach (ref p; set.paths) {
-        JSONValue[] pts;
-        foreach (v; p.curve.points) pts ~= JSONValue([v.x, v.y, v.z]);
-        JSONValue o;
-        o["name"] = set.text(p.name).idup;
-        o["role"] = set.text(p.role).idup;
-        o["kind"] = p.curve.kind == SplineKind.bezier ? "bezier" : "catmullRom";
-        o["closed"] = p.curve.closed;
-        o["alpha"] = p.curve.alpha;
-        o["width"] = p.width;
-        o["lanes"] = p.lanes;
-        o["speedLimit"] = p.speedLimit;
-        o["points"] = JSONValue(pts);
-        items ~= o;
+        KdlNode sn = makeKdlNode("spline");
+        addArg(sn, set.text(p.name).idup);
+        addProp(sn, "role", set.text(p.role).idup);
+        addProp(sn, "kind", p.curve.kind == SplineKind.bezier ? "bezier" : "catmullRom");
+        addProp(sn, "closed", p.curve.closed);
+        addProp(sn, "alpha", cast(double) p.curve.alpha);
+        addProp(sn, "width", cast(double) p.width);
+        addProp(sn, "lanes", cast(long) p.lanes);
+        addProp(sn, "speedLimit", cast(double) p.speedLimit);
+        foreach (v; p.curve.points) {
+            KdlNode pt = makeKdlNode("point");
+            addArgTuple(pt, [v.x, v.y, v.z]);
+            sn.children ~= pt;
+        }
+        root.children ~= sn;
     }
-    JSONValue root;
-    root["format"] = splineSetFormatId;
-    root["version"] = splineSetVersion;
-    root["splines"] = JSONValue(items);
-    return root.toString();
+
+    KdlDocument doc;
+    doc.nodes = [root];
+    return formatKdl(doc);
 }
 
 /// Path of the first `assetLinks` entry of kind `splines` in `scene`, or null.
@@ -208,28 +232,25 @@ string sceneSplineSetPath(ref const SceneFile scene) {
     return null;
 }
 
-private float num(ref const JSONValue v, string what) @trusted {
-    if (v.type == JSONType.integer) return cast(float) v.integer;
-    if (v.type == JSONType.uinteger) return cast(float) v.uinteger;
-    enforce(v.type == JSONType.float_, what ~ " must be a number");
-    return cast(float) v.floating;
-}
-
-private void onlyKeys(ref const JSONValue v, string[] allowed, string ctx) @trusted {
-    foreach (string k, ref const JSONValue _; v.object) {
-        bool ok;
-        foreach (a; allowed) if (a == k) ok = true;
-        enforce(ok, ctx ~ ": unknown key '" ~ k ~ "'");
+@("splines.parseRoundTripAndQuery") unittest {
+    immutable text = q{
+splines format="game-engine.splines" version=1 {
+    spline "main_road" role="road" width=10 lanes=4 speedLimit=22.2 {
+        point (0, 0, 0)
+        point (100, 0, 0)
+        point (200, 0, 0)
+    }
+    spline "loop" role="traffic" kind="bezier" closed=true {
+        point (0, 0, 50)
+        point (10, 0, 50)
+        point (20, 0, 60)
+        point (20, 0, 70)
+        point (20, 0, 80)
+        point (10, 0, 90)
     }
 }
-
-@("splines.parseRoundTripAndQuery") unittest {
-    immutable text = `{"format":"game-engine.splines","version":1,"splines":[
-        {"name":"main_road","role":"road","width":10,"lanes":4,"speedLimit":22.2,
-         "points":[[0,0,0],[100,0,0],[200,0,0]]},
-        {"name":"loop","role":"traffic","kind":"bezier","closed":true,
-         "points":[[0,0,50],[10,0,50],[20,0,60],[20,0,70],[20,0,80],[10,0,90]]}]}`;
-    auto set = parseSplineSetJson(text);
+};
+    auto set = parseSplineSetKdl(text);
     assert(set.paths.length == 2);
     auto road = set.find("main_road");
     assert(road !is null && road.lanes == 4 && road.width == 10);
@@ -241,18 +262,15 @@ private void onlyKeys(ref const JSONValue v, string[] allowed, string ctx) @trus
     assert(set.closest(Vec3(150, 0, 3), hit, "road") == 0);
     assert(hit.distance > 149 && hit.distance < 151);
 
-    auto again = parseSplineSetJson(splineSetToJson(set));
+    auto again = parseSplineSetKdl(splineSetToKdl(set));
     assert(again.paths.length == 2 && again.paths[1].curve.points == set.paths[1].curve.points);
     assert(again.paths[0].speedLimit == road.speedLimit);
 }
 
 @("splines.rejectsBadInput") unittest {
     import std.exception : assertThrown;
-    assertThrown(parseSplineSetJson(`{"format":"x","version":1,"splines":[]}`));
-    assertThrown(parseSplineSetJson(`{"format":"game-engine.splines","version":1,
-        "splines":[{"name":"a","points":[[0,0,0]]}]}`));
-    assertThrown(parseSplineSetJson(`{"format":"game-engine.splines","version":1,
-        "splines":[{"name":"a","widht":3,"points":[[0,0,0],[1,0,0]]}]}`));
-    assertThrown(parseSplineSetJson(`{"format":"game-engine.splines","version":1,
-        "splines":[{"name":"a","kind":"nurbs","points":[[0,0,0],[1,0,0]]}]}`));
+    assertThrown(parseSplineSetKdl(`splines format="x" version=1`));
+    assertThrown(parseSplineSetKdl(`splines format="game-engine.splines" version=1 { spline "a" { point (0,0,0); } }`));
+    assertThrown(parseSplineSetKdl(`splines format="game-engine.splines" version=1 { spline "a" widht=3 { point (0,0,0); point (1,0,0); } }`));
+    assertThrown(parseSplineSetKdl(`splines format="game-engine.splines" version=1 { spline "a" kind="nurbs" { point (0,0,0); point (1,0,0); } }`));
 }

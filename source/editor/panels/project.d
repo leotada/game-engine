@@ -217,22 +217,16 @@ struct ProjectPanel {
         }
     }
 
-    /// Creates `assets/materials/NewMaterial.material.json` and shows that folder.
+    /// Creates `assets/materials/NewMaterial.material.kdl` and shows that folder.
     string createMaterialTemplate() @trusted {
         try {
-            string path = uniqueFile("assets/materials", "NewMaterial", ".material.json");
+            string path = uniqueFile("assets/materials", "NewMaterial", ".material.kdl");
             if (path.length == 0) {
                 warn("Não foi possível criar o material");
                 return "";
             }
-            string json =
-                "{\n" ~
-                "  \"baseColor\": [1, 1, 1, 1],\n" ~
-                "  \"metallic\": 0,\n" ~
-                "  \"roughness\": 0.5,\n" ~
-                "  \"flags\": 0\n" ~
-                "}\n";
-            write(path, json);
+            string kdl = "material baseColor=(1, 1, 1, 1) metallic=0 roughness=0.5 flags=0\n";
+            write(path, kdl);
             currentDir = "assets/materials";
             selectedItem = path;
             dirty = true;

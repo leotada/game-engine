@@ -144,7 +144,7 @@ private enum rootScenePath = "assets/world/ow8_test_level.dfscene";
     auto root = loadSceneFile(rootScenePath);
     foreach (ref ch; root.chunkManifest.chunks) {
         auto src = loadSceneFile(ch.scenePath);
-        immutable gescPath = format("%s/%s.gesc", outDir, baseName(ch.scenePath, ".scene.json"));
+        immutable gescPath = format("%s/%s.gesc", outDir, baseName(ch.scenePath, ".dfscene"));
         auto bytes = encodeChunk(src);
         write(gescPath, bytes);
 
@@ -156,7 +156,7 @@ private enum rootScenePath = "assets/world/ow8_test_level.dfscene";
         assert(validateScene(decoded.scene, true).ok, gescPath);
         ch.scenePath = gescPath;
     }
-    immutable gescRootPath = outDir ~ "/root.scene.json";
+    immutable gescRootPath = outDir ~ "/root.dfscene";
     saveSceneFile(gescRootPath, root);
 
     auto reloaded = loadSceneFile(gescRootPath);

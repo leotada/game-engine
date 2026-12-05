@@ -1,0 +1,17 @@
+asset format="game-engine.asset" version=2 kind="model" {
+    meta name="crate"
+    render source="assets/world/ow8_test_level/meshes/crate.glb"
+    collision {
+        triangleMesh source="render"
+        convexHull maxVertexCount=64 {
+            point (-0.5, -0.5, 0.5)
+            point (-0.5, 0.5, 0.5)
+            point (-0.5, -0.5, -0.5)
+            point (-0.5, 0.5, -0.5)
+            point (0.5, -0.5, 0.5)
+            point (0.5, 0.5, 0.5)
+            point (0.5, -0.5, -0.5)
+            point (0.5, 0.5, -0.5)
+        }
+    }
+}

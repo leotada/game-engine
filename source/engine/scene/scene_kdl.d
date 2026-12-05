@@ -9,7 +9,6 @@ module engine.scene.scene_kdl;
 import std.algorithm : canFind, sort;
 import std.array : appender, Appender;
 import std.conv : to;
-import std.json : JSONType, JSONValue;
 import std.math : abs;
 import engine.graphics.arch_shape_spec :
     ArchShapeKind, ArchShapeSpec, archShapeKindName, archShapeSpecHalfExtents,
@@ -21,7 +20,7 @@ import engine.graphics.material_presets : materialPresetByName;
 import engine.math.quat : Quat;
 import engine.math.vec : Vec3;
 import engine.scene.kdl;
-import engine.scene.scene_kdl_json : buildComponentJsonNode, parseComponentJsonNode;
+import engine.scene.kdl_utils : dupNode;
 import engine.scene.file.types;
 
 @safe:
@@ -1043,8 +1042,18 @@ private struct KdlParseContext {
         auto typeName = expectStringOrIdent(node.args[0].value, "component.type", e.id, node.args[0].span);
         if (typeName.length == 0)
             return;
-        auto obj = parseComponentJsonNode(node, "component." ~ typeName, esp.propSpans);
-        e.customComponents ~= SceneComponentData(typeName, obj);
+        recordComponentSpans(node, "component." ~ typeName, esp.propSpans);
+        e.customComponents ~= SceneComponentData(typeName, dupNode(node));
+    }
+
+    private static void recordComponentSpans(const ref KdlNode node, string prefix, ref SourceSpan[string] propSpans) @safe {
+        foreach (ref const p; node.props)
+            propSpans[prefix ~ "." ~ p.key] = p.valueSpan;
+        foreach (ref const child; node.children) {
+            immutable childPrefix = prefix ~ "." ~ child.name;
+            propSpans[childPrefix] = child.span;
+            recordComponentSpans(child, childPrefix, propSpans);
+        }
     }
 
     void parseCellBoundsNode(const ref KdlNode node) scope {
@@ -1556,7 +1565,10 @@ private KdlNode buildLightNode(const ref SceneLightData l) {
 }
 
 private KdlNode buildComponentNode(const ref SceneComponentData comp) @trusted {
-    return buildComponentJsonNode(comp.typeName, comp.data);
+    KdlNode n = dupNode(comp.data);
+    n.name = "component";
+    n.args = [KdlArg(KdlValue.fromString(comp.typeName))];
+    return n;
 }
 
 private KdlValue tuple3(const float[3] v) pure nothrow {
@@ -1580,7 +1592,7 @@ private float cleanZero(float f) pure nothrow @nogc {
 `scene "arena_01"
 
 entity "Crate" pos=(3.5, 3.75, -1.5) rot=(-15, 130, 0) {
-    mesh "assets/models/crate.asset.json"
+    mesh "assets/models/crate.asset.kdl"
     physics static triangleMesh restitution=0.1
 }
 

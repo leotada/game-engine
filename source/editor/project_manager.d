@@ -63,7 +63,7 @@ struct ProjectManager {
         }
     }
 
-    /// Scaffolds a new project directory structure with default project.json, dub.json, and scene.
+    /// Scaffolds a new project directory structure with default project.kdl, dub.json, and scene.
     static bool createNewProject(string targetDir, string projectName) @trusted {
         try {
             if (!exists(targetDir)) mkdirRecurse(targetDir);
@@ -74,11 +74,11 @@ struct ProjectManager {
             mkdirRecurse(scenesDir);
             mkdirRecurse(scriptsDir);
 
-            // 1. project.json
+            // 1. project.kdl
             ProjectConfig cfg;
             cfg.name = projectName;
             cfg.startScene = "assets/scenes/main.dfscene";
-            saveProject(buildPath(targetDir, "project.json"), cfg);
+            saveProject(buildPath(targetDir, "project.kdl"), cfg);
 
             // 2. assets/scenes/main.dfscene
             SceneFile sf;

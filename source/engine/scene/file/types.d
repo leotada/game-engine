@@ -1,11 +1,9 @@
 /// Data model, reflection schema, and validation types for `*.dfscene` files.
 module engine.scene.file.types;
 
-import std.json : JSONValue;
-
 import engine.reflect.attrs : attrRange = range, choices;
 import engine.reflect.schema : describeStructSchema, SchemaTable;
-import engine.scene.kdl : SourceSpan;
+import engine.scene.kdl : KdlNode, SourceSpan;
 
 @safe:
 
@@ -133,7 +131,7 @@ struct SceneLightData {
 
 struct SceneComponentData {
     string typeName;
-    JSONValue data;
+    KdlNode data;
 }
 
 struct SceneEntityData {

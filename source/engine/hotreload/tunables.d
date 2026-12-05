@@ -1,32 +1,20 @@
 /**
- * HR-2 — live gameplay tunables loaded from JSON files.
+ * HR-2 — live gameplay tunables loaded from KDL files (`*.tune.kdl`).
  *
- * A tunable file is a plain JSON object; nested objects flatten into dotted
- * keys:
+ * Nested KDL nodes and properties flatten into dotted keys:
  *
  * ---
- * { "vehicle": { "suspension": { "stiffness": 42000, "damping": 3100 },
- *                "breakImpulse": 900.5, "lights": true,
- *                "comOffset": [0, -0.4, 0.1] } }
+ * vehicle lights=true comOffset=(0, -0.4, 0.1) {
+ *     suspension stiffness=42000 damping=3100
+ * }
  * ---
  *
  * gives `vehicle.suspension.stiffness`, `vehicle.suspension.damping`,
- * `vehicle.breakImpulse` (numbers), `vehicle.lights` (bool) and
- * `vehicle.comOffset` (a 1–4 component vector).
- *
- * Keys are interned once into the registry's own `StringTable`; values live
- * in a POD array indexed by `StringId.id`, so reads by `StringId` are
- * `@nogc nothrow` and safe to use every frame. A reload that fails to parse
- * keeps every previous value and logs the error.
- *
- * Reloads arrive through `AssetHotReloader` (any watched `*.tune.json` or a
- * file registered with `addFile`). `applyTo` / `applyToComponents` copy
- * `prefix.field` values into a struct or into every live component of a type,
- * so a reload updates live entities without restarting.
+ * `vehicle.lights` (bool) and `vehicle.comOffset` (a 2–4 component vector).
  */
 module engine.hotreload.tunables;
 
-import std.json : JSONValue, JSONType, parseJSON;
+import engine.scene.kdl : KdlDocument, KdlNode, KdlValue, KdlValueKind, parseKdl;
 import engine.core.arena : FrameArena;
 import engine.core.log : err, info, warn;
 import engine.core.pod : Pod, isPod;
@@ -55,8 +43,8 @@ struct TunableValue {
 
 static assert(isPod!TunableValue);
 
-/// Tunable files are recognised by this suffix (e.g. `vehicle.tune.json`).
-enum tunableFileSuffix = ".tune.json";
+/// Tunable files are recognised by this suffix (e.g. `vehicle.tune.kdl`).
+enum tunableFileSuffix = ".tune.kdl";
 
 /// True when `path` names a tunables file by convention.
 bool isTunablePath(scope const(char)[] path) pure nothrow @nogc {
@@ -144,17 +132,17 @@ struct TunableRegistry {
         return loadText(path, text);
     }
 
-    /// Apply tunables from JSON `text` attributed to `path`.
+    /// Apply tunables from KDL `text` attributed to `path`.
     bool loadText(string path, string text) @trusted {
-        JSONValue root;
+        KdlDocument doc;
         try {
-            root = parseJSON(text);
+            doc = parseKdl(text);
         } catch (Exception e) {
             err("Tunables: parse error in ", path, " (keeping previous values): ", e.msg);
             return false;
         }
-        if (root.type != JSONType.object) {
-            err("Tunables: ", path, " must contain a JSON object (keeping previous values)");
+        if (doc.nodes.length == 0) {
+            err("Tunables: ", path, " must contain at least one KDL node (keeping previous values)");
             return false;
         }
 
@@ -162,25 +150,32 @@ struct TunableRegistry {
         static struct Staged { string key; TunableValue value; }
         Staged[] staged;
         string firstError;
-        void walk(ref const JSONValue node, string prefix) @trusted {
-            foreach (string k, ref const JSONValue child; node.object) {
-                immutable name = prefix.length ? prefix ~ "." ~ k : k;
+        void walkNode(ref const KdlNode node, string prefix) @trusted {
+            immutable nodePrefix = prefix.length ? prefix ~ "." ~ node.name : node.name;
+            if (node.args.length == 1 && node.props.length == 0 && node.children.length == 0) {
                 TunableValue tv;
-                if (child.type == JSONType.object) {
-                    walk(child, name);
-                    continue;
-                }
-                if (toTunable(child, tv)) {
-                    staged ~= Staged(name, tv);
-                } else if (firstError.length == 0) {
-                    firstError = name;
-                }
+                if (toTunable(node.args[0].value, tv))
+                    staged ~= Staged(nodePrefix, tv);
+                else if (firstError.length == 0)
+                    firstError = nodePrefix;
+                return;
             }
+            foreach (ref const p; node.props) {
+                immutable k = nodePrefix ~ "." ~ p.key;
+                TunableValue tv;
+                if (toTunable(p.value, tv))
+                    staged ~= Staged(k, tv);
+                else if (firstError.length == 0)
+                    firstError = k;
+            }
+            foreach (ref const ch; node.children)
+                walkNode(ch, nodePrefix);
         }
-        walk(root, "");
+        foreach (ref const n; doc.nodes)
+            walkNode(n, "");
         if (firstError.length)
             warn("Tunables: ", path, ": unsupported value for '", firstError,
-                 "' (numbers, booleans and 1-4 number arrays only); skipped");
+                 "' (numbers, booleans and 2-4 number tuples only); skipped");
 
         immutable fi = fileIndex(path, true);
         foreach (ref s; staged) {
@@ -358,41 +353,30 @@ private template isTunableField(F) {
         || __traits(isFloating, F) || __traits(isIntegral, F);
 }
 
-private bool toTunable(ref const JSONValue v, out TunableValue tv) @trusted {
-    switch (v.type) {
-        case JSONType.integer:
-        case JSONType.uinteger:
-        case JSONType.float_:
+private bool toTunable(ref const KdlValue v, out TunableValue tv) @trusted {
+    final switch (v.kind) {
+        case KdlValueKind.int_:
+        case KdlValueKind.float_:
             tv.type = TunableType.number;
             tv.count = 1;
-            tv.v[0] = jsonNumber(v);
+            tv.v[0] = v.asFloat();
             return true;
-        case JSONType.true_:
-        case JSONType.false_:
+        case KdlValueKind.bool_:
             tv.type = TunableType.boolean;
             tv.count = 1;
-            tv.v[0] = v.type == JSONType.true_ ? 1 : 0;
+            tv.v[0] = v.boolVal ? 1.0f : 0.0f;
             return true;
-        case JSONType.array:
-            auto arr = v.array;
-            if (arr.length == 0 || arr.length > 4) return false;
-            foreach (k, ref item; arr) {
-                if (item.type != JSONType.integer && item.type != JSONType.uinteger
-                    && item.type != JSONType.float_) return false;
-                tv.v[k] = jsonNumber(item);
-            }
+        case KdlValueKind.tuple:
+            if (v.tupleVals.length == 0 || v.tupleVals.length > 4) return false;
             tv.type = TunableType.vector;
-            tv.count = cast(ubyte) arr.length;
+            tv.count = cast(ubyte) v.tupleVals.length;
+            foreach (i, item; v.tupleVals)
+                tv.v[i] = cast(float) item;
             return true;
-        default:
+        case KdlValueKind.string_:
+        case KdlValueKind.ident:
             return false;
     }
-}
-
-private float jsonNumber(ref const JSONValue v) @trusted {
-    if (v.type == JSONType.integer) return cast(float) v.integer;
-    if (v.type == JSONType.uinteger) return cast(float) v.uinteger;
-    return cast(float) v.floating;
 }
 
 // ---------------------------------------------------------------------------
@@ -401,10 +385,12 @@ private float jsonNumber(ref const JSONValue v) @trusted {
 
 @("tunables.flattenAndTypedReads") unittest {
     TunableRegistry reg;
-    assert(reg.loadText("mem/vehicle.tune.json", `{
-        "vehicle": { "suspension": { "stiffness": 42000, "damping": 3100.5 },
-                     "lights": true, "gears": 6, "comOffset": [0, -0.4, 0.1] },
-        "name": "ignored-string" }`));
+    assert(reg.loadText("mem/vehicle.tune.kdl", q{
+vehicle lights=true gears=6 comOffset=(0, -0.4, 0.1) {
+    suspension stiffness=42000 damping=3100.5
+}
+name "ignored-string"
+}));
     immutable stiff = reg.key("vehicle.suspension.stiffness");
     assert(reg.getFloat(stiff) == 42000);
     assert(reg.getFloat("vehicle.suspension.damping") == 3100.5f);
@@ -414,20 +400,20 @@ private float jsonNumber(ref const JSONValue v) @trusted {
     assert(reg.getFloat("missing.key", 7) == 7);
     assert(reg.keyCount == 5);
     assert(reg.generation == 1);
-    assert(reg.fileVersion("mem/vehicle.tune.json") == 1);
+    assert(reg.fileVersion("mem/vehicle.tune.kdl") == 1);
 }
 
 @("tunables.parseErrorKeepsPreviousValues") unittest {
     TunableRegistry reg;
-    assert(reg.loadText("t.tune.json", `{"hp": 100}`));
-    assert(!reg.loadText("t.tune.json", `{"hp": 50,,`));
+    assert(reg.loadText("t.tune.kdl", `hp 100`));
+    assert(!reg.loadText("t.tune.kdl", `hp "unterminated`));
     assert(reg.getFloat("hp") == 100);
-    assert(!reg.loadText("t.tune.json", `[1, 2]`));
+    assert(!reg.loadText("t.tune.kdl", `   `));
     assert(reg.getFloat("hp") == 100);
     assert(reg.generation == 1);
-    assert(reg.loadText("t.tune.json", `{"hp": 50}`));
+    assert(reg.loadText("t.tune.kdl", `hp 50`));
     assert(reg.getFloat("hp") == 50);
-    assert(reg.fileVersion("t.tune.json") == 2);
+    assert(reg.fileVersion("t.tune.kdl") == 2);
 }
 
 @("tunables.nogcReadsByStringId") unittest {
@@ -454,8 +440,7 @@ private float jsonNumber(ref const JSONValue v) @trusted {
     }
 
     TunableRegistry reg;
-    assert(reg.loadText("v.tune.json", `{"car": {"stiffness": 4, "damping": 0.5, "gear": 3,
-        "abs": true, "comOffset": [1, 2, 3], "travel": [0.2, 0.3]}}`));
+    assert(reg.loadText("v.tune.kdl", `car stiffness=4 damping=0.5 gear=3 abs=true comOffset=(1, 2, 3) travel=(0.2, 0.3)`));
 
     Suspension s;
     assert(reg.applyTo(s, "car") == 6);
@@ -472,7 +457,7 @@ private float jsonNumber(ref const JSONValue v) @trusted {
     assert(world.get!Suspension(a).stiffness == 4);
 
     // A live edit (reload) updates the component on the next apply.
-    assert(reg.loadText("v.tune.json", `{"car": {"stiffness": 8}}`));
+    assert(reg.loadText("v.tune.kdl", `car stiffness=8`));
     reg.applyToComponents!Suspension(world, "car");
     assert(world.get!Suspension(a).stiffness == 8);
     assert(world.get!Suspension(a).damping == 0.5f); // previous value kept
@@ -483,8 +468,8 @@ private float jsonNumber(ref const JSONValue v) @trusted {
     immutable dir = "build/test_tunables";
     mkdirRecurse(dir);
     scope (exit) rmdirRecurse(dir);
-    immutable path = dir ~ "/gameplay.tune.json";
-    write(path, `{"enemy": {"hp": 30}}`);
+    immutable path = dir ~ "/gameplay.tune.kdl";
+    write(path, `enemy hp=30`);
 
     TunableRegistry reg;
     string seen;
@@ -495,11 +480,11 @@ private float jsonNumber(ref const JSONValue v) @trusted {
     assert(reg.files.length == 1);
     assert(reg.watches(path) && isTunablePath(path));
     assert(seen == path);
-    write(path, `{"enemy": {"hp": 45}}`);
+    write(path, `enemy hp=45`);
     assert(reg.loadFile(path));
     assert(reg.getInt("enemy.hp") == 45);
 
     auto arena = FrameArena(256);
     assert(reg.describe(reg.key("enemy.hp"), arena) == "enemy.hp=45");
-    assert(!reg.loadFile(dir ~ "/missing.tune.json"));
+    assert(!reg.loadFile(dir ~ "/missing.tune.kdl"));
 }

@@ -1,10 +1,11 @@
-/// Game engine project configuration and recent projects tracking.
+/// Game engine project configuration and recent projects tracking (KDL).
 module engine.project.project;
 
 import std.file : exists, readText, write, mkdirRecurse;
 import std.path : buildPath, dirName, expandTilde;
-import std.json : JSONValue, parseJSON, JSONType;
 import engine.core.log : info, warn, err;
+import engine.scene.kdl : KdlDocument, KdlNode, formatKdl, parseKdl;
+import engine.scene.kdl_utils : addArg, addProp, findDocNode, makeKdlNode, tryPropStr;
 
 @safe:
 
@@ -15,41 +16,46 @@ struct ProjectConfig {
     string compiler = "dmd";
 }
 
-void saveProject(string projectJsonPath, const ref ProjectConfig cfg) @trusted {
-    JSONValue root = JSONValue(string[string].init);
-    root["format"] = JSONValue("game-engine.project");
-    root["version"] = JSONValue(1);
-    root["name"] = JSONValue(cfg.name);
-    root["engineVersion"] = JSONValue(cfg.engineVersion);
-    root["startScene"] = JSONValue(cfg.startScene);
-    root["compiler"] = JSONValue(cfg.compiler);
+void saveProject(string projectKdlPath, const ref ProjectConfig cfg) @trusted {
+    KdlNode root = makeKdlNode("project");
+    addProp(root, "format", "game-engine.project");
+    addProp(root, "version", cast(long) 1);
+    addProp(root, "name", cfg.name);
+    addProp(root, "engineVersion", cfg.engineVersion);
+    addProp(root, "startScene", cfg.startScene);
+    addProp(root, "compiler", cfg.compiler);
 
-    auto dir = dirName(projectJsonPath);
+    KdlDocument doc;
+    doc.nodes = [root];
+
+    auto dir = dirName(projectKdlPath);
     if (!exists(dir)) mkdirRecurse(dir);
-    write(projectJsonPath, root.toPrettyString());
-    info("Project configuration saved: %s", projectJsonPath);
+    write(projectKdlPath, formatKdl(doc));
+    info("Project configuration saved: %s", projectKdlPath);
 }
 
-bool loadProject(string projectJsonPath, ref ProjectConfig cfg) @trusted {
-    if (!exists(projectJsonPath)) return false;
+bool loadProject(string projectKdlPath, ref ProjectConfig cfg) @trusted {
+    if (!exists(projectKdlPath)) return false;
 
     try {
-        string text = readText(projectJsonPath);
-        JSONValue root = parseJSON(text);
+        string text = readText(projectKdlPath);
+        auto doc = parseKdl(text);
+        auto root = findDocNode(doc, "project");
+        if (root is null) {
+            err("Failed to parse project.kdl: missing 'project' node");
+            return false;
+        }
 
-        if ("name" in root && root["name"].type == JSONType.string)
-            cfg.name = root["name"].str;
-        if ("engineVersion" in root && root["engineVersion"].type == JSONType.string)
-            cfg.engineVersion = root["engineVersion"].str;
-        if ("startScene" in root && root["startScene"].type == JSONType.string)
-            cfg.startScene = root["startScene"].str;
-        if ("compiler" in root && root["compiler"].type == JSONType.string)
-            cfg.compiler = root["compiler"].str;
+        string sv;
+        if (tryPropStr(*root, "name", sv)) cfg.name = sv;
+        if (tryPropStr(*root, "engineVersion", sv)) cfg.engineVersion = sv;
+        if (tryPropStr(*root, "startScene", sv)) cfg.startScene = sv;
+        if (tryPropStr(*root, "compiler", sv)) cfg.compiler = sv;
 
         info("Loaded project: %s (startScene: %s)", cfg.name, cfg.startScene);
         return true;
     } catch (Exception e) {
-        err("Failed to parse project.json: %s", e.msg);
+        err("Failed to parse project.kdl: %s", e.msg);
         return false;
     }
 }
@@ -58,7 +64,7 @@ struct RecentProjectsManager {
     string[] recentPaths;
 
     private static string configFilePath() @trusted {
-        return expandTilde("~/.config/game-engine/projects.json");
+        return expandTilde("~/.config/game-engine/projects.kdl");
     }
 
     void load() @trusted {
@@ -68,11 +74,11 @@ struct RecentProjectsManager {
 
         try {
             string text = readText(path);
-            JSONValue root = parseJSON(text);
-            if ("recent" in root && root["recent"].type == JSONType.array) {
-                foreach (item; root["recent"].array) {
-                    if (item.type == JSONType.string)
-                        recentPaths ~= item.str;
+            auto doc = parseKdl(text);
+            if (auto root = findDocNode(doc, "recent")) {
+                foreach (ref const ch; root.children) {
+                    if (ch.name == "project" && ch.args.length >= 1)
+                        recentPaths ~= ch.args[0].value.strVal;
                 }
             }
         } catch (Exception) {}
@@ -84,16 +90,19 @@ struct RecentProjectsManager {
             auto dir = dirName(path);
             if (!exists(dir)) mkdirRecurse(dir);
 
-            JSONValue root = JSONValue(string[string].init);
-            JSONValue[] arr;
-            foreach (p; recentPaths) arr ~= JSONValue(p);
-            root["recent"] = JSONValue(arr);
-            write(path, root.toPrettyString());
+            KdlNode root = makeKdlNode("recent");
+            foreach (p; recentPaths) {
+                KdlNode item = makeKdlNode("project");
+                addArg(item, p);
+                root.children ~= item;
+            }
+            KdlDocument doc;
+            doc.nodes = [root];
+            write(path, formatKdl(doc));
         } catch (Exception) {}
     }
 
     void addRecent(string projectPath) {
-        // Remove duplicate if exists
         string[] next;
         next ~= projectPath;
         foreach (p; recentPaths) {

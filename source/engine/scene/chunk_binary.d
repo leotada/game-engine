@@ -12,7 +12,7 @@
 ///
 /// Block kinds: `header` (scene meta, settings, cell bounds, manifest, strings), `entities` (ids, parents,
 /// flags, names and the transform as one column per float), `visual`/`material`/`physics`/`light` (records
-/// in entity order), `assetLinks`, `customJson` (custom components as `{entity index, type, json}`) and
+/// in entity order), `assetLinks`, `customKdl` (custom components as `{entity index, type, kdl}`) and
 /// `user` (opaque, named blocks that a game interprets: packed instance arrays, light lists...).
 /// Version 2 adds `types` (schema of every binary component type: name, sizeof, fields) and one `component`
 /// block per type (entity indices + the raw component structs), written by `engine.scene.chunk_components`.
@@ -25,8 +25,7 @@
 module engine.scene.chunk_binary;
 
 import std.array : appender;
-import std.json : JSONValue, parseJSON, toJSON;
-
+import engine.scene.kdl_utils : formatKdlNode, parseKdlNode;
 import engine.assets.zstd : zstdCompress, zstdCompressBound, zstdContentSize, zstdDecompress;
 import engine.scene.scene_file;
 
@@ -51,7 +50,7 @@ enum GescBlockKind : uint {
     physics = 5,
     light = 6,
     assetLinks = 7,
-    customJson = 8,
+    customKdl = 8,
     user = 9,
     types = 10,        /// schema table for the `component` blocks (version 2)
     component = 11,    /// one component type: entity indices + raw structs (version 2)
@@ -307,7 +306,7 @@ private ubyte[] encodeCustom(const ref SceneFile s) {
         foreach (ref c; e.customComponents) {
             w.u32(cast(uint) i);
             w.str(c.typeName);
-            w.str(toJSON(c.data));
+            w.str(formatKdlNode(c.data));
         }
     return w.buf;
 }
@@ -327,7 +326,7 @@ ubyte[] encodeChunk(const ref SceneFile scene, const(GescUserBlock)[] user = nul
         putVal(w, scene.assetLinks);
         blocks ~= RawBlock(GescBlockKind.assetLinks, w.buf);
     }
-    blocks ~= RawBlock(GescBlockKind.customJson, encodeCustom(scene));
+    blocks ~= RawBlock(GescBlockKind.customKdl, encodeCustom(scene));
     foreach (ref x; extra)
         blocks ~= RawBlock(x.kind, x.data.dup);
     foreach (ref u; user) {
@@ -512,7 +511,7 @@ bool decodeChunk(const(ubyte)[] bytes, out GescChunk chunk, out string err) {
             case GescBlockKind.physics: phy = raw; break;
             case GescBlockKind.light: lig = raw; break;
             case GescBlockKind.assetLinks: links = raw; break;
-            case GescBlockKind.customJson: custom = raw; break;
+            case GescBlockKind.customKdl: custom = raw; break;
             case GescBlockKind.user: {
                 auto r = Reader(raw);
                 immutable name = r.str();
@@ -622,9 +621,9 @@ bool decodeChunk(const(ubyte)[] bytes, out GescChunk chunk, out string err) {
                 return false;
             }
             try {
-                s.entities[idx].customComponents ~= SceneComponentData(type, parseJSON(json));
+                s.entities[idx].customComponents ~= SceneComponentData(type, parseKdlNode(json));
             } catch (Exception) {
-                err = "bad custom component json";
+                err = "bad custom component kdl";
                 return false;
             }
         }
@@ -701,7 +700,7 @@ version (unittest) {
             }
             if (i % 2 == 0)
                 e.customComponents ~= SceneComponentData("viatura.tree",
-                    parseJSON(`{"species":"mangueira","variant":` ~ (i % 3 == 0 ? "1" : "2") ~ `,"scale":1.25}`));
+                    parseKdlNode(`component species="mangueira" variant=` ~ (i % 3 == 0 ? "1" : "2") ~ ` scale=1.25`));
             s.entities ~= e;
         }
         return s;

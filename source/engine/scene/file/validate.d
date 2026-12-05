@@ -6,7 +6,7 @@ import std.file : exists;
 import std.math : floor;
 
 import engine.graphics.arch_shape_spec : ArchShapeSpec, isProcShapeUri, parseArchShapeUri;
-import engine.reflect.schema : SchemaTable, validateChoice, validateCustomComponentJson;
+import engine.reflect.schema : SchemaTable, validateChoice, validateCustomComponentKdl;
 import engine.scene.file.types;
 import engine.scene.file.validate_fields;
 import engine.scene.lighting_presets : LightingPreset, lightingPresetByName;
@@ -138,7 +138,7 @@ SceneValidationResult validateScene(
         if (extraSchema !is null) {
             foreach (ref const comp; e.customComponents) {
                 if (auto cs = extraSchema.findComponent(comp.typeName)) {
-                    foreach (ref issue; validateCustomComponentJson(*cs, comp.data)) {
+                    foreach (ref issue; validateCustomComponentKdl(*cs, comp.data)) {
                         result.errors ~= SceneValidationIssue(
                             SceneValidationCode.outOfRange,
                             "component '" ~ comp.typeName ~ "' " ~ issue.message,

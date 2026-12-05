@@ -651,11 +651,11 @@ EntityId findCurrentCamera(W)(ref W world) {
 
 @("sceneRenderer.assetDependencies") unittest {
     import std.algorithm.searching : canFind;
-    auto deps = assetDependencies("assets/models/crate.asset.json");
-    assert(deps[0] == "assets/models/crate.asset.json");
+    auto deps = assetDependencies("assets/models/crate.asset.kdl");
+    assert(deps[0] == "assets/models/crate.asset.kdl");
     assert(deps.canFind("assets/models/pbr_cube.gltf"));
     assert(deps.canFind("assets/models/pbr_cube_albedo.bmp"));
-    assert(assetDependencies("build/missing.asset.json") == ["build/missing.asset.json"]);
+    assert(assetDependencies("build/missing.asset.kdl") == ["build/missing.asset.kdl"]);
 }
 
 @("sceneRenderer.lightFallback") unittest {

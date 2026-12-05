@@ -9,12 +9,12 @@ import engine.assets.asset_file;
 void main() {
     runAssetFileGoldenTests();
 
-    enum examplePath = "assets/models/crate.asset.json";
+    enum examplePath = "assets/models/crate.asset.kdl";
     enforceExists(examplePath);
     auto disk = loadAssetFile(examplePath);
-    immutable expected = readText(examplePath).stripNewlines();
-    immutable written = assetToMinifiedJson(disk);
-    assert(written == expected, "crate.asset.json must round-trip minified");
+    immutable expected = readText(examplePath);
+    immutable written = assetToKdl(disk);
+    assert(written == expected, "crate.asset.kdl must round-trip cleanly");
     assert(disk.meta.name == "crate");
     assert(disk.renderGltfPath() == "assets/models/pbr_cube.gltf");
     assert(disk.hullPoints().length == 8);

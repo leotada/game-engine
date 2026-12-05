@@ -2,7 +2,8 @@
 module engine.scene.prefab;
 
 import std.file : exists, readText, write;
-import std.json : JSONValue, parseJSON, JSONType;
+import engine.scene.kdl : KdlNode, KdlProp, KdlValue, KdlValueKind;
+import engine.scene.kdl_utils : dupVal, findProp, makeKdlNode, parseKdlNode, setProp;
 import engine.core.pod : isPod;
 import engine.core.strings : StringId, StringTable;
 import engine.ecs.store : EntityId;
@@ -39,18 +40,14 @@ struct PrefabPropertyOverride {
     uint entityLocalId;
     StringId componentName;
     StringId fieldName;
-    JSONValue overrideValue;
+    KdlValue overrideValue;
 }
 
-/// Loads a prefab file (*.prefab.json) from disk.
-SceneFile loadPrefabFile(string path) @trusted {
-    return loadSceneFile(path);
-}
+/// Loads a prefab file (*.prefab.kdl) from disk.
+SceneFile loadPrefabFile(string path) @trusted { return loadSceneFile(path); }
 
-/// Saves a prefab file (*.prefab.json) to disk.
-void savePrefabFile(string path, ref const SceneFile prefab) @trusted {
-    saveSceneFile(path, prefab);
-}
+/// Saves a prefab file (*.prefab.kdl) to disk.
+void savePrefabFile(string path, ref const SceneFile prefab) @trusted { saveSceneFile(path, prefab); }
 
 /// Instantiates a prefab additively into the world, attaching `PrefabInstance` to the root.
 EntityId instantiatePrefab(
@@ -162,21 +159,21 @@ PrefabPropertyOverride[] diffPrefabOverrides(
         const liveE = &liveScene.entities[match[pi]];
         immutable localId = baseE.id;
 
-        void add(string comp, string field, JSONValue val) {
+        void add(string comp, string field, KdlValue val) {
             overrides ~= PrefabPropertyOverride(localId, strings.intern(comp), strings.intern(field), val);
         }
         // Every field of one data section that differs. A section only the instance has differs in all its fields.
         void section(T)(string comp, ref const T live, ref const T base, bool baseHas) {
             static foreach (i; 0 .. T.tupleof.length) {
                 if (!baseHas || live.tupleof[i] != base.tupleof[i])
-                    add(comp, __traits(identifier, T.tupleof[i]), toJson(live.tupleof[i]));
+                    add(comp, __traits(identifier, T.tupleof[i]), toKdlVal(live.tupleof[i]));
             }
         }
 
         section("Transform", liveE.transform, baseE.transform, true);
         immutable liveName = entityName(liveScene, *liveE);
         if (liveName != entityName(prefab, baseE))
-            add("Name", "name", JSONValue(liveName));
+            add("Name", "name", KdlValue.fromString(liveName));
         if (liveE.hasMaterial)
             section("MaterialOverride", liveE.material, baseE.material, baseE.hasMaterial);
         if (liveE.hasLight)
@@ -186,9 +183,8 @@ PrefabPropertyOverride[] diffPrefabOverrides(
 
         foreach (ref const lc; liveE.customComponents) {
             immutable tid = world.types.find(lc.typeName, world.strings);
-            if (tid == invalidComponentTypeId || lc.data.type != JSONType.object)
+            if (tid == invalidComponentTypeId)
                 continue;
-            // The prefab file may omit fields at their default: compare complete components.
             auto bytes = new ubyte[world.types.getType(tid).size];
             bool baseHas;
             foreach (ref const bc; baseE.customComponents) {
@@ -197,19 +193,22 @@ PrefabPropertyOverride[] diffPrefabOverrides(
                     baseHas = true;
                 }
             }
-            JSONValue baseJson;
+            KdlNode baseKdl;
             if (baseHas)
-                baseJson = serializeComponent(world.types, tid, bytes, world.strings, (uint id) => id);
+                baseKdl = serializeComponent(world.types, tid, bytes, world.strings, (uint id) => id);
             foreach (ref const fd; world.types.getFields(tid)) {
                 string field = world.strings.get(fd.name).idup;
-                auto lv = field in lc.data.object;
+                auto lv = findProp(lc.data, field);
                 if (lv is null)
                     continue;
-                JSONValue v = *lv;
+                KdlValue v = dupVal(lv.value);
                 if (fd.kind == FieldKind.entityRef)
-                    v = JSONValue(cast(long) toPrefabId(cast(uint) jsonNum(v)));
-                if (baseHas && field in baseJson.object && baseJson[field] == v)
-                    continue;
+                    v = KdlValue.fromInt(cast(long) toPrefabId(cast(uint) kdlNum(v)));
+                if (baseHas) {
+                    auto bv = findProp(baseKdl, field);
+                    if (bv !is null && bv.value == v)
+                        continue;
+                }
                 add(lc.typeName, field, v);
             }
         }
@@ -241,11 +240,11 @@ void applyPropertyOverridesToSceneFile(
                 setField(target.transform, field, ov.overrideValue);
                 break;
             case "Name":
-                if (ov.overrideValue.type == JSONType.string) {
-                    target.hasName = ov.overrideValue.str.length > 0;
+                if (ov.overrideValue.kind == KdlValueKind.string_) {
+                    target.hasName = ov.overrideValue.strVal.length > 0;
                     if (target.hasName) {
                         target.name = cast(int) prefab.strings.length;
-                        prefab.strings ~= ov.overrideValue.str;
+                        prefab.strings ~= ov.overrideValue.strVal;
                     }
                 }
                 break;
@@ -266,11 +265,10 @@ void applyPropertyOverridesToSceneFile(
                 foreach (ref cc; target.customComponents)
                     if (cc.typeName == comp) c = &cc;
                 if (c is null) {
-                    target.customComponents ~= SceneComponentData(comp, JSONValue(string[string].init));
+                    target.customComponents ~= SceneComponentData(comp, makeKdlNode("component"));
                     c = &target.customComponents[$ - 1];
                 }
-                JSONValue value = ov.overrideValue;
-                c.data[field] = value;
+                setProp(c.data, field, ov.overrideValue);
                 break;
         }
     }
@@ -325,9 +323,9 @@ bool applyPropertyOverrides(
                 world.set(target, t);
                 break;
             case "Name":
-                if (ov.overrideValue.type != JSONType.string) break;
-                world.set(target, Name(ov.overrideValue.str.length
-                    ? world.strings.intern(ov.overrideValue.str) : StringId.init));
+                if (ov.overrideValue.kind != KdlValueKind.string_) break;
+                world.set(target, Name(ov.overrideValue.strVal.length
+                    ? world.strings.intern(ov.overrideValue.strVal) : StringId.init));
                 break;
             case "MaterialOverride":
                 SceneMaterialData m;
@@ -364,17 +362,17 @@ bool applyPropertyOverrides(
                 if (tid == invalidComponentTypeId) break;
                 auto bytes = new ubyte[world.types.getType(tid).size];
                 auto cur = world.rawGet(tid, target);
-                JSONValue json = JSONValue(string[string].init);
+                KdlNode compNode = makeKdlNode("component");
                 if (cur !is null)
-                    json = serializeComponent(world.types, tid, cur, world.strings);
-                JSONValue value = ov.overrideValue;
+                    compNode = serializeComponent(world.types, tid, cur, world.strings);
+                KdlValue value = dupVal(ov.overrideValue);
                 foreach (ref const fd; world.types.getFields(tid)) {
                     if (fd.kind != FieldKind.entityRef || world.strings.get(fd.name) != field) continue;
-                    auto r = cast(uint) jsonNum(value) in liveOf;
-                    value = JSONValue(cast(long)(r is null ? EntityId.max : *r));
+                    auto r = cast(uint) kdlNum(value) in liveOf;
+                    value = KdlValue.fromInt(cast(long)(r is null ? EntityId.max : *r));
                 }
-                json[field] = value;
-                deserializeComponent(world.types, tid, json, bytes, world.strings);
+                setProp(compNode, field, value);
+                deserializeComponent(world.types, tid, compNode, bytes, world.strings);
                 world.rawAdd(tid, target, bytes);
                 break;
         }
@@ -422,33 +420,38 @@ private string entityName(ref const SceneFile scene, ref const SceneEntityData e
     return e.hasName && e.name >= 0 && e.name < cast(int) scene.strings.length ? scene.strings[e.name] : "";
 }
 
-private JSONValue toJson(T)(const T v) {
-    static if (is(T : E[N], E, size_t N) && !is(T == string))
-        return JSONValue(v[].dup);
-    else
-        return JSONValue(v);
+private KdlValue toKdlVal(T)(const T v) {
+    static if (is(T : E[N], E, size_t N) && !is(T == string)) {
+        double[N] ds;
+        foreach (i, e; v) ds[i] = cast(double) e;
+        return KdlValue.fromTuple(ds[].dup);
+    } else static if (is(T == bool)) return KdlValue.fromBool(v);
+    else static if (is(T == string)) return KdlValue.fromString(v);
+    else static if (is(T : long)) return KdlValue.fromInt(cast(long) v);
+    else return KdlValue.fromFloat(cast(double) v);
 }
 
-/// Set the member `field` of a scene data section from JSON. False when it does not exist or the value does not fit.
-private bool setField(T)(ref T data, string field, ref const JSONValue v) @trusted {
+/// Set the member `field` of a scene data section from KDL. False when it does not exist or the value does not fit.
+private bool setField(T)(ref T data, string field, ref const KdlValue v) @trusted {
     static foreach (i; 0 .. T.tupleof.length) {
         if (field == __traits(identifier, T.tupleof[i])) {
             alias M = typeof(T.tupleof[i]);
             static if (is(M == bool)) {
-                if (v.type != JSONType.true_ && v.type != JSONType.false_) return false;
-                data.tupleof[i] = v.type == JSONType.true_;
+                if (v.kind != KdlValueKind.bool_) return false;
+                data.tupleof[i] = v.boolVal;
                 return true;
             } else static if (is(M == string)) {
-                if (v.type != JSONType.string) return false;
-                data.tupleof[i] = v.str;
+                if (v.kind != KdlValueKind.string_ && v.kind != KdlValueKind.ident) return false;
+                data.tupleof[i] = v.strVal;
                 return true;
             } else static if (is(M : E[N], E, size_t N)) {
-                if (v.type != JSONType.array || v.array.length < N) return false;
+                if (v.kind != KdlValueKind.tuple || v.tupleVals.length < N) return false;
                 foreach (k; 0 .. N)
-                    data.tupleof[i][k] = cast(E) jsonNum(v.array[k]);
+                    data.tupleof[i][k] = cast(E) v.tupleVals[k];
                 return true;
             } else {
-                data.tupleof[i] = cast(M) jsonNum(v);
+                if (!v.isNumber()) return false;
+                data.tupleof[i] = cast(M) v.asDouble();
                 return true;
             }
         }
@@ -497,12 +500,7 @@ uint reloadPrefabInstances(
     return rebuilt;
 }
 
-private double jsonNum(ref const JSONValue v) {
-    if (v.type == JSONType.float_) return v.floating;
-    if (v.type == JSONType.integer) return cast(double) v.integer;
-    if (v.type == JSONType.uinteger) return cast(double) v.uinteger;
-    return 0.0;
-}
+private double kdlNum(ref const KdlValue v) { return v.isNumber() ? v.asDouble() : 0.0; }
 
 unittest {
     import std.file : mkdirRecurse, rmdirRecurse;
@@ -564,7 +562,7 @@ unittest {
     scope (exit) {
         if (exists("build/test_prefab")) rmdirRecurse("build/test_prefab");
     }
-    immutable pfPath = "build/test_prefab/vehicle.prefab.json";
+    immutable pfPath = "build/test_prefab/vehicle.prefab.kdl";
     applyPrefabOverrides(world, liveId, pfPath, world.strings);
     auto savedPf = loadPrefabFile(pfPath);
     assert(savedPf.entities.length == 3);
@@ -654,7 +652,6 @@ unittest {
 unittest {
     import engine.reflect.attrs : entityRef;
     import engine.scene.scene_file : sceneNoParent;
-    import std.json : parseJSON;
 
     @component static struct Gun { int ammo = 10; float spread = 1; @entityRef uint barrel = uint.max; }
 
@@ -671,7 +668,7 @@ unittest {
     auto root = ent(10, sceneNoParent, 0);
     root.hasPhysics = true;
     auto turret = ent(25, 10, 1);
-    turret.customComponents ~= SceneComponentData("Gun", parseJSON(`{"ammo": 30, "barrel": 40}`));
+    turret.customComponents ~= SceneComponentData("Gun", parseKdlNode(`component ammo=30 barrel=40`));
     auto antenna = ent(40, 25, 3);          // depth first: not the breadth-first order
     auto wheel = ent(30, 10, 2);
     wheel.transform.pos = [0, 1, 0];
@@ -711,7 +708,7 @@ unittest {
 
     SceneFile v2 = v1;
     v2.entities = v1.entities.dup;
-    v2.entities[1].customComponents = [SceneComponentData("Gun", parseJSON(`{"ammo": 99, "barrel": 40}`))];
+    v2.entities[1].customComponents = [SceneComponentData("Gun", parseKdlNode(`component ammo=99 barrel=40`))];
     assert(reloadPrefabInstances(w, g, v1, v2) == 1);
 
     auto boss = find("Boss");

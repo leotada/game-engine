@@ -15,7 +15,7 @@ void runSceneFileGoldenTests() {
 `scene "arena_01"
 
 entity "Sun" pos=(0, 1, 0) {
-    mesh "assets/models/crate.asset.json"
+    mesh "assets/models/crate.asset.kdl"
     physics static triangleMesh restitution=0.1
 }
 
@@ -28,7 +28,7 @@ entity "Lamp" pos=(0, 5, 0) {
     assert(a.meta.name == "arena_01");
     assert(a.meta.units == "meters");
     assert(a.strings.length == 3);
-    assert(a.strings[1] == "assets/models/crate.asset.json");
+    assert(a.strings[1] == "assets/models/crate.asset.kdl");
     assert(a.settings.gravity[1] == -9.81f);
     assert(a.settings.iblPreset == "procedural_default");
     assert(a.entities.length == 2);
@@ -114,7 +114,7 @@ entity "Lamp" pos=(0, 5, 0) {
     {
         SceneFile miss;
         miss.meta.name = "x";
-        miss.strings = ["no/such/asset.asset.json"];
+        miss.strings = ["no/such/asset.asset.kdl"];
         SceneEntityData e;
         e.id = 1;
         e.hasVisual = true;
@@ -193,7 +193,7 @@ entity "Lamp" pos=(0, 5, 0) {
     SceneFile v2;
     v2.schemaVersion = sceneSchemaVersionV2;
     v2.meta = SceneMeta("open_world", "meters");
-    v2.strings = ["assets/models/rock.asset.json"];
+    v2.strings = ["assets/models/rock.asset.kdl"];
     v2.hasCellBounds = true;
     v2.cellBounds = SceneCellBounds([-1536, -64, -1536], [1536, 512, 1536]);
     v2.assetLinks ~= SceneAssetLink("0123456789abcdef0123456789abcdef", 0, "model");

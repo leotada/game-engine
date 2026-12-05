@@ -1,0 +1,119 @@
+scene "ow8_test_level_chunk_1_0"
+cellBounds min=(256, -4, 0) max=(512, 13, 256)
+assetLink "323e826b39aa5b2aba5f3be12c09ce5e" "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl"
+assetLink "fd9ac44d335054f6abdc169665fb5496" "assets/world/ow8_test_level/meshes/boulder.asset.kdl"
+
+entity "pine_02" pos=(324.515533, 0, 143.148788) quat=(0, 0.989074, 0, 0.147421) scale=(1.047491, 1.047491, 1.047491) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_08" pos=(451.673737, 0, 178.645599) quat=(0, 0.431643, 0, 0.902045) scale=(0.832187, 0.832187, 0.832187) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_09" pos=(473.565216, 0, 151.713379) quat=(0, 0.571803, 0, 0.820391) scale=(1.273022, 1.273022, 1.273022) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_10" pos=(293.691284, 0, 221.393021) quat=(0, -0.366625, 0, 0.930369) scale=(0.942827, 0.942827, 0.942827) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_13" pos=(423.311554, 0, 156.050201) quat=(0, 0.581536, 0, 0.813521) scale=(0.87508, 0.87508, 0.87508) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_14" pos=(269.072906, 0, 157.83934) quat=(0, 0.222386, 0, 0.974959) scale=(1.25161, 1.25161, 1.25161) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_15" pos=(258.63443, 0, 213.375488) quat=(0, 0.637045, 0, 0.770827) scale=(0.921943, 0.921943, 0.921943) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_20" pos=(384.506104, 0, 109.126617) quat=(0, 0.509233, 0, 0.860629) scale=(1.017804, 1.017804, 1.017804) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_22" pos=(298.369263, 0, 93.735847) quat=(0, 0.294231, 0, 0.955734) scale=(0.842628, 0.842628, 0.842628) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_24" pos=(257.412415, 0, 215.371429) quat=(0, -0.064124, 0, 0.997942) scale=(0.831487, 0.831487, 0.831487) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_26" pos=(374.438446, 0, 111.918839) quat=(0, -0.11138, 0, 0.993778) scale=(0.80147, 0.80147, 0.80147) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_27" pos=(419.482452, 0, 70.923767) quat=(0, -0.383451, 0, 0.923561) scale=(0.816561, 0.816561, 0.816561) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_28" pos=(482.929779, 0, 230.219589) quat=(0, -0.031543, 0, 0.999502) scale=(1.090004, 1.090004, 1.090004) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_30" pos=(306.646881, 0, 154.190338) quat=(0, 0.996391, 0, 0.084884) scale=(0.87726, 0.87726, 0.87726) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_35" pos=(309.643982, 0, 16.559052) quat=(0, 0.909993, 0, 0.414623) scale=(1.01621, 1.01621, 1.01621) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_37" pos=(355.533691, 0, 68.196136) quat=(0, 0.659703, 0, 0.751526) scale=(1.06287, 1.06287, 1.06287) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_38" pos=(374.536011, 0, 197.708801) quat=(0, 0.02099, 0, 0.99978) scale=(1.106584, 1.106584, 1.106584) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "pine_39" pos=(455.337097, 0, 225.554092) quat=(0, -0.226995, 0, 0.973896) scale=(1.290866, 1.290866, 1.290866) {
+    mesh "assets/world/ow8_test_level/meshes/pine_tree.asset.kdl" guid="323e826b39aa5b2aba5f3be12c09ce5e" halfExtents=(1.902113, 4.5, 2)
+    physics static triangleMesh friction=0.6 restitution=0.1
+}
+
+entity "forest_rock_03" pos=(424.401154, 0, 66.764908) quat=(0, 0.917486, 0, 0.397769) scale=(1.466867, 1.466867, 1.466867) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}
+
+entity "forest_rock_04" pos=(425.057159, 0, 100.477425) quat=(0, 0.790825, 0, 0.612043) scale=(1.190427, 1.190427, 1.190427) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}
+
+entity "forest_rock_05" pos=(422.892456, 0, 208.458313) quat=(0, -0.20102, 0, 0.979587) scale=(1.282426, 1.282426, 1.282426) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}
+
+entity "forest_rock_06" pos=(412.251862, 0, 185.431763) quat=(0, 0.907484, 0, 0.420087) scale=(1.042001, 1.042001, 1.042001) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}
+
+entity "forest_rock_10" pos=(404.069916, 0, 156.228592) quat=(0, 0.764853, 0, 0.644205) scale=(1.410718, 1.410718, 1.410718) {
+    mesh "assets/world/ow8_test_level/meshes/boulder.asset.kdl" guid="fd9ac44d335054f6abdc169665fb5496" halfExtents=(1.521693, 1.6, 1.6)
+    physics static triangleMesh friction=0.6
+}
