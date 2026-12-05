@@ -5,14 +5,14 @@ import std.algorithm : startsWith;
 import std.array : appender;
 import std.file : exists;
 import std.format : format, formattedWrite;
-import std.path : buildNormalizedPath, isAbsolute;
+import std.path : absolutePath, buildNormalizedPath, isAbsolute;
 import std.process : environment;
 import std.stdio : stderr, write, writeln;
 import std.string : join, splitLines, strip;
 
 import engine.graphics.material_presets : allMaterialPresets;
 import engine.scene.lighting_presets : allLightingPresets;
-import tools.df.util : findRepoRoot, formatElapsed, jsonEscape, runProcess;
+import tools.df.util : findRepoRoot, formatElapsed, jsonEscape, resolveCommandWorkDir, runProcess;
 
 @safe:
 
@@ -262,7 +262,7 @@ private int cmdBlender(const(string)[] args) @trusted {
         return 0;
     }
 
-    auto res = runProcess(cmd, null, repoRoot);
+    auto res = runProcess(cmd, null, resolveCommandWorkDir(repoRoot));
     if (res.exitCode != 0) {
         if (res.stdoutText.length > 0) stderr.write(res.stdoutText);
         if (res.stderrText.length > 0) stderr.write(res.stderrText);
@@ -273,9 +273,11 @@ private int cmdBlender(const(string)[] args) @trusted {
     return 0;
 }
 
-private string resolveRepoPath(string p, string repoRoot) @safe {
-    if (isAbsolute(p) || exists(p))
+private string resolveRepoPath(string p, string repoRoot) @trusted {
+    if (isAbsolute(p))
         return p;
+    if (exists(p))
+        return absolutePath(p);
     return buildNormalizedPath(repoRoot, p);
 }
 

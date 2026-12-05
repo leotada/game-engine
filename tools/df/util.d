@@ -174,9 +174,11 @@ string formatElapsed(long elapsedMs) pure @safe {
     return elapsedMs < 10_000 ? format("%.2fs", secs) : format("%.1fs", secs);
 }
 
-/// Walks up from cwd looking for `dub.json` + `source/engine`; falls back to cwd.
-string findRepoRoot() @trusted {
-    auto cur = getcwd();
+/// Walks up from `startDir` looking for `dub.json` + `source/engine`.
+package string findRepoRootFrom(string startDir) @trusted {
+    if (startDir.length == 0)
+        return null;
+    auto cur = buildNormalizedPath(startDir);
     while (cur.length > 1) {
         if (exists(buildNormalizedPath(cur, "dub.json"))
             && exists(buildNormalizedPath(cur, "source", "engine"))) {
@@ -186,7 +188,42 @@ string findRepoRoot() @trusted {
         if (parent == cur) break;
         cur = parent;
     }
+    return null;
+}
+
+/// Finds the Dawnforge engine root: first walking up from `cwd`, then walking
+/// up from the `df` executable directory (`thisExePath`), falling back to `cwd`.
+string findRepoRoot() @trusted {
+    import std.file : thisExePath;
+    if (auto fromCwd = findRepoRootFrom(getcwd()))
+        return fromCwd;
+    try {
+        if (auto fromExe = findRepoRootFrom(dirName(thisExePath())))
+            return fromExe;
+    } catch (Exception) {}
     return getcwd();
+}
+
+/// Returns `repoRoot` when `cwd` is the Dawnforge repo itself (or a non-project
+/// subdirectory of it), or `null` (inherit caller's `cwd`) when invoked from an
+/// external game project (including nested projects like `examples/external-game`).
+string resolveCommandWorkDir(string repoRoot) @trusted {
+    immutable cwd = buildNormalizedPath(getcwd());
+    immutable root = buildNormalizedPath(repoRoot);
+    if (cwd == root)
+        return root;
+    immutable rel = relativePath(cwd, root);
+    if (rel.startsWith("..") || isAbsolute(rel))
+        return null;
+    string cur = cwd;
+    while (cur != root && cur.length > root.length) {
+        if (exists(buildNormalizedPath(cur, "dub.json")))
+            return null;
+        immutable parent = dirName(cur);
+        if (parent == cur) break;
+        cur = parent;
+    }
+    return root;
 }
 
 /// Converts `path` to a repository-relative path when possible.
@@ -263,4 +300,14 @@ string jsonEscape(scope const(char)[] s) pure @safe {
 @safe unittest {
     assert(isLinkerOrNativeError("undefined reference to `b2CreateWorld`\nError: linker exited with status 1"));
     assert(!isLinkerOrNativeError("source/foo.d(3,1): Error: semicolon expected"));
+}
+
+@("util: findRepoRootFrom and resolveCommandWorkDir handle engine and external dirs")
+@trusted unittest {
+    immutable root = findRepoRoot();
+    if (exists(buildNormalizedPath(root, "source", "engine"))) {
+        assert(findRepoRootFrom(root) == buildNormalizedPath(root));
+        assert(findRepoRootFrom(buildNormalizedPath(root, "tools", "df")) == buildNormalizedPath(root));
+        assert(findRepoRootFrom("/tmp") is null);
+    }
 }

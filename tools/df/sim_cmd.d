@@ -51,7 +51,7 @@ int runSimCommand(const(string)[] args) @trusted {
         env["DF_LOG"] = "warn";
     }
 
-    auto res = runProcess(cmd, env.length > 0 ? env : null, repoRoot);
+    auto res = runProcess(cmd, env.length > 0 ? env : null, resolveCommandWorkDir(repoRoot));
     if (res.stdoutText.length > 0) {
         write(res.stdoutText);
     }

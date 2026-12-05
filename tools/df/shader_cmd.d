@@ -53,7 +53,7 @@ int runShaderCommand(const(string)[] args) @trusted {
 
     string[] cmd = [binPath];
     cmd ~= rest;
-    auto res = runProcess(cmd, null, repoRoot);
+    auto res = runProcess(cmd, null, resolveCommandWorkDir(repoRoot));
     if (res.stdoutText.length > 0) {
         write(res.stdoutText);
     }
