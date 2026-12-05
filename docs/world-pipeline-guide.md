@@ -3,10 +3,10 @@
 This guide covers the productivity tools built for large (9 km²) worlds:
 
 1. [Asset hot-reload](#1-asset-hot-reload-hr-1): models, textures, surface shaders, prefabs and scenes change in the running editor/player.
-2. [Gameplay tunables](#2-gameplay-tunables-hr-2): JSON parameter files reload live into structs and components.
+2. [Gameplay tunables](#2-gameplay-tunables-hr-2): KDL parameter files reload live into structs and components.
 3. [3D splines](#3-3d-splines-enginemathspline): Catmull-Rom/Bézier curves with arc-length sampling, stable frames and road meshes.
-4. [Spline sets](#4-spline-sets-splinesjson): the `*.splines.json` file for roads, traffic paths and rivers.
-5. [Blender exporter](#5-blender-scenechunk-exporter): Blender scenes → chunked `*.dfscene` (or legacy `*.scene.json`) + GLB models + splines, loaded through `WorldStreamer`.
+4. [Spline sets](#4-spline-sets-splineskdl): the `*.splines.kdl` file for roads, traffic paths and rivers.
+5. [Blender exporter](#5-blender-scenechunk-exporter): Blender scenes → chunked `*.dfscene` + GLB models + splines, loaded through `WorldStreamer`.
 
 All of these tools run at load time or dev time. Their frame-path queries are `@nogc`; the reload work is not. Never poll a hot-reloader from a `--assert-no-gc` run. The editor and player skip hot-reload in headless mode.
 
@@ -28,12 +28,12 @@ All of these tools run at load time or dev time. Their frame-path queries are `@
 
 | Changed file | Action |
 |:---|:---|
-| `*.asset.json`, `.gltf`, `.glb`, `.bin`, `.meta`, any image a model uses | Every model whose dependency list contains the file is re-imported and swapped (`SceneRenderer`). |
+| `*.asset.kdl`, `.gltf`, `.glb`, `.bin`, `.meta`, any image a model uses | Every model whose dependency list contains the file is re-imported and swapped (`SceneRenderer`). |
 | Image registered with `watchTexture(path, &tex, desc, onSwapped)` | The image is re-decoded into a new `Texture`. The old one is destroyed, and `onSwapped(tex)` lets the owner rebuild bind groups/materials that captured the old view. |
 | `.wgsl` registered with `watchSurfaceShader(path, id)` | `Scene3DTextured.reloadSurfaceShader(id, source)`. |
-| `*.prefab.json` | Every live `PrefabInstance` with the prefab's GUID is rebuilt (see §1.4). |
-| `*.dfscene` (or `*.scene.json`) | `onSceneChanged(path)` is called. The owner decides whether to reopen the scene (see §1.5). |
-| `*.tune.json` registered in the `TunableRegistry` | `TunableRegistry.loadFile`. |
+| `*.prefab.kdl` | Every live `PrefabInstance` with the prefab's GUID is rebuilt (see §1.4). |
+| `*.dfscene` | `onSceneChanged(path)` is called. The owner decides whether to reopen the scene (see §1.5). |
+| `*.tune.kdl` registered in the `TunableRegistry` | `TunableRegistry.loadFile`. |
 
 Stock engine shaders (`assets/shaders/`) keep their own `ShaderHotReloader` ([multiplatform-and-shaders.md](multiplatform-and-shaders.md)).
 
@@ -51,7 +51,7 @@ import engine.hotreload.tunables : TunableRegistry;
 
 AssetHotReloader hot;
 TunableRegistry tunables;
-tunables.addFilesUnder("assets");          // every *.tune.json
+tunables.addFilesUnder("assets");          // every *.tune.kdl
 hot.init(["assets"]);                      // inotify on Linux, polling elsewhere
 hot.watchTexture("assets/ui/minimap.png", &minimapTex, TextureDesc.init,
                  (ref Texture t) { minimapMaterial = rebuildMaterial(t); });
@@ -70,7 +70,7 @@ hot.poll(dt, t);
 
 ### 1.4 Prefab reload semantics
 
-`AssetHotReloader.init` snapshots every `*.prefab.json` under its roots. When a prefab file changes:
+`AssetHotReloader.init` snapshots every `*.prefab.kdl` under its roots. When a prefab file changes:
 
 1. Overrides are measured per instance against the **old** definition (`diffPrefabOverrides`): root/child transforms (pos/rot/scale), names, `MaterialOverride` color/opacity, light intensity/color, and physics mass.
 2. Each instance is re-instantiated from the **new** definition under its external parent (`revertPrefab`).
@@ -94,18 +94,20 @@ Edits land within one debounce window: 0.2 s by default, well under the 0.5 s ta
 
 ## 2. Gameplay Tunables (HR-2)
 
-A tunable file is plain JSON named `*.tune.json`. Nested objects flatten into dotted keys:
+A tunable file is KDL named `*.tune.kdl`. Nested nodes and properties flatten into dotted keys:
 
-```json
-{ "vehicle": { "suspension": { "stiffness": 42000, "damping": 3100 },
-               "breakImpulse": 900.5, "lights": true, "comOffset": [0, -0.4, 0.1] } }
+```kdl
+vehicle lights=true comOffset=(0, -0.4, 0.1) {
+    suspension stiffness=42000 damping=3100
+    breakImpulse 900.5
+}
 ```
 
-Supported values are numbers, booleans and arrays of 1–4 numbers. Any other value is skipped with a warning. A file that fails to parse keeps **all** previous values.
+Supported values are numbers, booleans and 2–4 number tuples. Any other value is skipped with a warning. A file that fails to parse keeps **all** previous values.
 
 ```d
 TunableRegistry tunables;
-tunables.addFile("assets/data/vehicle.tune.json");   // or addFilesUnder("assets")
+tunables.addFile("assets/data/vehicle.tune.kdl");    // or addFilesUnder("assets")
 
 // Load time: intern the key once.
 immutable stiffKey = tunables.key("vehicle.suspension.stiffness");
@@ -165,18 +167,23 @@ SplineHit h = road.closestPoint(car.position);         // h.distance along, h.la
 
 ---
 
-## 4. Spline Sets (`*.splines.json`)
+## 4. Spline Sets (`*.splines.kdl`)
 
-```json
-{"format":"game-engine.splines","version":1,
- "splines":[
-   {"name":"main_road","role":"road","kind":"bezier","closed":false,"alpha":0.5,
-    "width":9,"lanes":2,"speedLimit":22.2,"points":[[5,0.1,380], ...]},
-   {"name":"desert_loop","role":"traffic","kind":"bezier","closed":true,"points":[...]},
-   {"name":"forest_river","role":"river","kind":"catmullRom","width":14,"lanes":0,"points":[...]}]}
+```kdl
+splines format="game-engine.splines" version=1 {
+    spline "main_road" role="road" kind="bezier" closed=false alpha=0.5 width=9 lanes=2 speedLimit=22.2 {
+        point (5, 0.1, 380)
+    }
+    spline "desert_loop" role="traffic" kind="bezier" closed=true {
+        point (0, 0, 0)
+    }
+    spline "forest_river" role="river" kind="catmullRom" width=14 lanes=0 {
+        point (0, 0, 0)
+    }
+}
 ```
 
-`role` is free-form (`road`, `traffic`, `river`, `rail`, ...). Unknown keys are rejected. A root scene links the file through `assetLinks` with `"kind":"splines"`. `WorldStreamer` ignores that kind, because it is CPU data and not a GPU asset.
+`role` is free-form (`road`, `traffic`, `river`, `rail`, ...). Unknown keys are rejected. A root scene links the file through `assetLink` with `kind="splines"`. `WorldStreamer` ignores that kind, because it is CPU data and not a GPU asset.
 
 ```d
 import engine.scene.splines;
@@ -189,7 +196,7 @@ auto idx = set.closest(carPos, hit, "road");               // or closest(pos, hi
 writeln(set.text(set.paths[idx].name), " lateral=", hit.lateral);
 ```
 
-Names and roles are interned as `StringId` in `SplineSet.strings`. `splineSetToJson` writes the format back.
+Names and roles are interned as `StringId` in `SplineSet.strings`. `splineSetToKdl` writes the format back.
 
 ---
 
@@ -208,24 +215,24 @@ For large worlds, convert the exported chunks to `.gesc` (`dawnforge-gesc encode
 `encodeChunkWithComponents` from your game's own tool so that its component types are cooked as binary blocks).
 The `.dfscene` output stays the editable source. See [chunk-format.md](chunk-format.md).
 
-Options: `--out=assets/world`, `--cell-size=256`, `--load-radius` (default 1.5 × cell), `--unload-radius` (default 2 × cell), `--collection=NAME`, `--dump-json=FILE`, `--from-json=FILE` (pure-Python backend, no Blender), `--build-test-level`, `--format=json|gesc|dfscene` (default `json` for legacy JSON output; use `dfscene` for KDL runtime loading or `gesc` for KDL chunk sources + binary `.gesc` chunks), `--gesc-tool=PATH`, `--gesc-level=N`.
+Options: `--out=assets/world`, `--cell-size=256`, `--load-radius` (default 1.5 × cell), `--unload-radius` (default 2 × cell), `--collection=NAME`, `--dump-json=FILE`, `--from-json=FILE` (pure-Python backend, no Blender), `--build-test-level`, `--format=dfscene|gesc` (default `dfscene` for KDL runtime loading, or `gesc` for KDL chunk sources + binary `.gesc` chunks), `--gesc-tool=PATH`, `--gesc-level=N`.
 
 ### 5.1 Output
 
 | Path (under `--out`) | Content |
 |:---|:---|
-| `<name>.dfscene` (or `<name>.scene.json` with `--format=json` / `gesc`) | Root scene: suns and `ge_global` objects, `chunks` manifest, `splines` asset link |
-| `<name>/chunks/chunk_<x>_<z>.dfscene` (with `dfscene`/`gesc`, or `.scene.json` with `json`) | One scene per occupied cell, with `cellBounds` (XZ = the cell, Y = content height ±1 m) and `model` asset links |
-| `<name>/meshes/<mesh>.glb` + `.asset.json` | One Y-up GLB per unique mesh (linked duplicates share it; objects with modifiers get their own), plus an engine model asset with triangle-mesh and convex-hull collision |
-| `<name>/<name>.splines.json` | Every curve object |
-| `<name>/export_report.json` | Chunk / entity / biome counts and warnings |
-| `*.meta` | GUIDs derived from the project-relative path, so re-exports and other machines keep asset identities (existing sidecars are kept) |
+| `<name>.dfscene` | Root scene: suns and `ge_global` objects, `chunks` manifest, `splines` asset link |
+| `<name>/chunks/chunk_<x>_<z>.dfscene` | One scene per occupied cell, with `cellBounds` (XZ = the cell, Y = content height ±1 m) and `model` asset links |
+| `<name>/meshes/<mesh>.glb` + `.asset.kdl` | One Y-up GLB per unique mesh (linked duplicates share it; objects with modifiers get their own), plus an engine model asset with triangle-mesh and convex-hull collision |
+| `<name>/<name>.splines.kdl` | Every curve object |
+| `<name>/export_report.kdl` | Chunk / entity / biome counts and warnings |
+| `*.meta` | KDL sidecars with GUIDs derived from the project-relative path, so re-exports and other machines keep asset identities (existing sidecars are kept) |
 
 Each object goes to the cell that contains its origin: `floor(x / cellSize), floor(z / cellSize)` in engine space. Blender Z-up is converted to engine Y-up as `(x, y, z) → (x, z, -y)`, with quaternions and scales converted to match. Object hierarchies are flattened to world transforms. Sun lights always go to the root scene. Point and spot lights are streamed with their cell.
 
 ### 5.1.1 Binary chunks (`--format=gesc`)
 
-With `--format=gesc` the exporter writes every `chunk_<x>_<z>.dfscene` (the editable KDL source) and also encodes each one to `chunk_<x>_<z>.gesc` ([GESC](chunk-format.md): columnar, zstd, CRC-checked). Each `.gesc` is verified right after encoding. The root manifest `scenePath` entries then point at the `.gesc` files, which `WorldStreamer` loads by content. `export_report.json` lists both `scenePath` (streamed file) and `sourcePath` (`.dfscene` source) per chunk.
+With `--format=gesc` the exporter writes every `chunk_<x>_<z>.dfscene` (the editable KDL source) and also encodes each one to `chunk_<x>_<z>.gesc` ([GESC](chunk-format.md): columnar, zstd, CRC-checked). Each `.gesc` is verified right after encoding. The root manifest `scenePath` entries then point at the `.gesc` files, which `WorldStreamer` loads by content. `export_report.kdl` lists both `scenePath` (streamed file) and `sourcePath` (`.dfscene` source) per chunk.
 
 ```bash
 dub build --config=gesc    # once: builds ./dawnforge-gesc
@@ -233,6 +240,17 @@ blender -b level01.blend -P tools/blender_export_scene.py -- --name=level01 --fo
 ```
 
 The tool is looked up in this order: `--gesc-tool=PATH`, `$GAME_ENGINE_GESC`, `<project-root>/dawnforge-gesc`, `<repo>/dawnforge-gesc`, then `PATH`. If none exists (or `--gesc-tool` is not executable) the export stops before writing anything with an error that says how to build it. Chunk size is the existing `--cell-size`: the exporter already emits one chunk per cell, so no separate split step is needed. `--gesc-level` sets the zstd level (default 6).
+
+### 5.1.2 Migrating legacy JSON projects (`tools/migrate_json_to_kdl.py`)
+
+To migrate an existing project directory from legacy Dawnforge JSON formats (`*.scene.json`, `*.prefab.json`, `*.asset.json`, `*.splines.json`, `*.tune.json`, `*.material.json`, `project.json`, `export_report.json`, and JSON `*.meta`) to KDL:
+
+```bash
+python3 tools/migrate_json_to_kdl.py /path/to/project --dry-run
+python3 tools/migrate_json_to_kdl.py /path/to/project
+```
+
+Pass `--keep-json` to preserve the original JSON files alongside the generated KDL files. External JSON files (`*.gltf`, `dub.json`, `dub.selections.json`) are left untouched.
 
 ### 5.2 Custom properties
 
@@ -295,13 +313,13 @@ Load time = allocates, call outside the frame loop. `@nogc` = safe per frame.
 
 | Symbol | Notes |
 |:---|:---|
-| `AssetHotReloader.init(roots, debounceSeconds = 0.2, backend = automatic)` | Also caches every `*.prefab.json` below `roots` |
+| `AssetHotReloader.init(roots, debounceSeconds = 0.2, backend = automatic)` | Also caches every `*.prefab.kdl` below `roots` |
 | `poll(dt, ref HotReloadTargets)` → `uint` | Resources/instances reloaded this frame (0 most frames) |
 | `applyChanges(paths, ref HotReloadTargets)` → `uint` | Apply a batch without the watcher |
 | `watchTexture(path, Texture*, desc, onSwapped)` / `unwatchTexture(Texture*)` | Registered texture slot |
 | `watchSurfaceShader(path, id)` | Custom surface shader from `Scene3DTextured.createSurfaceShader` |
 | `trackPrefab(path)`, `cachedPrefabCount()` | Snapshot a prefab definition (instances spawned later diff against it) |
-| `onSceneChanged(string path)` | Owner callback for a changed `*.dfscene` (or `*.scene.json`) |
+| `onSceneChanged(string path)` | Owner callback for a changed `*.dfscene` |
 | `onFilesChanged(const(string)[] paths)` | Called with every settled batch, after the built-in handlers |
 | `lastStats` (`AssetReloadStats`: `files`, `models`, `textures`, `shaders`, `prefabInstances`, `scenes`, `tunableFiles`, `failures`, `total()`) | Counters of the last batch |
 | `batchCount` | Batches applied since `init`; compare it before and after `poll` to detect a batch |
@@ -322,7 +340,7 @@ Load time = allocates, call outside the frame loop. `@nogc` = safe per frame.
 | `applyTo(ref T, prefix)`, `applyToComponents!C(world, prefix)` | Copy `prefix.field` values |
 | `onReloaded`, `generation()`, `fileVersion(path)`, `files()`, `watches(path)`, `keyCount()` | Change tracking |
 | `describe(id, ref FrameArena)` | `key=value` debug label without GC |
-| `isTunablePath(path)`, `tunableFileSuffix` | `*.tune.json` convention |
+| `isTunablePath(path)`, `tunableFileSuffix` | `*.tune.kdl` convention |
 
 ### Model and prefab reload
 

@@ -107,7 +107,7 @@ dub run --config=export -- --target=<id> [options]
   ```text
   build/linux-x86_64/
   ├── assets/                     # Game assets copied from assets/
-  ├── project.json                # Copied when present at project root
+  ├── project.kdl                 # Copied when present at project root
   ├── game-player                 # Statically linked ELF binary (--name overrides stem)
   ├── game-player.desktop         # Freedesktop desktop entry
   ├── run.sh                      # chmod +x launcher (sets SDL_VIDEODRIVER=wayland,x11)
@@ -150,7 +150,7 @@ dub run --config=export -- --target=<id> [options]
   ```text
   build/windows-x86_64/
   ├── assets/
-  ├── project.json
+  ├── project.kdl
   ├── game-player.exe             # Standalone Windows PE executable
   └── THIRD-PARTY-LICENSES.txt
   build/windows-x86_64.zip        # Created when --archive is passed
@@ -199,7 +199,7 @@ dub run --config=export -- --target=<id> [options]
           │   └── game-player     # Universal Mach-O fat binary created via `lipo -create`
           └── Resources/
               ├── assets/
-              ├── project.json
+              ├── project.kdl
               └── THIRD-PARTY-LICENSES.txt
   build/macos-universal.zip       # Created when --archive is passed
   ```
@@ -232,7 +232,7 @@ dub run --config=export -- --target=<id> [options]
   ├── game-player.html            # Entry page (stem from --name)
   ├── game-player.js              # Emscripten glue
   ├── game-player.wasm            # WebAssembly module
-  ├── game-player.data            # Preloaded assets (or assets.pak) and project.json
+  ├── game-player.data            # Preloaded assets (or assets.pak) and project.kdl
   └── THIRD-PARTY-LICENSES.txt
   ```
   Serve over HTTPS or localhost: `python3 -m http.server 8080 --directory build/web-wasm32`

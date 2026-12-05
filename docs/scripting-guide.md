@@ -172,7 +172,7 @@ The engine reloads compiled script shared libraries (`libgame.so`) on the fly:
 
 ### Data Hot-Reload: Assets & Tunables
 
-Separate from script reload, `AssetHotReloader` (`engine.hotreload.asset_reload`) reloads models, textures, prefabs and scenes, and `TunableRegistry` (`engine.hotreload.tunables`) reloads `*.tune.json` gameplay values. Read tunables by `StringId` (`@nogc`), or push `prefix.field` values into live components with `applyToComponents!C(world, prefix)` from an `onReloaded` callback. Keep tuning constants in tunable files rather than in script module globals, so they survive both kinds of reload. See [world-pipeline-guide.md §2](world-pipeline-guide.md#2-gameplay-tunables-hr-2).
+Separate from script reload, `AssetHotReloader` (`engine.hotreload.asset_reload`) reloads models, textures, prefabs and scenes, and `TunableRegistry` (`engine.hotreload.tunables`) reloads `*.tune.kdl` gameplay values. Read tunables by `StringId` (`@nogc`), or push `prefix.field` values into live components with `applyToComponents!C(world, prefix)` from an `onReloaded` callback. Keep tuning constants in tunable files rather than in script module globals, so they survive both kinds of reload. See [world-pipeline-guide.md §2](world-pipeline-guide.md#2-gameplay-tunables-hr-2).
 
 ### Safe Scripting Rules
 - **State in Components Only:** Persistent state must live in component structs. Module-level global variables in `.so` are discarded upon reload.

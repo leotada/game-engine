@@ -44,7 +44,7 @@ Keep a strict separation so agents can iterate cleanly on multi-level games with
 
 - **D code (`source/`):** `GameApp` lifecycle, custom POD `@component` structs (`@component`, `@export_`, `@range`, `@choices` from `engine.reflect.attrs`), plain system functions (`world.query!(...)`), and input handling (`g.input.keyDown(Key.w)`). Gameplay systems may use GC during prototyping or opt into `@nogc` + `game.app.frameArena.fmt(...)` for hot loops ([gc-policy.md](gc-policy.md)).
 - **KDL scenes (`assets/scenes/*.dfscene`):** static geometry (`proc://` shapes or `.glb`), hierarchy, `lighting="..."`, `fog`, physics bodies, and reflected `component` blocks (including `v1.2.0` nested objects `key prop=val` and arrays `key { item ... }`). Load with `game.loadScene(path)` (resets world + runs `gcReclaimToOs()`) or stream/merge with `loadSceneAdditive(...)`.
-- **Live tunables (`assets/*.tune.json`):** gameplay constants reloaded without recompiling (`GameConfig.hotReload = true`, `TunableRegistry`, or `$DF live set`).
+- **Live tunables (`assets/*.tune.kdl`):** gameplay constants reloaded without recompiling (`GameConfig.hotReload = true`, `TunableRegistry`, or `$DF live set`).
 - **Deterministic regression tests (`SimHarness` + `.inputs`):** write one `SimHarness` test per mechanic using a fixed `seed` and `.inputs` script (`0 key_down w\n20 key_up w\n`), asserting `sim.inspect().warnings.length == 0` and `sim.measuredGcBytes() == 0` ([04_headless_sim_test.d](../examples/golden/04_headless_sim_test.d)).
 
 **Always start from the CI-verified Golden Examples (do not memorize boilerplate):**

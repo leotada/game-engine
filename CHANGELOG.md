@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Complete engine JSON-to-KDL migration (100% KDL for all engine-owned formats & internal serialization).**
+  - Added `engine.scene.kdl_utils` (`formatKdlNode`, `parseKdlNode`, `dupNode`, `dupVal`, builders, and query helpers).
+  - Migrated reflection serialization (`engine.reflect.serialize`), `SceneComponentData.data`, `engine.scene.prefab`, `engine.hotreload.reload` (`EntityScriptSnapshot`), and `.gesc` custom component blocks (`GescBlockKind.customKdl`) from `JSONValue` to `KdlNode` (removed `engine.scene.scene_kdl_json`).
+  - Migrated all engine file formats and dropped JSON read/write fallbacks: `*.asset.kdl` (`engine.assets.asset_file`), `*.splines.kdl` (`engine.scene.splines`), `*.tune.kdl` (`engine.hotreload.tunables`), `*.prefab.kdl` (`engine.hotreload.asset_reload`), `project.kdl` & `projects.kdl` (`engine.project.project`), `*.meta` & animation import settings (`engine.project.asset_db`, `engine.animation.offline.settings`, `ozz_cache`), `input_map` (`engine.platform.input_map`), UI dock layout (`engine.ui.dock.layout_kdl`, replacing `layout_json`), and editor templates/export (`editor.project_manager`, `editor.build_export`, `editor.panels.project`).
+  - Updated `tools/blender_export_scene.py`, `tools/test_blender_export_scene.py`, and migrated repository assets under `assets/` to KDL; replaced `tools/scene_kdl_writer.py` with the unified `tools/migrate_json_to_kdl.py` project migrator (`python3 tools/migrate_json_to_kdl.py <path> [--dry-run] [--keep-json]`, see `docs/world-pipeline-guide.md` §5.1.2; leaving external glTF, `dub.json`, `dmd -X`, and CLI `--json` outputs unchanged).
+
 ### Added
 
 - **Agentic programming guide (`docs/agentic-programming-guide.md`) & external-repo `df` support (`tools/df/`).**

@@ -76,7 +76,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 | `engine.script` | `ScriptContext`, module entry | [scripting-guide.md](scripting-guide.md) |
 | `engine.reflect` | UDAs (`@component`, `@export_`, `@range`, `@choices`), descriptors, schema & validation, serialize | [scripting-guide.md](scripting-guide.md) |
 | `engine.hotreload` | inotify watcher, build runner, module loader, asset / shader / tunable reload | [world-pipeline-guide.md](world-pipeline-guide.md), [scripting-guide.md](scripting-guide.md) |
-| `engine.project` | `project.json`, `AssetDatabase` (GUIDs + `.meta`), asset refs | [editor-guide.md](editor-guide.md) |
+| `engine.project` | `project.kdl`, `AssetDatabase` (GUIDs + KDL `.meta`), asset refs | [editor-guide.md](editor-guide.md) |
 | `engine.devtools` | gizmos, overlay, profiler, animation overlay, `world_oracle`, `contact_sheet`, `sim_harness`, `live_ipc` | [profiling.md](profiling.md), guide §14 |
 | `engine.editor` | editor-side scene logic: picking, gizmo tool, inspector, commands, scene IO and renderer | [editor-guide.md](editor-guide.md) |
 
@@ -87,7 +87,7 @@ Outside `source/engine/`:
 | `source/bindings/` | `extern(C)` bindings: `wgpu.d`, `sdl3.d`, `sdl3_image.d`, `sdl3_ttf.d`, `box3d/`, `recast/` (C++ shim), `stb_vorbis/` |
 | `source/editor/` | editor app: `editor_app.d`, `play_mode.d`, `build_export.d`, `shortcuts.d`, `panels/` |
 | `source/demo/`, `tools/player/` | demos (one `dub.json` config each) and the standalone player |
-| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`, `sim`, `asset`, `live`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, `scene_kdl_writer.py`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
+| `tools/` | `df/` (`df` unified CLI: `api`, `check`, `scene`, `shader`, `sim`, `asset`, `live`), `shader_check/`, `lint.d`, `export_main.d`, `gesc_main.d`, `pak_main.d`, `texc_main.d`, `migrate_json_to_kdl.py`, Blender scripts, `build_sdl3_deps.sh`, `build_symgc.sh`, `web/`, `ozz/`, `meshopt-oracle/`, `benchmarks/` |
 | `assets/shaders/` | WGSL shaders (`common/` holds shared includes) |
 | `vendor/` | vendored sources (`symgc`, `zipd`, `box3d`, `recastnavigation`, `stb`) |
 | `dub.json` | every build config: `grep -n '"name"' dub.json` |
@@ -116,7 +116,7 @@ Outside `source/engine/`:
 | [animation-guide.md](animation-guide.md) | 4k | ozz-animation port, IK, ECS integration, GPU skinning |
 | [audio-guide.md](audio-guide.md) | 2k | 8-bus mixer, `@nogc` DSP (VHF radio, biquads), 3D Doppler, OGG Vorbis streaming |
 | [navigation-guide.md](navigation-guide.md) | 3k | Recast/Detour baking (`NavBakeConfig`), off-mesh links, `.navmesh` + `TileCache`, obstacles, `NavCrowd`, ECS |
-| [world-pipeline-guide.md](world-pipeline-guide.md) | 7k | Asset / prefab / scene hot-reload, `*.tune.json` tunables, road splines, Blender chunk exporter |
+| [world-pipeline-guide.md](world-pipeline-guide.md) | 7k | Asset / prefab / scene hot-reload, `*.tune.kdl` tunables, road splines, Blender chunk exporter |
 | [chunk-format.md](chunk-format.md) | 3k | GESC binary chunks: columnar entities, zstd blocks, v2 component blocks, GC-free decode, `dawnforge-gesc` |
 | [scripting-guide.md](scripting-guide.md) | 2k | D scripting API, reflection attributes, lifecycle, hot-reload rules |
 | [editor-guide.md](editor-guide.md) | 4k | Editor architecture, panels, play mode, workflow |

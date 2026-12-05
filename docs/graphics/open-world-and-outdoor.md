@@ -226,7 +226,7 @@ A loose XZ grid (default 64 m cells) for dynamic objects: `insert(userId, sphere
 
 ```d
 auto renderer = SceneRenderer.create(app.gpu);
-renderer.syncAssets(app.gpu, world);            // import referenced *.asset.json models up front
+renderer.syncAssets(app.gpu, world);            // import referenced *.asset.kdl models up front
 // per frame, after frame.setViewport(...):
 renderer.render(app.gpu, world, frame, camera, lightSettings, viewportHeight);
 ```
