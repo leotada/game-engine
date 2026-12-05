@@ -11,6 +11,7 @@ Source of truth: code > guides > `CHANGELOG.md` > plans. Project rules: [AGENTS.
 
 | To… | Read | Code |
 |:---|:---|:---|
+| AI-first / code-first game development (`df` CLI, `engine.runtime`, Oracle, presets) | [agentic-programming-guide.md](agentic-programming-guide.md) | `examples/external-game/`, `examples/golden/`, `engine/runtime/` |
 | Start a game, game loop, `App` options | [game-development-guide.md](game-development-guide.md) §1–2, [examples/golden/](../examples/golden/) | `source/engine/app.d`, `source/engine/runtime/` |
 | Render 3D: meshes, OpenPBR materials, lights, shadows | [graphics.md](graphics.md) (topic map), [materials-openpbr.md](graphics/materials-openpbr.md), [shadows-and-lights.md](graphics/shadows-and-lights.md) | `engine/gpu/`, `engine/graphics/`, `engine/scene/scene3d_textured.d` |
 | Write or change a WGSL shader, surface shaders | [multiplatform-and-shaders.md](multiplatform-and-shaders.md), [surface-shaders.md](graphics/surface-shaders.md) | `assets/shaders/`, `engine/gpu/shader.d`, `engine/gpu/shaders.d` |
@@ -97,6 +98,7 @@ Outside `source/engine/`:
 
 | Doc | ~tok | Covers |
 |:---|---:|:---|
+| [agentic-programming-guide.md](agentic-programming-guide.md) | 2k | Building games with Dawnforge using AI agents: `df` CLI loop, `engine.runtime`, KDL `.dfscene`, `SimHarness` + World Oracle, pitfalls, `v1.3.0` knobs |
 | [game-development-guide.md](game-development-guide.md) | 15k | Practical overview of every subsystem (§1–15) with short examples; links to the deep dives |
 | [graphics.md](graphics.md) | 0.5k | Topic map linking to the `docs/graphics/` deep-dive guides |
 | [graphics/architecture.md](graphics/architecture.md) | 5k | 3-layer GPU architecture (WGPU), SDL3, core pipelines, shaders, library/build/render-check overview |

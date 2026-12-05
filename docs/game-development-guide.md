@@ -10,7 +10,7 @@ A single `import engine;` re-exports the core runtime (`core`, `ecs`, `math`, `p
 
 | Area | Primary Modules | Deep Dive |
 |:---|:---|:---|
-| **Code-First Runtime & Builder** | `engine.runtime` (`GameApp`, `worldBuilder`, `SceneRenderer`) | [plan-ai-native.md](plan-ai-native.md) |
+| **Code-First Runtime & Builder** | `engine.runtime` (`GameApp`, `worldBuilder`, `SceneRenderer`) | [agentic-programming-guide.md](agentic-programming-guide.md) · [plan-ai-native.md](plan-ai-native.md) |
 | **App, Window & Loop** | `engine.app`, `engine.platform.*` | [multiplatform-and-shaders.md](multiplatform-and-shaders.md) |
 | **3D, OpenPBR, IBL, Shadows & Post** | `engine.scene.*`, `engine.graphics.*`, `engine.gpu.*` | [graphics.md](graphics.md) · [materials-openpbr.md](graphics/materials-openpbr.md) · [shadows-and-lights.md](graphics/shadows-and-lights.md) · [post-processing.md](graphics/post-processing.md) |
 | **Outdoor: Terrain, Sky, Weather, Decals** | `engine.terrain`, `engine.scene.time_of_day`, `engine.scene.atmosphere`, `engine.gpu.ibl_dynamic`, `engine.graphics.decals` | [terrain-guide.md](terrain-guide.md) · [open-world-and-outdoor.md](graphics/open-world-and-outdoor.md) · [decals.md](graphics/decals.md) |

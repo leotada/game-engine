@@ -11,7 +11,7 @@ Build once: `dub build --config=df`. Prefer `./df` over reading large files or r
 - `./df shader check [paths...]` — offline WGSL validation via headless WGPU.
 - `./df sim [--scene=...] [--frames=N] [--inspect-at=...] [--shot-at=...]` — deterministic headless simulation + Textual World Oracle.
 - `./df live [--sock=/tmp/dawnforge.sock] <inspect|shot|profile|pause|resume|step|set|quit>` — optional local Unix-socket IPC for `--ipc` dev builds.
-- **Docs:** start at [docs/README.md](docs/README.md) (never read >8k-tok docs whole; `grep -n '^##' docs/<doc>.md` first). **Examples:** [examples/golden/](examples/golden/). **Source of truth:** code > guides > `CHANGELOG.md` > plans.
+- **Docs:** start at [docs/README.md](docs/README.md) (never read >8k-tok docs whole; `grep -n '^##' docs/<doc>.md` first). **Agentic workflow:** [docs/agentic-programming-guide.md](docs/agentic-programming-guide.md). **Examples:** [examples/golden/](examples/golden/). **Source of truth:** code > guides > `CHANGELOG.md` > plans.
 
 ## Top-Level Invariants
 

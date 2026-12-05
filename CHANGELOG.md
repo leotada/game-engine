@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Agentic programming guide (`docs/agentic-programming-guide.md`) & external-repo `df` support (`tools/df/`).**
+  - Added a concise (~2k-token) playbook for AI agents building games with Dawnforge: drop-in `AGENTS.md` template, task-driven `$DF` workflow, code-vs-data scaling architecture, Golden Examples index, high-cost pitfalls, and `v1.2.0`/`v1.3.0` runtime/export controls; registered in `docs/README.md` and cross-linked from `AGENTS.md` and `docs/game-development-guide.md`.
+  - Updated `findRepoRoot()` (`tools/df/util.d`) to fall back to the `df` executable directory (`thisExePath()`) and added `resolveCommandWorkDir()` so `df api`, `df sim`, `df shader check`, and `df asset blender` work seamlessly when invoked from external game repositories (resolving relative scene/shader/blend paths against the caller's `cwd`).
+
 ## [1.3.0] - 2026-12-04
 
 ### Added
