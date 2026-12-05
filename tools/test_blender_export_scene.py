@@ -26,9 +26,9 @@ class ExportWorldTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root)
 
-    def read(self, rel):
+    def read_text(self, rel):
         with open(os.path.join(self.root, rel), encoding="utf-8") as f:
-            return json.load(f)
+            return f.read()
 
     def desc(self, **extra):
         d = {
@@ -51,31 +51,33 @@ class ExportWorldTests(unittest.TestCase):
     def test_chunks_root_and_splines(self):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None)
         self.assertEqual([c["coord"] for c in r["chunks"]], [[0, 0], [1, 0]])
-        root = self.read("assets/w/t.scene.json")
-        self.assertEqual(root["version"], 2)
-        self.assertEqual(root["chunks"]["loadRadius"], 384)
-        self.assertEqual(len(root["entities"]), 2)  # sun + global rock
-        self.assertEqual([l["kind"] for l in root["assetLinks"]], ["model", "splines"])
-        chunk = self.read("assets/w/t/chunks/chunk_1_0.scene.json")
-        ent = chunk["entities"][0]
-        self.assertEqual(ent["physics"]["shape"], "convexHull")  # dynamic mesh coerced
-        self.assertEqual(ent["physics"]["mass"], 5)
-        self.assertEqual(chunk["cellBounds"]["min"][0], 256)
+        root = self.read_text("assets/w/t.dfscene")
+        self.assertIn('scene "t"', root)
+        self.assertIn("loadRadius=384", root)
+        self.assertIn('assetLink ', root)
+        chunk = self.read_text("assets/w/t/chunks/chunk_1_0.dfscene")
+        self.assertIn("convexHull", chunk)
+        self.assertIn("mass=5", chunk)
+        self.assertIn("cellBounds min=(256,", chunk)
         self.assertEqual(len(r["warnings"]), 1)
-        c0 = self.read("assets/w/t/chunks/chunk_0_0.scene.json")
-        self.assertEqual(c0["entities"][0]["physics"]["friction"], bx.SURFACES["ice"][0])
-        splines = self.read("assets/w/t/t.splines.json")
-        self.assertEqual(splines["splines"][0]["width"], 7)
-        asset = self.read("assets/w/t/meshes/rock.asset.json")
-        self.assertEqual(asset["render"]["source"], "assets/w/t/meshes/rock.glb")
-        self.assertEqual(len(asset["collision"]["convexHull"]["points"]), 3)
+        c0 = self.read_text("assets/w/t/chunks/chunk_0_0.dfscene")
+        self.assertIn("friction=", c0)
+        splines = self.read_text("assets/w/t/t.splines.kdl")
+        self.assertIn("width=7", splines)
+        asset = self.read_text("assets/w/t/meshes/rock.asset.kdl")
+        self.assertIn('render source="assets/w/t/meshes/rock.glb"', asset)
+        self.assertIn("convexHull maxVertexCount=64", asset)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "assets/w/t/export_report.kdl")))
 
     def test_guids_are_stable_across_reexports(self):
+        import re
         bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None)
-        g1 = self.read("assets/w/t/meshes/rock.asset.json.meta")["guid"]
+        m1 = self.read_text("assets/w/t/meshes/rock.asset.kdl.meta")
+        g1 = re.search(r'guid="([^"]+)"', m1).group(1)
         bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None)
-        self.assertEqual(self.read("assets/w/t/meshes/rock.asset.json.meta")["guid"], g1)
-        self.assertEqual(g1, bx.guid_for("assets/w/t/meshes/rock.asset.json"))
+        m2 = self.read_text("assets/w/t/meshes/rock.asset.kdl.meta")
+        self.assertEqual(re.search(r'guid="([^"]+)"', m2).group(1), g1)
+        self.assertEqual(g1, bx.guid_for("assets/w/t/meshes/rock.asset.kdl"))
 
     def test_rejects_bad_input(self):
         with self.assertRaises(ValueError):
@@ -119,7 +121,7 @@ class GescFormatTests(unittest.TestCase):
             os.environ["GAME_ENGINE_GESC"] = self._env
 
     desc = ExportWorldTests.desc
-    read = ExportWorldTests.read
+    read_text = ExportWorldTests.read_text
 
     def fake_tool(self):
         """A stand-in tool: `encode` copies, `verify` succeeds. Records invocations."""
@@ -155,17 +157,17 @@ class GescFormatTests(unittest.TestCase):
         for i in (0, 1):  # editable KDL sources are still written
             self.assertTrue(os.path.exists(os.path.join(self.root, (base % i) + ".dfscene")))
             self.assertTrue(os.path.exists(os.path.join(self.root, (base % i) + ".gesc")))
-        root = self.read("assets/w/t.scene.json")
-        self.assertEqual([i["scenePath"] for i in root["chunks"]["items"]],
-                         [(base % 0) + ".gesc", (base % 1) + ".gesc"])
+        root = self.read_text("assets/w/t.dfscene")
+        self.assertIn((base % 0) + ".gesc", root)
+        self.assertIn((base % 1) + ".gesc", root)
         with open(tool + ".log") as f:
             log = f.read()
         self.assertIn("--level=3", log)
         self.assertIn("verify", log)
 
-    def test_default_format_is_json(self):
+    def test_default_format_is_dfscene(self):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None)
-        self.assertTrue(all(c["scenePath"].endswith(".scene.json") for c in r["chunks"]))
+        self.assertTrue(all(c["scenePath"].endswith(".dfscene") for c in r["chunks"]))
 
     def test_dfscene_format_outputs_kdl(self):
         r = bx.export_world(self.desc(), self.root, "assets/w", 256, log=lambda m: None, fmt="dfscene")

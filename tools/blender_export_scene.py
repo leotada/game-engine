@@ -385,36 +385,76 @@ def write_meta(path, importer, rel=None):
     """Sidecar with a GUID derived from the project-relative path `rel`
     (kept when the sidecar already exists), so re-exports and other machines
     produce the same asset identities."""
+    import re
     meta_path = path + ".meta"
     rel = rel or path
-    data = None
+    guid = None
     if os.path.exists(meta_path):
         try:
             with open(meta_path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            data = None
-    if not data or "guid" not in data:
-        data = {"guid": guid_for(rel), "importer": importer, "settings": {}}
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4)
-            f.write("\n")
-    return data["guid"]
+                m = re.search(r'guid="([^"]+)"', f.read())
+                if m:
+                    guid = m.group(1)
+        except OSError:
+            guid = None
+    if not guid:
+        guid = guid_for(rel)
+        write_text(meta_path, 'meta guid=%s importer=%s\n' % (_kdl_str(guid), _kdl_str(importer)))
+    return guid
 
 
-def model_asset_json(name, glb_path, hull_points):
-    collision = {"triangleMesh": {"source": "render"}}
+def model_asset_kdl(name, glb_path, hull_points):
+    lines = [
+        'asset format=%s version=2 kind="model" {' % _kdl_str(ASSET_FORMAT),
+        '    meta name=%s' % _kdl_str(name),
+        '    render source=%s' % _kdl_str(glb_path),
+        '    collision {',
+        '        triangleMesh source="render"',
+    ]
     if hull_points:
-        collision["convexHull"] = {"maxVertexCount": 64, "points": [_vec(p) for p in hull_points]}
-    return {
-        "format": ASSET_FORMAT,
-        "version": 2,
-        "kind": "model",
-        "meta": {"name": name},
-        "render": {"source": glb_path, "primitive": None},
-        "materials": [],
-        "collision": collision,
-    }
+        lines.append('        convexHull maxVertexCount=64 {')
+        for p in hull_points:
+            lines.append('            point %s' % _kdl_tuple(_vec(p)))
+        lines.append('        }')
+    lines.extend(['    }', '}'])
+    return "\n".join(lines) + "\n"
+
+
+def splines_to_kdl(spline_items):
+    lines = ['splines format=%s version=1 {' % _kdl_str(SPLINES_FORMAT)]
+    for s in spline_items:
+        lines.append(
+            '    spline %s role=%s kind=%s closed=%s alpha=%s width=%s lanes=%d speedLimit=%s {'
+            % (_kdl_str(s["name"]), _kdl_str(s["role"]), _kdl_str(s["kind"]),
+               "true" if s["closed"] else "false", _num(s["alpha"]),
+               _num(s["width"]), int(s["lanes"]), _num(s["speedLimit"]))
+        )
+        for pt in s["points"]:
+            lines.append('        point %s' % _kdl_tuple(pt))
+        lines.append('    }')
+    lines.append('}')
+    return "\n".join(lines) + "\n"
+
+
+def report_to_kdl(report):
+    lines = [
+        'report name=%s rootScene=%s cellSize=%s rootEntities=%d meshes=%d splines=%d'
+        % (_kdl_str(report["name"]), _kdl_str(report["rootScene"]), _num(report["cellSize"]),
+           report["rootEntities"], report["meshes"], report["splines"])
+    ]
+    if report["splinesPath"]:
+        lines[0] += ' splinesPath=%s' % _kdl_str(report["splinesPath"])
+    lines[0] += ' {'
+    for ch in report["chunks"]:
+        lines.append('    chunk coord=(%d, %d) entities=%d scenePath=%s sourcePath=%s'
+                     % (ch["coord"][0], ch["coord"][1], ch["entities"],
+                        _kdl_str(ch["scenePath"]), _kdl_str(ch["sourcePath"])))
+    for b, cnt in sorted(report["biomes"].items()):
+        lines.append('    biome %s count=%d' % (_kdl_str(b), cnt))
+    for w in report["warnings"]:
+        lines.append('    warning %s' % _kdl_str(w))
+    lines.append('}')
+    return "\n".join(lines) + "\n"
 
 
 GESC_TOOL_NAME = "dawnforge-gesc"
@@ -456,7 +496,7 @@ def encode_gesc(tool, src, dst, level=6):
 
 def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0,
                  load_radius=None, unload_radius=None, log=print,
-                 fmt="json", gesc_tool=None, gesc_level=6):
+                 fmt="dfscene", gesc_tool=None, gesc_level=6):
     """Write a chunked world from a neutral description.
 
     ``desc`` = {
@@ -474,8 +514,8 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
     All coordinates are engine Y-up. Returns the export report dict.
     ``fmt="gesc"`` additionally encodes every chunk with the gesc tool (see ``find_gesc_tool``).
     """
-    if fmt not in ("json", "gesc", "dfscene"):
-        raise ValueError("unknown format %r (expected json, gesc, or dfscene)" % fmt)
+    if fmt not in ("gesc", "dfscene"):
+        raise ValueError("unknown format %r (expected dfscene or gesc)" % fmt)
     tool = find_gesc_tool(gesc_tool, project_root) if fmt == "gesc" else None
     name = desc["name"]
     if cell_size <= 0:
@@ -498,8 +538,8 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
         if not os.path.exists(abs_path(glb)):
             raise FileNotFoundError("mesh %r: render source %s does not exist" % (key, glb))
         write_meta(abs_path(glb), "gltf", glb)
-        asset_path = os.path.splitext(glb)[0] + ".asset.json"
-        write_json(abs_path(asset_path), model_asset_json(key, glb, mesh.get("hullPoints")))
+        asset_path = os.path.splitext(glb)[0] + ".asset.kdl"
+        write_text(abs_path(asset_path), model_asset_kdl(key, glb, mesh.get("hullPoints")))
         guid = write_meta(abs_path(asset_path), "asset", asset_path)
         mesh_assets[key] = {"path": asset_path, "guid": guid,
                             "halfExtents": mesh.get("halfExtents", [0.5, 0.5, 0.5])}
@@ -532,12 +572,8 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
         hi_y = math.ceil(sb.y_max) + 1.0
         bounds = {"min": _vec([cx * cell_size, lo_y, cz * cell_size]),
                   "max": _vec([(cx + 1) * cell_size, hi_y, (cz + 1) * cell_size])}
-        ext = "dfscene" if fmt in ("dfscene", "gesc") else "scene.json"
-        rel = "%s/chunks/chunk_%d_%d.%s" % (world_dir, cx, cz, ext)
-        if fmt in ("dfscene", "gesc"):
-            write_text(abs_path(rel), _scene_to_dfscene(sb, cell_bounds=bounds))
-        else:
-            write_json(abs_path(rel), sb.to_json(cell_bounds=bounds))
+        rel = "%s/chunks/chunk_%d_%d.dfscene" % (world_dir, cx, cz)
+        write_text(abs_path(rel), _scene_to_dfscene(sb, cell_bounds=bounds))
         write_meta(abs_path(rel), "scene", rel)
         streamed = rel
         if tool:
@@ -567,19 +603,15 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
             "speedLimit": _num(s.get("speedLimit", 0)), "points": [_vec(p) for p in pts],
         })
     if spline_items:
-        splines_rel = "%s/%s.splines.json" % (world_dir, name)
-        write_json(abs_path(splines_rel), {"format": SPLINES_FORMAT, "version": 1, "splines": spline_items})
+        splines_rel = "%s/%s.splines.kdl" % (world_dir, name)
+        write_text(abs_path(splines_rel), splines_to_kdl(spline_items))
         root.link(write_meta(abs_path(splines_rel), "splines", splines_rel), splines_rel, "splines")
 
     # 5. Root scene.
-    root_ext = "dfscene" if fmt == "dfscene" else "scene.json"
-    root_rel = "%s/%s.%s" % (out_dir.rstrip("/"), name, root_ext)
+    root_rel = "%s/%s.dfscene" % (out_dir.rstrip("/"), name)
     manifest = {"cellSize": _num(cell_size), "loadRadius": _num(load_radius),
                 "unloadRadius": _num(unload_radius), "items": items}
-    if fmt == "dfscene":
-        write_text(abs_path(root_rel), _scene_to_dfscene(root, settings=desc.get("settings"), chunks=manifest))
-    else:
-        write_json(abs_path(root_rel), root.to_json(settings=desc.get("settings"), chunks=manifest))
+    write_text(abs_path(root_rel), _scene_to_dfscene(root, settings=desc.get("settings"), chunks=manifest))
     write_meta(abs_path(root_rel), "scene", root_rel)
 
     report = {
@@ -588,7 +620,7 @@ def export_world(desc, project_root=".", out_dir="assets/world", cell_size=256.0
         "meshes": len(mesh_assets), "splines": len(spline_items),
         "splinesPath": splines_rel, "biomes": biomes, "warnings": warnings,
     }
-    write_json(abs_path("%s/export_report.json" % world_dir), report)
+    write_text(abs_path("%s/export_report.kdl" % world_dir), report_to_kdl(report))
     for w in warnings:
         log("warning: " + w)
     log("exported %s: %d chunks, %d root entities, %d meshes, %d splines -> %s"
@@ -976,7 +1008,7 @@ def main(argv):
         desc = gather_blender_scene(name, project_root, out_dir, args.get("collection"))
         if "dump-json" in args:
             write_json(args["dump-json"], desc)
-    fmt = args.get("format", "json")
+    fmt = args.get("format", "dfscene")
     report = export_world(desc, project_root, out_dir, cell, load_r, unload_r, fmt=fmt,
                           gesc_tool=args.get("gesc-tool"), gesc_level=int(args.get("gesc-level", 6)))
     return 0 if report else 1
