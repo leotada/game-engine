@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-05
+
 ### Changed
 
 - **Complete engine JSON-to-KDL migration (100% KDL for all engine-owned formats & internal serialization).**
